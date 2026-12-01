@@ -26,6 +26,7 @@ import { InventoryTab } from './tabs/inventory-tab';
 import { SellingUnitsTab } from './tabs/conversion-tab';
 import { LoyaltyTab } from './tabs/loyalty-tab';
 import { ProductSuppliers } from '../product-suppliers/product-suppliers';
+import { PackageContentsTab } from '../package-contents-tab';
 
 export function EditProductDialog({
   product,
@@ -62,8 +63,13 @@ export function EditProductDialog({
     supplierMappings,
     isLoadingSupplierMappings,
     refreshSupplierMappings,
+    warehouses, units, taxRates, priceLevels,
+    replacePriceLevels, generateBarcode,
   } = controller;
   const { toast } = useToast();
+  // The STORED type decides the layout; this dialog has no type toggle.
+  const isPackageProduct = product?.type === 'package';
+  const isServiceProduct = product?.type === 'service';
 
   // Uncontrolled Tabs meant a validation failure on a tab the user wasn't
   // looking at produced nothing more visible than a small red dot (or, until
@@ -94,6 +100,8 @@ export function EditProductDialog({
     // Inventory), and tabErrors is the one place that distinction is made.
     const firstErrorTab = tabErrors.basic
       ? 'basic'
+      : tabErrors.package
+      ? 'package'
       : tabErrors.inventory
       ? 'inventory'
       : tabErrors.conversion
@@ -134,6 +142,7 @@ export function EditProductDialog({
             <DialogTitle>Edit Product</DialogTitle>
             <DialogDescription>
               Update the details for {product.name}.{' '}
+              {isPackageProduct && "Sold as one item; each component's stock is deducted when it sells. "}
               {/* Required fields are spread over Basic Info and Selling Units,
                   so the legend lives in the header — the only part of the
                   dialog visible from every tab. */}
@@ -187,14 +196,26 @@ export function EditProductDialog({
                           Basic Info
                           {tabErrors.basic && <span className="ml-1.5 inline-flex h-2 w-2 rounded-full bg-destructive" />}
                         </TabsTrigger>
-                        <TabsTrigger
-                          value="inventory"
-                          className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4 py-3"
-                        >
-                          Inventory
-                          {tabErrors.inventory && <span className="ml-1.5 inline-flex h-2 w-2 rounded-full bg-destructive" />}
-                        </TabsTrigger>
-                        {product?.type !== 'service' && (
+                        {/* A package shows Basic Info, Package Contents and
+                            Loyalty only: no stock, selling units or suppliers. */}
+                        {isPackageProduct ? (
+                          <TabsTrigger
+                            value="package"
+                            className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4 py-3"
+                          >
+                            Package Contents
+                            {tabErrors.package && <span className="ml-1.5 inline-flex h-2 w-2 rounded-full bg-destructive" />}
+                          </TabsTrigger>
+                        ) : (
+                          <TabsTrigger
+                            value="inventory"
+                            className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4 py-3"
+                          >
+                            Inventory
+                            {tabErrors.inventory && <span className="ml-1.5 inline-flex h-2 w-2 rounded-full bg-destructive" />}
+                          </TabsTrigger>
+                        )}
+                        {!isServiceProduct && !isPackageProduct && (
                           <TabsTrigger
                             value="conversion"
                             className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4 py-3"
@@ -209,7 +230,7 @@ export function EditProductDialog({
                         >
                           Loyalty
                         </TabsTrigger>
-                        {product?.type !== 'service' && (
+                        {!isServiceProduct && !isPackageProduct && (
                           <TabsTrigger
                             value="suppliers"
                             className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4 py-3"
@@ -221,10 +242,34 @@ export function EditProductDialog({
                       <TabsContent value="basic" className="space-y-4 p-6">
                         <BasicInfoTab />
                       </TabsContent>
-                      <TabsContent value="inventory" className="space-y-4 p-6">
-                        <InventoryTab />
-                      </TabsContent>
-                      {product?.type !== 'service' && (
+                      {isPackageProduct ? (
+                        <TabsContent value="package" className="space-y-4 p-6">
+                          <PackageContentsTab
+                            form={form}
+                            packageId={product.id}
+                            warehouses={warehouses}
+                            unitsOfMeasure={units}
+                            taxRates={taxRates}
+                            priceLevels={priceLevels}
+                            setBasePriceLevels={(rows) =>
+                              replacePriceLevels(rows.map((r) => ({
+                                levelId: r.levelId,
+                                // Left undefined when blank, so the required
+                                // default level fails validation rather than
+                                // saving ₱0.
+                                price: r.price as number,
+                                minQuantity: r.minQuantity ?? 0,
+                              })))
+                            }
+                            generateBarcode={() => generateBarcode()}
+                          />
+                        </TabsContent>
+                      ) : (
+                        <TabsContent value="inventory" className="space-y-4 p-6">
+                          <InventoryTab />
+                        </TabsContent>
+                      )}
+                      {!isServiceProduct && !isPackageProduct && (
                         <TabsContent value="conversion" className="space-y-4 p-6">
                           <SellingUnitsTab />
                         </TabsContent>
@@ -232,7 +277,7 @@ export function EditProductDialog({
                       <TabsContent value="loyalty" className="space-y-4 p-6">
                         <LoyaltyTab />
                       </TabsContent>
-                      {product?.type !== 'service' && (
+                      {!isServiceProduct && !isPackageProduct && (
                         <TabsContent value="suppliers" className="space-y-4 p-6">
                           <ProductSuppliers
                             productId={product.id}

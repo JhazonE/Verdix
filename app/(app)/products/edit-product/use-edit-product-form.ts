@@ -50,6 +50,22 @@ export function calculatePriceLevelPrice(
   return applyPriceLevelAdjustment(level.adjustmentType, level.percentageAdjustment, basePrice);
 }
 
+/**
+ * A package's recipe as Package Contents rows, seeded from what getProducts
+ * returned; undefined for any other type (it has no recipe to edit).
+ */
+function packageRowsFrom(product: Product) {
+  if (product.type !== 'package') return undefined;
+  return (product.packageComponents || []).map((c) => ({
+    componentProductId: c.componentProductId,
+    sellingUnitId: c.sellingUnitId,
+    quantity: Number(c.quantity),
+    componentName: c.componentName,
+    sellingUnitName: c.sellingUnitName,
+    factor: Number(c.factor),
+  }));
+}
+
 export interface UseEditProductFormProps {
   product: Product;
   onProductUpdated?: () => void;
@@ -144,9 +160,12 @@ export function useEditProductForm({
   }, [externalProductOptions]);
 
   const form = useForm<ProductFormValues>({
-    resolver: zodResolver(buildProductSchema(product.type === 'service')),
+    // The stored type decides the rules (a package must keep a recipe and a
+    // warehouse); this dialog has no type toggle.
+    resolver: zodResolver(buildProductSchema(product.type ?? 'standard')),
     defaultValues: {
       ...product,
+      packageComponents: packageRowsFrom(product),
       category: product.category ?? '',
       brand: product.brand ?? '',
       department: product.department ?? '',
@@ -221,7 +240,17 @@ export function useEditProductForm({
     // the same `conversion` flag extra units' sellingUnits[].priceLevels
     // errors already use, so the tab that actually shows the problem is the
     // one that lights up.
-    conversion: !!(formErrors.conversionFactors || formErrors.sellingUnits || formErrors.priceLevels) || (product.type !== 'service' && unitOrCostError),
+    conversion: product.type !== 'package' && (!!(formErrors.conversionFactors || formErrors.sellingUnits || formErrors.priceLevels) || (product.type !== 'service' && unitOrCostError)),
+    // A package's warehouse, unit, barcode, prices and recipe all render on
+    // Package Contents (it has no Inventory or Selling Units tab).
+    package: product.type === 'package' && !!(
+      formErrors.packageComponents ||
+      formErrors.warehouse ||
+      formErrors.barcode ||
+      formErrors.unitOfMeasure ||
+      formErrors.priceLevels ||
+      formErrors.price
+    ),
   };
 
   // State for selected price level (for automatic price calculation)
@@ -285,6 +314,10 @@ export function useEditProductForm({
           isPerishable: product.isPerishable ?? false,
           description: product.description ?? '',
           department: product.department ?? '',
+          // The recipe is form state like every other field, so it is reset
+          // here — on open / product change only, never on a refetch (see the
+          // dependency note below) — and in-progress edits to it survive.
+          packageComponents: packageRowsFrom(product),
       };
       form.reset(sanitizedProduct);
     }
@@ -399,7 +432,8 @@ export function useEditProductForm({
     // enableAutomaticMarkup being off — that toggle governs only the
     // inherited sources below it.
     const hasOwnMarkup = product?.markupPercentage !== null && product?.markupPercentage !== undefined;
-    if (!isInitialized || (!systemSettings?.enableAutomaticMarkup && !hasOwnMarkup)) {
+    // A package hides markup: its own cost is NULL by design.
+    if (!isInitialized || product?.type === 'package' || (!systemSettings?.enableAutomaticMarkup && !hasOwnMarkup)) {
         setMarkupSource(null);
         return;
     }
@@ -453,7 +487,8 @@ export function useEditProductForm({
 
   const { notifyPriceCleared } = useSellingUnitAutoPricing({
     form,
-    enabled: isInitialized,
+    // Never auto-price a package: there is no cost of its own to price from.
+    enabled: isInitialized && product.type !== 'package',
     priceLevels,
     baseLevelRows: priceLevelFields as any,
     unitKeys: sellingUnitFields.map(f => f.id),
@@ -469,7 +504,9 @@ export function useEditProductForm({
   const [costSuggestionSource, setCostSuggestionSource] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isInitialized || !primarySupplierMapping || primarySupplierMapping.supplierCost == null) {
+    // A package's cost is the sum of its components, never a typed or
+    // supplier-suggested figure.
+    if (!isInitialized || product.type === 'package' || !primarySupplierMapping || primarySupplierMapping.supplierCost == null) {
       setCostSuggestionSource(null);
       return;
     }
@@ -623,7 +660,26 @@ export function useEditProductForm({
     try {
       setIsSubmitting(true);
 
-      const result = await updateProduct(product.id, { ...values, sellingUnits: sellingUnitsForSubmit });
+      // The stored type is sent so updateProduct knows which rules apply; this
+      // dialog never changes it. A package sends its recipe as ids and
+      // quantities only (the server rebuilds each row from the ids), no extra
+      // selling units, and no cost — its cost is the sum of its components.
+      const isPackageProduct = product.type === 'package';
+      const result = await updateProduct(product.id, {
+        ...values,
+        itemType: product.type ?? 'standard',
+        sellingUnits: isPackageProduct ? [] : sellingUnitsForSubmit,
+        ...(isPackageProduct
+          ? {
+              cost: undefined,
+              packageComponents: (values.packageComponents || []).map((c) => ({
+                componentProductId: c.componentProductId,
+                sellingUnitId: c.sellingUnitId,
+                quantity: Number(c.quantity),
+              })),
+            }
+          : { packageComponents: undefined }),
+      });
 
       console.log('updateProduct result:', result);
 

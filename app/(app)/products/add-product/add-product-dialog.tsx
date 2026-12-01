@@ -25,6 +25,7 @@ import { InventoryTab } from './tabs/inventory-tab';
 import { SellingUnitsTab } from './tabs/conversion-tab';
 import { LoyaltyTab } from './tabs/loyalty-tab';
 import { SuppliersTab } from './tabs/suppliers-tab';
+import { PackageContentsTab } from '../package-contents-tab';
 
 export function AddProductDialog(props: UseAddProductFormProps) {
   const controller = useAddProductForm(props);
@@ -37,6 +38,8 @@ export function AddProductDialog(props: UseAddProductFormProps) {
     markupSource,
     onSubmit,
     itemType, setItemType,
+    warehouses, unitsOfMeasure, taxRates, priceLevels,
+    replacePriceLevels, generateBarcode,
   } = controller;
   const { toast } = useToast();
 
@@ -75,6 +78,19 @@ export function AddProductDialog(props: UseAddProductFormProps) {
     if (isOpen && !hasUnsavedDraft()) setActiveTab('basic');
   }, [isOpen, hasUnsavedDraft]);
 
+  // Switching type removes tabs (a package has no Inventory or Selling Units;
+  // a standard product has no Package Contents). Never leave the dialog on a
+  // tab that no longer exists — that renders an empty body.
+  useEffect(() => {
+    const available =
+      itemType === 'package'
+        ? ['basic', 'package', 'loyalty']
+        : itemType === 'service'
+        ? ['basic', 'inventory', 'loyalty']
+        : ['basic', 'inventory', 'conversion', 'loyalty', 'suppliers'];
+    if (!available.includes(activeTab)) setActiveTab('basic');
+  }, [itemType, activeTab]);
+
   // Opening the form is the one moment its dropdowns must be current. The
   // page caches productOptions behind a staleTime with no polling, and the
   // cross-tab BroadcastChannel never leaves the browser it fired in, so a
@@ -94,6 +110,8 @@ export function AddProductDialog(props: UseAddProductFormProps) {
     // Inventory), and tabErrors is the one place that distinction is made.
     const firstErrorTab = tabErrors.basic
       ? 'basic'
+      : tabErrors.package
+      ? 'package'
       : tabErrors.inventory
       ? 'inventory'
       : tabErrors.conversion
@@ -148,6 +166,8 @@ export function AddProductDialog(props: UseAddProductFormProps) {
               <DialogDescription>
                 {itemType === 'service'
                   ? 'No stock tracking — always available for sale.'
+                  : itemType === 'package'
+                  ? "Sold as one item; each component's stock is deducted when it sells."
                   : 'Fill in the details below to add a new product.'}{' '}
                 {/* Required fields are spread over Basic Info and Selling
                     Units, so the legend has to live in the header — it is the
@@ -165,7 +185,10 @@ export function AddProductDialog(props: UseAddProductFormProps) {
               {([
                 { value: 'standard', label: 'Standard' },
                 { value: 'service', label: 'Service' },
-              ] as const).map(({ value, label }) => (
+                // Not offered inside a Purchase Order (the host that hides
+                // Initial Stock): a package is never purchased or received.
+                ...(props.hideInitialStock ? [] : [{ value: 'package', label: 'Package' }]),
+              ] as { value: 'standard' | 'service' | 'package'; label: string }[]).map(({ value, label }) => (
                 <button
                   key={value}
                   type="button"
@@ -229,13 +252,26 @@ export function AddProductDialog(props: UseAddProductFormProps) {
                         Basic Info
                         {tabErrors.basic && <span className="ml-1.5 inline-flex h-2 w-2 rounded-full bg-destructive" />}
                       </TabsTrigger>
-                      <TabsTrigger
-                        value="inventory"
-                        className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4 py-3"
-                      >
-                        Inventory
-                        {tabErrors.inventory && <span className="ml-1.5 inline-flex h-2 w-2 rounded-full bg-destructive" />}
-                      </TabsTrigger>
+                      {/* A package has no stock, batches, reorder level or
+                          selling units: Package Contents replaces Inventory
+                          and holds everything that makes it sellable. */}
+                      {itemType === 'package' ? (
+                        <TabsTrigger
+                          value="package"
+                          className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4 py-3"
+                        >
+                          Package Contents
+                          {tabErrors.package && <span className="ml-1.5 inline-flex h-2 w-2 rounded-full bg-destructive" />}
+                        </TabsTrigger>
+                      ) : (
+                        <TabsTrigger
+                          value="inventory"
+                          className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4 py-3"
+                        >
+                          Inventory
+                          {tabErrors.inventory && <span className="ml-1.5 inline-flex h-2 w-2 rounded-full bg-destructive" />}
+                        </TabsTrigger>
+                      )}
                       {itemType === 'standard' && (
                         <TabsTrigger
                           value="conversion"
@@ -263,9 +299,32 @@ export function AddProductDialog(props: UseAddProductFormProps) {
                     <TabsContent value="basic" className="space-y-4 p-6">
                       <BasicInfoTab />
                     </TabsContent>
-                    <TabsContent value="inventory" className="space-y-4 p-6">
-                      <InventoryTab />
-                    </TabsContent>
+                    {itemType === 'package' ? (
+                      <TabsContent value="package" className="space-y-4 p-6">
+                        <PackageContentsTab
+                          form={form}
+                          warehouses={warehouses}
+                          unitsOfMeasure={unitsOfMeasure}
+                          taxRates={taxRates}
+                          priceLevels={priceLevels}
+                          setBasePriceLevels={(rows) =>
+                            replacePriceLevels(rows.map((r) => ({
+                              levelId: r.levelId,
+                              // Left undefined when blank, so the required
+                              // default level shows empty and fails validation
+                              // instead of silently becoming ₱0.
+                              price: r.price as number,
+                              minQuantity: r.minQuantity ?? 0,
+                            })))
+                          }
+                          generateBarcode={() => generateBarcode()}
+                        />
+                      </TabsContent>
+                    ) : (
+                      <TabsContent value="inventory" className="space-y-4 p-6">
+                        <InventoryTab />
+                      </TabsContent>
+                    )}
                     {itemType === 'standard' && (
                       <TabsContent value="conversion" className="space-y-4 p-6">
                         <SellingUnitsTab />
@@ -289,7 +348,7 @@ export function AddProductDialog(props: UseAddProductFormProps) {
           <Button type="button" variant="outline" onClick={requestClose}>
             Cancel
           </Button>
-          {markupSource && (
+          {markupSource && itemType !== 'package' && (
             <span className="text-xs text-muted-foreground mr-auto ml-2 flex items-center">
               <Wand2 className="mr-1 h-3 w-3" />
               {markupSource}

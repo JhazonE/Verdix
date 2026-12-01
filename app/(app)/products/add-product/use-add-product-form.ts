@@ -235,7 +235,17 @@ export function useAddProductForm({
     // the same `conversion` flag extra units' sellingUnits[].priceLevels
     // errors already use, so the tab that actually shows the problem is the
     // one that lights up.
-    conversion: !!(formErrors.conversionFactors || formErrors.sellingUnits || formErrors.priceLevels) || (itemType === 'standard' && unitOrCostError),
+    conversion: itemType !== 'package' && (!!(formErrors.conversionFactors || formErrors.sellingUnits || formErrors.priceLevels) || (itemType === 'standard' && unitOrCostError)),
+    // A package has no Inventory or Selling Units tab: its warehouse, unit,
+    // barcode, prices and recipe all render on Package Contents.
+    package: itemType === 'package' && !!(
+      (formErrors as any).packageComponents ||
+      formErrors.warehouse ||
+      formErrors.barcode ||
+      formErrors.unitOfMeasure ||
+      formErrors.priceLevels ||
+      formErrors.price
+    ),
   };
 
   // State for selected price level (for automatic price calculation)
@@ -347,6 +357,12 @@ export function useAddProductForm({
       // pick, which is exactly the clearing this fix exists to prevent.
       if (hasDraft.current) return;
       form.reset();
+      // A fresh form starts as Standard. form.reset() just put the
+      // discriminator back to 'standard'; the type toggle has to follow, or a
+      // toggle left on Package/Service would show those tabs while the form
+      // validated (and stripped) as Standard — dropping the recipe on submit.
+      // When the toggle already reads Standard this is a no-op.
+      setItemType('standard');
       generateBarcode();
       // A fresh product for a fresh session — don't carry a previous
       // product's "user edited Retail price, stop suggesting" state into
@@ -395,7 +411,10 @@ export function useAddProductForm({
       Number(v?.cost) > 0 ||
       Number(v?.price) > 0 ||
       (v?.sellingUnits?.length ?? 0) > 0 ||
-      (v?.supplierMappings?.length ?? 0) > 0;
+      (v?.supplierMappings?.length ?? 0) > 0 ||
+      // A package's recipe is typed work too; it lives in form state, so it
+      // is restored with the rest of the draft.
+      (v?.packageComponents?.length ?? 0) > 0;
     if (typedSomething) hasDraft.current = true;
   }, [isOpen, draftWatch]);
 
@@ -459,11 +478,14 @@ export function useAddProductForm({
   // only fills an EMPTY field, so a user's own picks are never replaced;
   // clearing them afterwards is allowed and saves NULL.
   useEffect(() => {
-    if (!isOpen || itemType !== 'standard' || warehouses.length === 0) return;
+    if (!isOpen || itemType === 'service' || warehouses.length === 0) return;
     if (form.getValues('warehouse')) return;
     const selection = resolveInitialWarehouseSelection(warehouses, defaultWarehouseId);
     if (!selection) return;
     form.setValue('warehouse', selection.primaryId);
+    // A package lives in exactly ONE warehouse (its components are matched
+    // against it), so it takes the primary pick and nothing else.
+    if (itemType === 'package') return;
     form.setValue(
       'additionalWarehouses',
       selection.additionalIds.map((id) => ({ warehouseId: id, stock: 0 })) as any,
@@ -534,6 +556,30 @@ export function useAddProductForm({
       form.setValue('isPerishable', undefined);
       form.setValue('supplierMappings', undefined);
     }
+
+    // Same idea for Package: clear every stock-side field so packageProductSchema's
+    // z.undefined()/z.literal(0) checks cannot fail on a value with no visible
+    // field. The warehouse is KEPT (a package needs one) but only the primary —
+    // a package is never stocked in several warehouses. Cost is cleared too:
+    // a package's cost is the sum of its components, never typed.
+    if (itemType === 'package') {
+      form.setValue('stock', 0);
+      form.setValue('reorderPoint', 0);
+      form.setValue('cost', undefined);
+      form.setValue('additionalWarehouses', undefined);
+      form.setValue('shelfLocationIds', undefined);
+      form.setValue('parentId', undefined);
+      form.setValue('conversionFactor', undefined);
+      form.setValue('conversionFactors', undefined);
+      form.setValue('sellingUnits', undefined);
+      form.setValue('isPerishable', undefined);
+      form.setValue('supplierMappings', undefined);
+      if (!form.getValues('packageComponents')) form.setValue('packageComponents', []);
+    } else {
+      // Not a package: its recipe goes (the other branches would strip it on
+      // submit anyway, and it must not count as an unsaved draft).
+      form.setValue('packageComponents' as any, undefined);
+    }
   }, [itemType, form]);
 
   const watchedCost = form.watch('cost');
@@ -550,7 +596,8 @@ export function useAddProductForm({
   };
 
   useEffect(() => {
-    if (!systemSettings?.enableAutomaticMarkup) {
+    // A package hides markup: it has no cost of its own to mark up.
+    if (!systemSettings?.enableAutomaticMarkup || itemType === 'package') {
         setMarkupSource(null);
         return;
     }
@@ -601,10 +648,13 @@ export function useAddProductForm({
       setMarkupSource(null);
     }
 
-  }, [watchedCost, watchedCategoryName, watchedSubcategoryName, watchedBrandName, markupSupplierId, categories, subcategories, brands, suppliers, form, priceLevels, systemSettings, priceLevelFields]);
+  }, [watchedCost, watchedCategoryName, watchedSubcategoryName, watchedBrandName, markupSupplierId, categories, subcategories, brands, suppliers, form, priceLevels, systemSettings, priceLevelFields, itemType]);
 
   const { notifyPriceCleared } = useSellingUnitAutoPricing({
     form,
+    // Packages are never auto-priced: their own cost is NULL by design, so
+    // there is nothing to price from.
+    enabled: itemType !== 'package',
     priceLevels,
     baseLevelRows: priceLevelFields as any,
     unitKeys: sellingUnitFields.map(f => f.id),
@@ -770,12 +820,27 @@ export function useAddProductForm({
         return { ...unit, priceLevels: unitPriceLevels, price: unitRetailEntry?.price ?? 0 };
       });
 
+      // A package sends its recipe as ids and quantities only — the display
+      // labels the tab keeps beside them are for the form, and the server
+      // rebuilds every row from the ids anyway. It has no extra selling units.
+      const packageFields = values.itemType === 'package'
+        ? {
+            sellingUnits: undefined,
+            packageComponents: values.packageComponents.map((c) => ({
+              componentProductId: c.componentProductId,
+              sellingUnitId: c.sellingUnitId,
+              quantity: Number(c.quantity),
+            })),
+          }
+        : {};
+
       // No child product is built any more. Extra ways to sell this product are
       // selling units on the product itself, written by addProduct in the same
       // transaction — one product, one stock figure, nothing to keep in sync.
       const result = await addProduct(
         {
           ...values,
+          ...packageFields,
           itemType,
           image: `https://picsum.photos/seed/${values.barcode}/400/300`,
         } as any,

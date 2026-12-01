@@ -114,6 +114,10 @@ assert.equal(PACKAGE_STOCK_REFUSAL, 'Package products have no stock of their own
 const src = fs.readFileSync(path.join(__dirname, '../../lib/package-components.ts'), 'utf8');
 assert.ok(!/from\s+['"][^'"]*mysql['"]/.test(src), 'lib/package-components.ts must not import lib/mysql');
 assert.ok(!/from\s+['"][^'"]*package-components-db['"]/.test(src), 'lib/package-components.ts must not import the db module');
+// The client tab itself: only the pure module and server-action references.
+const tabSrc = fs.readFileSync(path.join(__dirname, '../../app/(app)/products/package-contents-tab.tsx'), 'utf8');
+assert.ok(/^'use client';/.test(tabSrc), 'package-contents-tab.tsx is a client component');
+assert.ok(!/from\s+['"][^'"]*(mysql|package-components-db)['"]/.test(tabSrc), 'the client tab must not import server-only modules');
 
 // ─── product form schemas (Task 6) ───────────────────────────────────────
 {
