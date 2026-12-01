@@ -86,7 +86,7 @@ export async function POST(
 
             // 2. Fetch items to reverse stock
             const [items]: any = await connection.query(
-                'SELECT product_id, quantity, selling_unit_factor FROM sales_invoice_items WHERE sales_invoice_id = ?',
+                'SELECT product_id, product_name, quantity, selling_unit_factor FROM sales_invoice_items WHERE sales_invoice_id = ?',
                 [invoiceId]
             );
 
@@ -130,7 +130,18 @@ export async function POST(
                 const packageProductIds = new Set<string>((pkgRows || []).map((r: any) => String(r.id)));
 
                 for (const item of items) {
-                    if (packageProductIds.has(String(item.product_id))) continue;
+                    if (packageProductIds.has(String(item.product_id))) {
+                        // With no linked sale, 2a restored nothing for this row:
+                        // its components stay deducted. Packages are refused
+                        // outside POS selling, so this should be unreachable —
+                        // say so loudly if it ever happens.
+                        if (!linkedSale) {
+                            console.warn(
+                                `[InvoiceVoid] Invoice ${invoiceId}: package row for product ${item.product_id} (${item.product_name}) has no linked POS sale; no component stock was restored.`
+                            );
+                        }
+                        continue;
+                    }
 
                     // Give back exactly the base units the invoice took. The factor
                     // is the one RECORDED on the line — a unit edited since the sale
