@@ -162,3 +162,31 @@ export function applyPackageData(product: any, components: PackageComponent[]): 
   product.packageBlockedBy = packageBlockingComponent(components);
   product.packageCost = packageComponentCostSum(components);
 }
+
+/**
+ * One row per component a POS sale/return line consumed, for the stock-planning
+ * reports that answer "how fast is this leaving the shelf" (velocity,
+ * stock & sales, out of stock, sales history).
+ *
+ *  - `base_qty` is signed: a return writes negative snapshot rows under its own
+ *    negative sale_items row, so a plain SUM nets returns out.
+ *  - `sold_at` is the sale's date; `line_at` is the sale_items row's own
+ *    created_at, which for a return is when it was returned.
+ *
+ * `where` must be the SAME condition list the caller applies to its ordinary
+ * `sale_items` rows (aliases `si` and `st`: posSaleSql('st') plus its date
+ * filters). Reusing it, rather than inventing a second filter, is what makes a
+ * component count, net and void exactly as the package's own line does.
+ *
+ * Pure string builder: no lib/mysql import, so it stays client-safe.
+ */
+export function packageComponentLinesSql(where: string): string {
+  return `SELECT pc.component_product_id AS product_id,
+                 pc.quantity_base AS base_qty,
+                 st.created_at AS sold_at,
+                 si.created_at AS line_at
+            FROM sale_item_package_components pc
+            JOIN sale_items si ON si.id = pc.sale_item_id
+            JOIN sales_transactions st ON si.sale_id = st.id
+           WHERE ${where}`;
+}

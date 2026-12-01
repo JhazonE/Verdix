@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/mysql';
 import { posSaleSql } from '@/lib/pos-sales';
 import { backofficeInvoiceSql } from '@/lib/backoffice-sales';
+import { packageComponentLinesSql } from '@/lib/package-components';
 
 /**
  * Out of Stock report.
@@ -53,6 +54,10 @@ export async function GET(request: NextRequest) {
         COALESCE((SELECT MAX(st.created_at) FROM sale_items si
                     JOIN sales_transactions st ON si.sale_id = st.id
                    WHERE si.product_id = p.id AND si.quantity > 0 AND ${posSaleSql('st')}), '1000-01-01'),
+        -- A package's components leave the shelf without a sale_items row of
+        -- their own; the same positive-lines-only, same-validity rule applies.
+        COALESCE((SELECT MAX(comp.sold_at) FROM (${packageComponentLinesSql(posSaleSql('st'))}) AS comp
+                   WHERE comp.product_id = p.id AND comp.base_qty > 0), '1000-01-01'),
         COALESCE((SELECT MAX(TIMESTAMP(sinv.invoice_date)) FROM sales_invoice_items sii
                     JOIN sales_invoices sinv ON sii.sales_invoice_id = sinv.id
                    WHERE sii.product_id = p.id AND sii.quantity > 0 AND ${backofficeInvoiceSql('sinv')}), '1000-01-01')

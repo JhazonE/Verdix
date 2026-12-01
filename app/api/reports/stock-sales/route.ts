@@ -4,6 +4,7 @@ import { posSaleSql } from '@/lib/pos-sales';
 import { backofficeInvoiceSql } from '@/lib/backoffice-sales';
 import { lineDateExpr } from '@/lib/profit';
 import { saleItemRevenueSql } from '@/lib/sale-item-revenue';
+import { packageComponentLinesSql } from '@/lib/package-components';
 
 /**
  * Stock & Sales Summary.
@@ -78,18 +79,27 @@ export async function GET(request: NextRequest) {
       boDate.push('DATE(sinv.invoice_date) <= ?');
       boParams.push(endDate);
     }
+    // The second branch is package consumption: a package holds no stock, so
+    // the components it emptied are added as base-unit lines (factor 1, price
+    // 0, signed so a return nets out) on EXACTLY the POS conditions of the
+    // first branch. The package's own row is dropped by p.type = 'standard'.
+    const posWhere = [posSaleSql('st'), ...posDate].join(' AND ');
     const soldLines = `
-      SELECT si.product_id, si.quantity, si.selling_unit_factor, si.price
+      SELECT si.product_id, si.quantity, si.selling_unit_factor, si.price, si.line_total
         FROM sale_items si
         JOIN sales_transactions st ON si.sale_id = st.id
-       WHERE ${[posSaleSql('st'), ...posDate].join(' AND ')}
+       WHERE ${posWhere}
       UNION ALL
-      SELECT sii.product_id, sii.quantity, sii.selling_unit_factor, sii.price
+      SELECT comp.product_id, comp.base_qty AS quantity, 1 AS selling_unit_factor, 0 AS price, NULL AS line_total
+        FROM ( ${packageComponentLinesSql(posWhere)} ) AS comp
+      UNION ALL
+      SELECT sii.product_id, sii.quantity, sii.selling_unit_factor, sii.price, NULL AS line_total
         FROM sales_invoice_items sii
         JOIN sales_invoices sinv ON sii.sales_invoice_id = sinv.id
        WHERE ${[backofficeInvoiceSql('sinv'), ...boDate].join(' AND ')}
     `;
-    const joinParams = [...posParams, ...boParams];
+    // posParams twice: once for the POS branch, once for the package branch.
+    const joinParams = [...posParams, ...posParams, ...boParams];
 
     // Services carry no stock, so a "remaining" figure for them is
     // meaningless — the same reason the Stock on Hand report excludes them.

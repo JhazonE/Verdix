@@ -4,6 +4,7 @@ import { posSaleSql } from '@/lib/pos-sales';
 import { backofficeInvoiceSql } from '@/lib/backoffice-sales';
 import { lineDateExpr } from '@/lib/profit';
 import { saleItemRevenueSql } from '@/lib/sale-item-revenue';
+import { packageComponentLinesSql } from '@/lib/package-components';
 
 export async function GET(request: NextRequest) {
   try {
@@ -44,13 +45,23 @@ export async function GET(request: NextRequest) {
       boDate.push('DATE(sinv.invoice_date) <= ?');
       boParams.push(endDate);
     }
+    // A third branch adds package consumption: a package holds no stock, so
+    // its own sale_items row says nothing about the spaghetti inside it. Each
+    // component the package consumed is added in base units, signed (a return
+    // nets out), on EXACTLY the POS conditions of the first branch, with
+    // revenue 0 (the package's own line carries it). p.type = 'standard' below
+    // keeps the package itself out of this list.
+    const posWhere = [posSaleSql('st'), ...posDate].join(' AND ');
     const soldLines = `
       SELECT si.product_id,
              si.quantity * COALESCE(si.selling_unit_factor, 1) AS base_qty,
              ${saleItemRevenueSql('si')} AS revenue
         FROM sale_items si
         JOIN sales_transactions st ON si.sale_id = st.id
-       WHERE ${[posSaleSql('st'), ...posDate].join(' AND ')}
+       WHERE ${posWhere}
+      UNION ALL
+      SELECT comp.product_id, comp.base_qty, 0 AS revenue
+        FROM ( ${packageComponentLinesSql(posWhere)} ) AS comp
       UNION ALL
       SELECT sii.product_id,
              sii.quantity * COALESCE(sii.selling_unit_factor, 1) AS base_qty,
@@ -59,7 +70,9 @@ export async function GET(request: NextRequest) {
         JOIN sales_invoices sinv ON sii.sales_invoice_id = sinv.id
        WHERE ${[backofficeInvoiceSql('sinv'), ...boDate].join(' AND ')}
     `;
-    const soldParams = [...posParams, ...boParams];
+    // posParams twice: the POS branch and the package-component branch each bind
+    // the date placeholders, in the order they appear in `soldLines`.
+    const soldParams = [...posParams, ...posParams, ...boParams];
 
     let baseSql = '';
     let sqlSelect = '';

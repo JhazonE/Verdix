@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '../../../../../lib/mysql';
+import { packageComponentLinesSql } from '../../../../../lib/package-components';
 
 /**
  * Daily units sold for one product, for the product dialog's sparkline.
@@ -28,17 +29,27 @@ export async function GET(
     const { searchParams } = new URL(request.url);
     const days = Math.min(Math.max(parseInt(searchParams.get('days') || '14', 10) || 14, 1), 90);
 
+    // Package components are added on the same window and status filter: a
+    // package holds no stock, so spaghetti sold inside one only exists here as a
+    // sale_item_package_components row. Signed, so a returned package nets out.
+    const windowSql = `si.created_at >= DATE_SUB(CURDATE(), INTERVAL ? DAY)
+          AND (st.status IS NULL OR st.status NOT IN ('Voided', 'Returned'))`;
     const rows: any[] = await query(
-      `SELECT DATE(si.created_at) AS day,
-              SUM(si.quantity * COALESCE(si.selling_unit_factor, 1)) AS units
-         FROM sale_items si
-         JOIN sales_transactions st ON st.id = si.sale_id
-        WHERE si.product_id = ?
-          AND si.created_at >= DATE_SUB(CURDATE(), INTERVAL ? DAY)
-          AND (st.status IS NULL OR st.status NOT IN ('Voided', 'Returned'))
-        GROUP BY DATE(si.created_at)
+      `SELECT DATE(line.line_at) AS day, SUM(line.units) AS units
+         FROM (
+           SELECT si.created_at AS line_at,
+                  si.quantity * COALESCE(si.selling_unit_factor, 1) AS units
+             FROM sale_items si
+             JOIN sales_transactions st ON st.id = si.sale_id
+            WHERE si.product_id = ?
+              AND ${windowSql}
+           UNION ALL
+           SELECT comp.line_at, comp.base_qty AS units
+             FROM ( ${packageComponentLinesSql(`pc.component_product_id = ? AND ${windowSql}`)} ) AS comp
+         ) AS line
+        GROUP BY DATE(line.line_at)
         ORDER BY day ASC`,
-      [id, days - 1]
+      [id, days - 1, id, days - 1]
     );
 
     // mysql2 hands a DATE back as a Date at midnight LOCAL time, so
