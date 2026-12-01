@@ -141,11 +141,67 @@ const serviceProductSchema = baseProductSchema.extend({
   supplierMappings: z.undefined(),
 });
 
+/**
+ * One row of a package's recipe, as the Package Contents tab holds it.
+ *
+ * Only the three ids/quantity are what the server acts on; the rest are
+ * display labels the tab keeps beside them so a restored draft (or a reopened
+ * Edit dialog) can show the row without a lookup. The server never trusts any
+ * of it — it rebuilds every component from the submitted ids
+ * (loadComponentCandidates) and validates that.
+ *
+ * `quantity` is in the chosen selling unit's terms (2 cases, not 24 pieces).
+ * Shared with Edit Product's schema.
+ */
+export const packageComponentRowSchema = z.object({
+  componentProductId: z.string().min(1, 'Pick a product for this row'),
+  sellingUnitId: z.string().min(1, 'Pick a unit for this row'),
+  quantity: z.coerce.number().positive('Quantity must be greater than 0'),
+  componentName: z.string().optional(),
+  sellingUnitName: z.string().optional(),
+  factor: z.number().optional(),
+});
+
+export const packageComponentsField = z
+  .array(packageComponentRowSchema, { required_error: 'A package needs at least one component.' })
+  .min(1, 'A package needs at least one component.');
+
+/**
+ * Packages — a bundle of other products sold as one item. No stock of its
+ * own: selling one deducts each component (see checkout).
+ *
+ * Mirrors serviceProductSchema: stock/reorder point are pinned to 0 and every
+ * stock-side field is unrepresentable. Unlike a service it is goods in ONE
+ * warehouse, so `warehouse` is required — its components must be product rows
+ * in that same warehouse. `cost` is undefined because a package's cost is the
+ * live sum of its components' costs, never a typed figure.
+ */
+const packageProductSchema = baseProductSchema.extend({
+  itemType: z.literal('package'),
+  warehouse: z.string({ required_error: 'Pick the warehouse this package is sold from' })
+    .min(1, 'Pick the warehouse this package is sold from'),
+  cost: z.undefined(),
+  stock: z.literal(0).default(0),
+  reorderPoint: z.literal(0).default(0),
+  additionalWarehouses: z.undefined(),
+  shelfLocationIds: z.undefined(),
+  parentId: z.undefined(),
+  conversionFactor: z.undefined(),
+  conversionFactors: z.undefined(),
+  sellingUnits: z.undefined(),
+  isPerishable: z.undefined(),
+  supplierMappings: z.undefined(),
+  packageComponents: packageComponentsField,
+});
+
 export const productSchema = z.discriminatedUnion('itemType', [
   standardProductSchema,
   serviceProductSchema,
+  packageProductSchema,
 ]);
 
 export type ProductFormValues = z.infer<typeof productSchema>;
 export type StandardProductValues = z.infer<typeof standardProductSchema>;
 export type ServiceProductValues = z.infer<typeof serviceProductSchema>;
+export type PackageProductValues = z.infer<typeof packageProductSchema>;
+export type PackageComponentRow = z.infer<typeof packageComponentRowSchema>;

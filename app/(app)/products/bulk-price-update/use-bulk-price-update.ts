@@ -124,7 +124,9 @@ export function useBulkPriceUpdate(onUpdated?: () => void) {
 
   const { data: products, isLoading } = useQuery({
     queryKey: ['bulk-price-update-products', warehouseId, debouncedSearchTerm],
-    queryFn: () => getProducts(500, 0, { warehouse: warehouseId || undefined, search: debouncedSearchTerm || undefined }),
+    // Packages are left out: their own cost is NULL by design (the real cost is
+    // the sum of their components), so there is nothing to reprice them from.
+    queryFn: () => getProducts(500, 0, { warehouse: warehouseId || undefined, search: debouncedSearchTerm || undefined, excludePackages: true }),
     enabled: !!warehouseId,
   });
 

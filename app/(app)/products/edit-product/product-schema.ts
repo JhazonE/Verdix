@@ -1,14 +1,24 @@
 import { z } from 'zod';
+import type { ProductType } from '@/lib/product-type';
+import { packageComponentRowSchema } from '../add-product/product-schema';
 
 /**
  * Only name, barcode, description, unit of measure and price are required on
  * this form. Cost, brand, category and warehouse are all optional now, and
- * none of them differ by item type any more, so `isService` no longer changes
- * the shape — the parameter and the builder are kept so the many call sites
- * (and `ProductFormValues`) stay unchanged, and so a future type-dependent
- * rule has somewhere to go.
+ * none of them differ between Standard and Service, so the shape is the same
+ * for both.
+ *
+ * A Package is the one type that adds rules: its recipe (`packageComponents`)
+ * must have at least one row, and it needs a warehouse because its components
+ * are matched against it. The Edit dialog has no type toggle — the STORED type
+ * decides — so those rules are switched on by the type passed in rather than
+ * by a discriminator field. Accepts the old boolean (isService) too.
  */
-export function buildProductSchema(_isService: boolean) {
+export function buildProductSchema(typeOrIsService: boolean | ProductType) {
+  const type: ProductType =
+    typeof typeOrIsService === 'boolean'
+      ? (typeOrIsService ? 'service' : 'standard')
+      : typeOrIsService;
   const costField = z.coerce.number().nonnegative('Cost cannot be negative').optional();
 
   return z.object({
@@ -71,16 +81,31 @@ export function buildProductSchema(_isService: boolean) {
     availability: z.string().default('Available'),
     earnsPoints: z.boolean().default(true),
     isPerishable: z.boolean().optional(),
+    /** Package products only — see packageComponentRowSchema. */
+    packageComponents: z.array(packageComponentRowSchema).optional(),
+  }).superRefine((v, ctx) => {
+    if (type !== 'package') return;
+    if (!v.packageComponents || v.packageComponents.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['packageComponents'],
+        message: 'A package needs at least one component.',
+      });
+    }
+    if (!v.warehouse) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['warehouse'],
+        message: 'Pick the warehouse this package is sold from',
+      });
+    }
   });
 }
 
 /**
- * A service product has no sellingUnits (the tab that manages them is
- * standard-only), so this static schema — used wherever the caller doesn't
- * yet know the product's type, or genuinely doesn't need the service/standard
- * cost distinction — is the standard-product shape. Prefer
- * `buildProductSchema` directly when the product's type is known.
+ * The standard-product shape, for callers that don't know the product's type.
+ * Prefer `buildProductSchema` directly when the product's type is known.
  */
-export const productSchema = buildProductSchema(false);
+export const productSchema = buildProductSchema('standard');
 
 export type ProductFormValues = z.infer<ReturnType<typeof buildProductSchema>>;

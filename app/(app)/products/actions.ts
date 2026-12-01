@@ -8,9 +8,17 @@ import { PriceLevel, Category, Brand, Supplier, Warehouse, Department, UnitOfMea
 import { v4 as uuidv4 } from 'uuid';
 import { isValidMarkupValue, MARKUP_MAX } from '@/lib/markup-validation';
 import { updateStockAndRecordMovement } from '@/lib/stock-movements';
-import { loadPackageComponents } from '@/lib/package-components-db';
-import { applyPackageData } from '@/lib/package-components';
-import { isPackage } from '@/lib/product-type';
+import {
+  loadPackageComponents,
+  loadComponentCandidates,
+  replacePackageComponents,
+  packagesContaining,
+  productHasSales,
+  PackageRecipeError,
+  type SubmittedPackageComponent,
+} from '@/lib/package-components-db';
+import { applyPackageData, validatePackageRecipe } from '@/lib/package-components';
+import { isPackage, PRODUCT_TYPES, type ProductType } from '@/lib/product-type';
 import { isWarehouseSibling } from '@/lib/product-identity';
 import { resolveAdditionalWarehouses } from '@/lib/warehouse-stocking';
 
@@ -68,7 +76,14 @@ export type ProductFormData = {
   availability?: string;
   earnsPoints?: boolean;
   isPerishable?: boolean;
-  itemType?: 'standard' | 'service';
+  itemType?: ProductType;
+  /**
+   * Package products only: the recipe, as the Package Contents tab submits it.
+   * Never trusted as-is — the save rebuilds each row from these ids
+   * (loadComponentCandidates) and validates that. Extra display fields the
+   * tab keeps beside the ids are ignored.
+   */
+  packageComponents?: SubmittedPackageComponent[];
   /**
    * Extra ways this product is sold, beyond its base unit. The base unit is not
    * listed here — it is derived from unitOfMeasure/price/cost and written with
@@ -90,6 +105,45 @@ export type SellingUnitInput = {
 
 /** Thrown for a selling-unit problem we can describe to the user by name. */
 class SellingUnitError extends Error {}
+
+/**
+ * Thrown inside a product save's transaction for a problem the user should see
+ * verbatim (a bad package recipe, a locked type change). Rolls the save back.
+ */
+class ProductSaveError extends Error {}
+
+const PRODUCT_TYPE_LOCKED_MESSAGE = 'This product already has sales; its type can no longer be changed.';
+const PACKAGE_WAREHOUSE_REQUIRED = 'Pick the warehouse this package is sold from.';
+
+/** Keeps only what the server acts on from each submitted recipe row. */
+function normalizePackageItems(items: SubmittedPackageComponent[] | undefined): SubmittedPackageComponent[] {
+  return (items ?? []).map((item) => ({
+    componentProductId: String(item?.componentProductId ?? '').trim(),
+    sellingUnitId: String(item?.sellingUnitId ?? '').trim(),
+    quantity: Number(item?.quantity),
+  }));
+}
+
+/**
+ * The first problem with a package recipe as a user-facing message, or null.
+ * Validates what was SUBMITTED (rebuilt from its ids), never the stored
+ * recipe — the UI's component search is a convenience; this is the rule.
+ */
+async function checkPackageRecipe(
+  packageId: string | undefined,
+  warehouseId: string | null,
+  items: SubmittedPackageComponent[],
+  conn?: any,
+): Promise<string | null> {
+  if (items.length === 0) return validatePackageRecipe({ id: packageId, warehouseId }, []);
+  try {
+    const components = await loadComponentCandidates(items, conn);
+    return validatePackageRecipe({ id: packageId, warehouseId }, components);
+  } catch (error) {
+    if (error instanceof PackageRecipeError) return error.message;
+    throw error;
+  }
+}
 
 /**
  * Validate the selling units the form submitted, before any SQL runs.
@@ -349,6 +403,13 @@ export type ProductFilters = {
   availability?: 'available' | 'unavailable' | 'all' | string;
   /** Exact product id. Used to resolve a single product without paging. */
   id?: string;
+  /**
+   * Leave package products out. The cost-driven pricing tools (bulk price
+   * update, /inventory/pricing) set this: a package's own cost is always
+   * NULL — its real cost is the sum of its components — so repricing one from
+   * "its cost" would use a figure that does not exist.
+   */
+  excludePackages?: boolean;
 };
 
 /**
@@ -446,6 +507,8 @@ export async function getProducts(limit?: number, offset?: number, filters?: Pro
       }
       const availabilityWhere = availabilityClause(filters.availability);
       if (availabilityWhere) whereClauses.push(availabilityWhere);
+      // Kept identical in getProductsCount below, like every filter here.
+      if (filters.excludePackages) whereClauses.push(`p.type <> 'package'`);
     }
 
     if (whereClauses.length > 0) {
@@ -653,6 +716,7 @@ export async function getProductsCount(filters?: ProductFilters) {
       }
       const availabilityWhere = availabilityClause(filters.availability);
       if (availabilityWhere) whereClauses.push(availabilityWhere);
+      if (filters.excludePackages) whereClauses.push(`p.type <> 'package'`);
     }
 
     if (whereClauses.length > 0) {
@@ -793,6 +857,20 @@ export async function addProduct(
   isInternalFinalization: boolean = false,
 ) {
   try {
+    const isPackageProduct = formData.itemType === 'package';
+    // The recipe exactly as it will be written, ids and quantity only.
+    const packageItems = isPackageProduct ? normalizePackageItems(formData.packageComponents) : [];
+
+    // A package is checked BEFORE the approval queue, so an approver is never
+    // handed a recipe that cannot be saved. It is checked again inside the
+    // save transaction below (the authoritative check: a component may have
+    // been deleted, moved or retyped while the request sat in the queue).
+    if (isPackageProduct) {
+      if (!formData.warehouse) return { success: false, message: PACKAGE_WAREHOUSE_REQUIRED };
+      const problem = await checkPackageRecipe(undefined, formData.warehouse, packageItems);
+      if (problem) return { success: false, message: problem };
+    }
+
     // --- Check if approval is required ---
     if (!isInternalFinalization) {
       const isApprovalRequired = await checkApprovalRequired('PRODUCT_CREATE');
@@ -808,10 +886,17 @@ export async function addProduct(
           unit: formData.unitOfMeasure,
         }];
         // Strip the non-serializable File; keep the base64 `image` string.
+        // The queued payload is handed back to this function verbatim on
+        // approval (isInternalFinalization = true), so everything the save
+        // needs — itemType and the package recipe included — must be in it.
         const { imageFile, ...serializable } = formData;
         const { queueId, pendingApproval } = await submitToApprovalQueue(
           'PRODUCT_CREATE',
-          { ...serializable, items },
+          {
+            ...serializable,
+            ...(isPackageProduct ? { packageComponents: packageItems } : {}),
+            items,
+          },
           userId,
         );
         if (pendingApproval) {
@@ -835,9 +920,13 @@ export async function addProduct(
     }
 
     // Validate before opening the transaction so a bad row costs nothing.
+    // A package has exactly one selling unit (its base), so any extras that
+    // reached here are dropped rather than validated.
     let sellingUnits: SellingUnitInput[];
     try {
-      sellingUnits = validateSellingUnits(formData.sellingUnits, formData.unitOfMeasure, String((formData as any).barcode ?? '').trim() || null);
+      sellingUnits = isPackageProduct
+        ? []
+        : validateSellingUnits(formData.sellingUnits, formData.unitOfMeasure, String((formData as any).barcode ?? '').trim() || null);
     } catch (error: any) {
       if (error instanceof SellingUnitError) return { success: false, message: error.message };
       throw error;
@@ -866,6 +955,12 @@ export async function addProduct(
     }
 
     await withTransaction(async (connection) => {
+      // The authoritative recipe check, on this transaction's connection.
+      if (isPackageProduct) {
+        const problem = await checkPackageRecipe(undefined, resolvedWarehouseId, packageItems, connection);
+        if (problem) throw new ProductSaveError(problem);
+      }
+
       const productData = {
         id: productId,
         name: formData.name,
@@ -882,14 +977,18 @@ export async function addProduct(
         subcategory: formData.subcategory || null,
         supplier_id: null,
         warehouse_id: resolvedWarehouseId,
-        stock: formData.stock || 0,
-        reorder_point: formData.reorderPoint || formData.supplierMappings?.find(m => m.isPrimary)?.rop || 0,
+        // A package holds no stock of its own and is never reordered; its
+        // availability is derived from its components on every read.
+        stock: isPackageProduct ? 0 : (formData.stock || 0),
+        reorder_point: isPackageProduct ? 0 : formData.reorderPoint || formData.supplierMappings?.find(m => m.isPrimary)?.rop || 0,
         avg_daily_sales: 0,
         price: formData.price,
         // `|| null` would turn a deliberate 0 into NULL. That matters for
         // services: cost is required at creation precisely so cost_at_sale is
         // never NULL, and 0 is a legitimate answer for a pure-margin service.
-        cost: formData.cost ?? null,
+        // A package's cost is always NULL: the form shows the live sum of its
+        // components, and checkout records the real one per sale.
+        cost: isPackageProduct ? null : (formData.cost ?? null),
         // products.sku is retired as a user-facing field (see the
         // retire-product-sku spec) but the column itself stays populated —
         // kept in sync with the base unit's barcode — because every other
@@ -901,15 +1000,15 @@ export async function addProduct(
         image_url: formData.image || null,
         image_hint: formData.name.toLowerCase().replace(/\s+/g, '-'),
         unit_of_measure: formData.unitOfMeasure,
-        parent_id: formData.parentId || null,
+        parent_id: isPackageProduct ? null : (formData.parentId || null),
         conversion_factor: formData.conversionFactor || 1,
         expense_account: formData.expenseAccount || null,
         income_account: formData.incomeAccount || null,
         vat_status: formData.vatStatus || 'YES (Subject to 12% VAT)',
         availability: formData.availability || 'Available',
         earns_points: formData.earnsPoints !== false,
-        is_perishable: formData.isPerishable ? 1 : 0,
-        type: formData.itemType === 'service' ? 'service' : 'standard',
+        is_perishable: !isPackageProduct && formData.isPerishable ? 1 : 0,
+        type: (isPackageProduct ? 'package' : isServiceProduct ? 'service' : 'standard') as ProductType,
       };
 
       const sql = `
@@ -960,7 +1059,7 @@ export async function addProduct(
         }
       }
 
-      if (formData.shelfLocationIds && formData.shelfLocationIds.length > 0) {
+      if (!isPackageProduct && formData.shelfLocationIds && formData.shelfLocationIds.length > 0) {
         for (let i = 0; i < formData.shelfLocationIds.length; i++) {
           const shelfId = formData.shelfLocationIds[i];
           const qty = i === 0 ? (formData.stock || 0) : 0;
@@ -968,7 +1067,7 @@ export async function addProduct(
         }
       }
 
-      if (formData.conversionFactors && formData.conversionFactors.length > 0) {
+      if (!isPackageProduct && formData.conversionFactors && formData.conversionFactors.length > 0) {
         for (const cf of formData.conversionFactors) {
           // Also a uuid rather than a composed id, for the same VARCHAR(50)
           // overflow reason as the supplier mapping below.
@@ -995,8 +1094,13 @@ export async function addProduct(
         await untierBaseDefaultLevel(connection, formData.priceLevels),
       );
 
+      // The recipe, in the same transaction as the product it belongs to.
+      if (isPackageProduct) {
+        await replacePackageComponents(connection, productId, packageItems);
+      }
+
       // Stock this same item in any extra warehouses the form listed. Services
-      // are never stocked anywhere, so they skip this entirely.
+      // and packages are never stocked anywhere, so they skip this entirely.
       if (
         productData.type === 'standard' &&
         formData.additionalWarehouses &&
@@ -1015,7 +1119,7 @@ export async function addProduct(
         );
       }
 
-      if (formData.supplierMappings && formData.supplierMappings.length > 0) {
+      if (!isPackageProduct && formData.supplierMappings && formData.supplierMappings.length > 0) {
         for (const mapping of formData.supplierMappings) {
           // A uuid, not `${productId}-sm-${supplierId}-${Date.now()}`: that
           // composed form overflows this column's VARCHAR(50) now that product
@@ -1032,8 +1136,9 @@ export async function addProduct(
     // transaction above — there is no second product, and no stock to keep in sync.
     return { success: true, message: `${formData.name} has been added to the inventory.`, productId };
   } catch (error: any) {
-    console.error('Error saving product:', error);
-    if (error instanceof SellingUnitError) {
+    // A ProductSaveError is a refusal the user is shown, not a fault.
+    if (!(error instanceof ProductSaveError)) console.error('Error saving product:', error);
+    if (error instanceof SellingUnitError || error instanceof ProductSaveError) {
       return { success: false, message: error.message };
     }
     if (error.code === 'ER_DUP_ENTRY' && error.message.includes('unique_product_unit')) {
@@ -1056,9 +1161,15 @@ export async function updateProduct(id: string, formData: ProductFormData) {
     // Validate before opening the transaction so a bad row costs nothing.
     // `undefined` means the caller did not manage selling units at all, and the
     // existing rows are left untouched; an empty array means "remove the extras".
+    //
+    // A package has exactly one selling unit, so for one the extras are always
+    // "managed" and always empty: any left over (e.g. from a product that was
+    // standard before) are removed. Decided again from the STORED type inside
+    // the transaction; this only skips validating extras that will be dropped.
+    const submitsPackage = formData.itemType === 'package';
     const managesSellingUnits = formData.sellingUnits !== undefined;
     let sellingUnits: SellingUnitInput[] = [];
-    if (managesSellingUnits) {
+    if (managesSellingUnits && !submitsPackage) {
       try {
         sellingUnits = validateSellingUnits(formData.sellingUnits, formData.unitOfMeasure, String((formData as any).barcode ?? '').trim() || null);
       } catch (error: any) {
@@ -1083,6 +1194,57 @@ export async function updateProduct(id: string, formData: ProductFormData) {
         throw new Error('Product not found');
       }
       const existing = existingRows[0];
+
+      // --- Product type ---
+      // An absent itemType means "unchanged" (a partial update). A change of
+      // type after the product has sold is refused: a filed sale line means
+      // something different for a package (its components were deducted) than
+      // for a standard product, and voids/returns depend on that staying true.
+      const storedType: ProductType = (existing.type as ProductType) || 'standard';
+      const targetType: ProductType = formData.itemType ?? storedType;
+      if (!PRODUCT_TYPES.includes(targetType)) {
+        throw new ProductSaveError(`Unknown product type "${targetType}".`);
+      }
+      if (targetType !== storedType) {
+        if (await productHasSales(id, connection)) {
+          throw new ProductSaveError(PRODUCT_TYPE_LOCKED_MESSAGE);
+        }
+        // A package's stock is always 0. Turning a stocked product into one
+        // would silently erase that stock with no movement to explain it.
+        if (targetType === 'package' && Number(existing.stock || 0) !== 0) {
+          throw new ProductSaveError(
+            "This product still has stock. Bring its stock to 0 before turning it into a package — a package holds no stock of its own.",
+          );
+        }
+      }
+      const isPackageTarget = targetType === 'package';
+
+      // --- Package recipe ---
+      // Validated from what was submitted, on this transaction. When the
+      // caller sent no recipe, the stored one is re-validated instead, so a
+      // warehouse change cannot leave a package pointing at another warehouse.
+      let packageItems: SubmittedPackageComponent[] = [];
+      if (isPackageTarget) {
+        if (formData.packageComponents !== undefined) {
+          packageItems = normalizePackageItems(formData.packageComponents);
+        } else {
+          const [stored]: any = await connection.query(
+            `SELECT component_product_id AS componentProductId,
+                    component_selling_unit_id AS sellingUnitId,
+                    quantity
+               FROM product_package_components
+              WHERE package_product_id = ?
+              ORDER BY sort_order, id`,
+            [id],
+          );
+          packageItems = normalizePackageItems(stored);
+        }
+        const packageWarehouse =
+          (formData.warehouse !== undefined ? formData.warehouse : existing.warehouse_id) || null;
+        if (!packageWarehouse) throw new ProductSaveError(PACKAGE_WAREHOUSE_REQUIRED);
+        const problem = await checkPackageRecipe(id, packageWarehouse, packageItems, connection);
+        if (problem) throw new ProductSaveError(problem);
+      }
 
       const productData = {
         name: formData.name ?? existing.name,
@@ -1121,6 +1283,16 @@ export async function updateProduct(id: string, formData: ProductFormData) {
         is_perishable: formData.isPerishable !== undefined ? (formData.isPerishable ? 1 : 0) : existing.is_perishable,
       };
 
+      // A package keeps stock 0 and cost NULL whatever the form carried (the
+      // Edit dialog loads a DERIVED stock for display); it is never reordered
+      // and is not itself perishable.
+      if (isPackageTarget) {
+        productData.stock = 0;
+        productData.reorder_point = 0;
+        productData.cost = null;
+        productData.is_perishable = 0;
+      }
+
       const sql = `
         UPDATE products SET
           name = ?, description = ?, additional_description = ?, category = ?, brand = ?,
@@ -1128,7 +1300,7 @@ export async function updateProduct(id: string, formData: ProductFormData) {
           reorder_point = ?, price = ?, cost = ?, sku = ?, barcode = ?,
           image_url = ?, image_hint = ?, unit_of_measure = ?,
           income_account = ?, expense_account = ?, vat_status = ?,
-          availability = ?, earns_points = ?, shelf_location_id = ?, is_perishable = ?
+          availability = ?, earns_points = ?, shelf_location_id = ?, is_perishable = ?, type = ?
         WHERE id = ?
       `;
 
@@ -1141,7 +1313,7 @@ export async function updateProduct(id: string, formData: ProductFormData) {
       // exists to record the movement (and sync batches/shelves) — it must not be
       // allowed to double-count, which it cannot, because it writes the same
       // absolute figure the UPDATE then re-writes.
-      if (productData.stock !== undefined) {
+      if (!isPackageTarget && productData.stock !== undefined) {
         const originalStock = Number(existing.stock || 0);
         const newStock = Number(productData.stock);
         const delta = newStock - originalStock;
@@ -1166,7 +1338,7 @@ export async function updateProduct(id: string, formData: ProductFormData) {
         productData.price, productData.cost, productData.sku, productData.barcode,
         productData.image_url, productData.image_hint, productData.unit_of_measure,
         productData.income_account, productData.expense_account, productData.vat_status,
-        productData.availability, productData.earns_points, legacyShelfId, productData.is_perishable, id
+        productData.availability, productData.earns_points, legacyShelfId, productData.is_perishable, targetType, id
       ];
 
       await connection.query(sql, values_array);
@@ -1325,20 +1497,46 @@ export async function updateProduct(id: string, formData: ProductFormData) {
         const baseUnitId = baseRows.length > 0 ? baseRows[0].id : `psu_base_${id}`;
         await replaceSellingUnitPriceLevels(connection, baseUnitId, await untierBaseDefaultLevel(connection, formData.priceLevels));
 
-        if (managesSellingUnits) {
+        // A package always manages its units, and always down to none: its
+        // base unit is its only one.
+        const unitsToWrite: SellingUnitInput[] = isPackageTarget ? [] : sellingUnits;
+        if (managesSellingUnits || isPackageTarget) {
           const [existingExtras]: any = await connection.query(
-            'SELECT id FROM product_selling_units WHERE product_id = ? AND is_base = 0',
+            'SELECT id, name FROM product_selling_units WHERE product_id = ? AND is_base = 0',
             [id],
           );
           const existingIds = new Set<string>(existingExtras.map((r: any) => String(r.id)));
           const keptIds = new Set<string>(
-            sellingUnits.map(u => (u.id ? String(u.id) : '')).filter(v => v !== '' && existingIds.has(v)),
+            unitsToWrite.map(u => (u.id ? String(u.id) : '')).filter(v => v !== '' && existingIds.has(v)),
           );
 
-          for (const rowId of Array.from(existingIds)) {
-            if (!keptIds.has(rowId)) {
-              await connection.query('DELETE FROM product_selling_units WHERE id = ?', [rowId]);
+          // A unit some package's recipe points at cannot be removed: the
+          // recipe row has no foreign key, so it would be orphaned and the
+          // package would stop selling with no explanation at the counter.
+          const removedIds = Array.from(existingIds).filter((rowId) => !keptIds.has(rowId));
+          if (removedIds.length > 0) {
+            const [inRecipes]: any = await connection.query(
+              `SELECT su.name AS unitName, p.name AS packageName
+                 FROM product_package_components ppc
+                 JOIN product_selling_units su ON su.id = ppc.component_selling_unit_id
+                 JOIN products p ON p.id = ppc.package_product_id
+                WHERE ppc.component_selling_unit_id IN (?)
+                ORDER BY su.name, p.name`,
+              [removedIds],
+            );
+            if (inRecipes.length > 0) {
+              const unitName = inRecipes[0].unitName;
+              const names = Array.from(new Set(
+                inRecipes.filter((r: any) => r.unitName === unitName).map((r: any) => String(r.packageName)),
+              ));
+              throw new ProductSaveError(
+                `The "${unitName}" unit is used in package(s): ${names.join(', ')}. Remove it from those packages first.`,
+              );
             }
+          }
+
+          for (const rowId of removedIds) {
+            await connection.query('DELETE FROM product_selling_units WHERE id = ?', [rowId]);
           }
 
           // Units are updated one at a time, so moving a barcode from one unit
@@ -1352,7 +1550,7 @@ export async function updateProduct(id: string, formData: ProductFormData) {
             );
           }
 
-          for (const unit of sellingUnits) {
+          for (const unit of unitsToWrite) {
             const barcode = unit.barcode ? unit.barcode : null;
             const cost = unit.cost ?? null;
             if (unit.id && existingIds.has(String(unit.id))) {
@@ -1378,7 +1576,7 @@ export async function updateProduct(id: string, formData: ProductFormData) {
         await rethrowSellingUnitDupe(error, connection);
       }
 
-      if (formData.supplierMappings) {
+      if (formData.supplierMappings && !isPackageTarget) {
         await connection.query('DELETE FROM supplier_product_mapping WHERE product_id = ?', [id]);
         for (const mapping of formData.supplierMappings) {
           // See addProduct: a composed id overflows this VARCHAR(50) column.
@@ -1386,12 +1584,20 @@ export async function updateProduct(id: string, formData: ProductFormData) {
           await connection.query('INSERT INTO supplier_product_mapping (id, product_id, supplier_id, supplier_sku, supplier_lead_time, supplier_specific_rop, supplier_cost, is_primary) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [mappingId, id, mapping.supplierId, mapping.supplierSku || null, mapping.leadTime, mapping.rop, mapping.cost || null, mapping.isPrimary ? 1 : 0]);
         }
       }
+
+      // The recipe, replaced wholesale in this same transaction. A product
+      // that stops being a package drops its recipe with it.
+      if (isPackageTarget) {
+        await replacePackageComponents(connection, id, packageItems);
+      } else if (storedType === 'package') {
+        await replacePackageComponents(connection, id, []);
+      }
     });
 
     return { success: true, message: `${formData.name} has been updated.` };
   } catch (error: any) {
-    console.error('Error updating product:', error);
-    if (error instanceof SellingUnitError) {
+    if (!(error instanceof ProductSaveError)) console.error('Error updating product:', error);
+    if (error instanceof SellingUnitError || error instanceof ProductSaveError) {
       return { success: false, message: error.message };
     }
     if (error.code === 'ER_DUP_ENTRY' && error.message.includes('unique_product_unit')) {
@@ -1404,6 +1610,14 @@ export async function updateProduct(id: string, formData: ProductFormData) {
 export async function deleteProduct(id: string) {
   try {
     await withTransaction(async (connection) => {
+      // A package's recipe rows have no foreign key on the component side, so
+      // deleting a component would orphan them and the package would stop
+      // selling. Say which packages to fix first instead. (Deleting a package
+      // itself is fine: its own recipe rows cascade with it.)
+      const usedIn = await packagesContaining(id, connection);
+      if (usedIn.length > 0) {
+        throw new ProductSaveError(`Used in package(s): ${usedIn.join(', ')}. Remove it from those packages first.`);
+      }
       await connection.query('DELETE FROM product_shelves WHERE product_id = ?', [id]);
       await connection.query('DELETE FROM conversion_factors WHERE product_id = ?', [id]);
       await connection.query('DELETE FROM supplier_product_mapping WHERE product_id = ?', [id]);
@@ -1414,6 +1628,7 @@ export async function deleteProduct(id: string) {
     });
     return { success: true, message: 'Product deleted successfully.' };
   } catch (error) {
+    if (error instanceof ProductSaveError) return { success: false, message: error.message };
     console.error('Error deleting product:', error);
     return { success: false, message: 'Error deleting product. It might be referenced by other records.' };
   }
@@ -3107,6 +3322,99 @@ export async function getProductOptions() {
       shelfLocations: [],
       errors: { message: 'Failed to load options' }
     };
+  }
+}
+
+/** A product the Package Contents tab can offer, or show, as a component. */
+export type PackageComponentOption = {
+  id: string;
+  name: string;
+  barcode: string | null;
+  /** products.cost, per BASE unit; null when unknown. */
+  cost: number | null;
+  warehouseId: string | null;
+  type: string | null;
+  sellingUnits: { id: string; name: string; factor: number; barcode: string | null; isBase: boolean }[];
+};
+
+async function loadPackageComponentOptions(where: string, params: any[], limit: number): Promise<PackageComponentOption[]> {
+  const rows = await query(
+    `SELECT p.id, p.name, p.barcode, p.cost, p.warehouse_id, p.type,
+            (SELECT JSON_ARRAYAGG(JSON_OBJECT('id', su.id, 'name', su.name, 'factor', su.factor,
+                                              'barcode', su.barcode, 'isBase', su.is_base = 1))
+               FROM product_selling_units su
+              WHERE su.product_id = p.id) AS selling_units
+       FROM products p
+      WHERE ${where}
+      ORDER BY p.name ASC
+      LIMIT ${Number(limit)}`,
+    params,
+  );
+  return rows.map((r: any) => {
+    const units = typeof r.selling_units === 'string' ? JSON.parse(r.selling_units) : (r.selling_units || []);
+    return {
+      id: String(r.id),
+      name: r.name,
+      barcode: r.barcode ?? null,
+      cost: r.cost === null || r.cost === undefined ? null : Number(r.cost),
+      warehouseId: r.warehouse_id ?? null,
+      type: r.type ?? null,
+      sellingUnits: units
+        .map((u: any) => ({
+          id: String(u.id),
+          name: String(u.name),
+          factor: Number(u.factor),
+          barcode: u.barcode ?? null,
+          isBase: Boolean(u.isBase),
+        }))
+        // Base unit first, then by size, so the picker's default is the base.
+        .sort((a: any, b: any) => (Number(b.isBase) - Number(a.isBase)) || a.factor - b.factor),
+    };
+  });
+}
+
+/**
+ * Component search for the Package Contents tab: standard products in the
+ * package's warehouse whose name, barcode or any selling unit's barcode/name
+ * matches. A convenience filter only — the save re-validates every row.
+ */
+export async function searchPackageComponentCandidates(
+  searchQuery: string,
+  warehouseId: string,
+): Promise<PackageComponentOption[]> {
+  try {
+    const term = String(searchQuery ?? '').trim();
+    if (!term || !warehouseId) return [];
+    const like = `%${term}%`;
+    return await loadPackageComponentOptions(
+      `p.type = 'standard' AND p.warehouse_id = ? AND (
+         p.name LIKE ? OR p.sku LIKE ? OR p.barcode LIKE ? OR EXISTS (
+           SELECT 1 FROM product_selling_units su
+            WHERE su.product_id = p.id AND (su.barcode LIKE ? OR su.name LIKE ?)
+         ))`,
+      [warehouseId, like, like, like, like, like],
+      20,
+    );
+  } catch (error) {
+    console.error('Error searching package components:', error);
+    return [];
+  }
+}
+
+/**
+ * Details (units, cost, warehouse, type) for products already in a recipe, so
+ * a reopened package or a restored draft can show unit choices and the cost
+ * sum. Not filtered by type or warehouse: a row that no longer qualifies is
+ * shown as it is and refused on save, rather than silently disappearing.
+ */
+export async function getPackageComponentOptions(productIds: string[]): Promise<PackageComponentOption[]> {
+  try {
+    const ids = Array.from(new Set((productIds ?? []).map(String).filter(Boolean)));
+    if (ids.length === 0) return [];
+    return await loadPackageComponentOptions('p.id IN (?)', [ids], ids.length);
+  } catch (error) {
+    console.error('Error loading package components:', error);
+    return [];
   }
 }
 

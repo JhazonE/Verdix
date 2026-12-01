@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { withTransaction } from '../../lib/mysql';
-import { loadPackageComponents, assertNoPackages } from '../../lib/package-components-db';
+import {
+  loadPackageComponents,
+  assertNoPackages,
+  loadComponentCandidates,
+  replacePackageComponents,
+  packagesContaining,
+  productHasSales,
+  PackageRecipeError,
+} from '../../lib/package-components-db';
+import { validatePackageRecipe } from '../../lib/package-components';
 
 (async () => {
   // Empty inputs never touch the database.
@@ -82,6 +91,90 @@ import { loadPackageComponents, assertNoPackages } from '../../lib/package-compo
 
     await assertNoPackages(['TEST-PKG-STD', 'TEST-PKG-SPAG'], 'nope', connection);
     await assert.rejects(() => assertNoPackages(['TEST-PKG-STD', 'TEST-PKG-1'], 'nope: package', connection), /nope: package/);
+
+    // ─── loadComponentCandidates: built from what was SUBMITTED ──────────
+    assert.deepEqual(await loadComponentCandidates([], connection), [], 'no rows, no query');
+    const cands = await loadComponentCandidates(
+      [
+        { componentProductId: 'TEST-PKG-SAUCE', sellingUnitId: 'TEST-PKG-U-SAUCE', quantity: 2 },
+        { componentProductId: 'TEST-PKG-SPAG', sellingUnitId: 'TEST-PKG-U-SPAG', quantity: 3 },
+      ],
+      connection,
+    );
+    assert.deepEqual(cands.map((x) => x.componentProductId), ['TEST-PKG-SAUCE', 'TEST-PKG-SPAG'], 'submitted order is kept');
+    assert.deepEqual(cands[1], {
+      componentProductId: 'TEST-PKG-SPAG', componentName: 'Spaghetti',
+      sellingUnitId: 'TEST-PKG-U-SPAG', sellingUnitName: 'Piece', factor: 1,
+      quantity: 3, stock: 30, availability: null, cost: 4,
+      warehouseId: 'TEST-WH', type: 'standard',
+    });
+    assert.equal(cands[0].factor, 12, 'the submitted unit\'s own factor');
+    assert.equal(cands[0].sellingUnitName, 'Case');
+
+    // A stored recipe is irrelevant: TEST-PKG-1's rows are not what was sent.
+    const pkgAsComponent = await loadComponentCandidates(
+      [{ componentProductId: 'TEST-PKG-2', sellingUnitId: 'TEST-PKG-U-PKG2', quantity: 1 }],
+      connection,
+    ).catch((e) => e);
+    assert.ok(pkgAsComponent instanceof Error, 'a package with no such unit is refused');
+
+    // The type/warehouse/service checks are validatePackageRecipe's job; the
+    // loader must report the real type so it can make them.
+    await insUnit('TEST-PKG-U-PKG2', 'TEST-PKG-2', 'Piece', 1, 1);
+    const pkgRow = await loadComponentCandidates(
+      [{ componentProductId: 'TEST-PKG-2', sellingUnitId: 'TEST-PKG-U-PKG2', quantity: 1 }],
+      connection,
+    );
+    assert.equal(pkgRow[0].type, 'package');
+    assert.match(validatePackageRecipe({ warehouseId: 'TEST-WH' }, pkgRow)!, /cannot contain another package/);
+
+    // A unit that belongs to a DIFFERENT product: Sauce's case submitted under Spaghetti.
+    await assert.rejects(
+      () => loadComponentCandidates(
+        [{ componentProductId: 'TEST-PKG-SPAG', sellingUnitId: 'TEST-PKG-U-SAUCE', quantity: 1 }],
+        connection,
+      ),
+      (e: any) => e instanceof PackageRecipeError && /Spaghetti/.test(e.message) && /unit/i.test(e.message),
+      'a foreign unit fails naming the component',
+    );
+    // A product id that does not exist.
+    await assert.rejects(
+      () => loadComponentCandidates(
+        [{ componentProductId: 'TEST-PKG-GHOST', sellingUnitId: 'TEST-PKG-U-SPAG', quantity: 1 }],
+        connection,
+      ),
+      (e: any) => e instanceof PackageRecipeError && /TEST-PKG-GHOST/.test(e.message),
+      'an unknown product fails naming the submitted id',
+    );
+    // A blank row.
+    await assert.rejects(
+      () => loadComponentCandidates([{ componentProductId: '', sellingUnitId: '', quantity: 1 }], connection),
+      (e: any) => e instanceof PackageRecipeError,
+      'a row without a product is refused',
+    );
+
+    // ─── the other write-side helpers ────────────────────────────────────
+    await replacePackageComponents(connection, 'TEST-PKG-1', [
+      { componentProductId: 'TEST-PKG-SPAG', sellingUnitId: 'TEST-PKG-U-SPAG', quantity: 4 },
+    ]);
+    const replaced = (await loadPackageComponents(['TEST-PKG-1'], connection)).get('TEST-PKG-1')!;
+    assert.equal(replaced.length, 1, 'rows are replaced wholesale, not appended');
+    assert.equal(replaced[0].quantity, 4);
+    await replacePackageComponents(connection, 'TEST-PKG-1', []);
+    assert.equal((await loadPackageComponents(['TEST-PKG-1'], connection)).has('TEST-PKG-1'), false, 'empty clears');
+
+    await replacePackageComponents(connection, 'TEST-PKG-1', [
+      { componentProductId: 'TEST-PKG-SPAG', sellingUnitId: 'TEST-PKG-U-SPAG', quantity: 1 },
+    ]);
+    assert.deepEqual(await packagesContaining('TEST-PKG-SPAG', connection), ['Test Package']);
+    assert.deepEqual(await packagesContaining('TEST-PKG-STD', connection), []);
+
+    assert.equal(await productHasSales('TEST-PKG-STD', connection), false);
+    await connection.query(`INSERT INTO sales_transactions (id, total, created_at, updated_at) VALUES ('TEST-PKG-SALE', 1, NOW(), NOW())`);
+    await connection.query(
+      `INSERT INTO sale_items (id, sale_id, product_id, product_name, quantity, price) VALUES ('TEST-PKG-SI', 'TEST-PKG-SALE', 'TEST-PKG-STD', 'Plain', 1, 1)`,
+    );
+    assert.equal(await productHasSales('TEST-PKG-STD', connection), true);
 
     throw new Error('__TEST_ROLLBACK__');
   }).catch((e: any) => {

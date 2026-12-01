@@ -2,9 +2,23 @@
  * Package products (bundles): database access. Server-only — imports lib/mysql.
  * The pure helpers and types live in lib/package-components.ts (client-safe).
  */
+import { v4 as uuidv4 } from 'uuid';
 import { query } from './mysql';
 import type { PackageComponent } from './package-components';
 import { updateStockAndRecordMovement } from './stock-movements';
+
+/** A recipe row as the product form submits it. */
+export interface SubmittedPackageComponent {
+  componentProductId: string;
+  sellingUnitId: string;
+  quantity: number;
+}
+
+/**
+ * A recipe problem worth showing the user verbatim (an unknown product, a unit
+ * that is not that product's). Callers turn it into `{ success: false, message }`.
+ */
+export class PackageRecipeError extends Error {}
 
 /** Runs one statement on `conn` when given, else on the pool; always returns rows. */
 async function run(sql: string, params: any[], conn?: any): Promise<any[]> {
@@ -83,6 +97,142 @@ export async function loadPackageComponents(
     else result.set(r.packageId, [component]);
   }
   return result;
+}
+
+/**
+ * Builds PackageComponent rows from what the product form SUBMITTED, in the
+ * order it was submitted, so validatePackageRecipe checks the recipe about to
+ * be saved rather than whatever is stored. ONE query.
+ *
+ * Each selling unit is joined on its id AND on belonging to the submitted
+ * product: a unit id from another product (stale form, bypassed UI) must not
+ * pass as this component's unit, because checkout would then deduct with the
+ * wrong factor. That, a product id that does not exist, and a row with no ids
+ * all throw PackageRecipeError naming the row — never silently dropped, since
+ * dropping a row would save a smaller package than the user asked for.
+ *
+ * Type, warehouse, duplicate-unit and quantity rules are NOT checked here;
+ * the real `type`/`warehouseId` are returned so validatePackageRecipe can.
+ */
+export async function loadComponentCandidates(
+  items: SubmittedPackageComponent[],
+  conn?: any,
+): Promise<PackageComponent[]> {
+  if (!items || items.length === 0) return [];
+
+  for (const item of items) {
+    if (!String(item?.componentProductId ?? '').trim() || !String(item?.sellingUnitId ?? '').trim()) {
+      throw new PackageRecipeError('Every package row needs a product and a unit.');
+    }
+  }
+
+  const productIds = Array.from(new Set(items.map((i) => String(i.componentProductId))));
+  const unitIds = Array.from(new Set(items.map((i) => String(i.sellingUnitId))));
+
+  const rows = await run(
+    `SELECT p.id           AS productId,
+            p.name         AS productName,
+            p.stock        AS stock,
+            p.availability AS availability,
+            p.cost         AS cost,
+            p.warehouse_id AS warehouseId,
+            p.type         AS type,
+            su.id          AS unitId,
+            su.name        AS unitName,
+            su.factor      AS factor
+       FROM products p
+       LEFT JOIN product_selling_units su
+              ON su.product_id = p.id AND su.id IN (?)
+      WHERE p.id IN (?)`,
+    [unitIds, productIds],
+    conn,
+  );
+
+  const products = new Map<string, any>();
+  const units = new Map<string, any>(); // key: `${productId}\u0000${unitId}`
+  for (const r of rows) {
+    products.set(String(r.productId), r);
+    if (r.unitId !== null && r.unitId !== undefined) {
+      units.set(`${r.productId}\u0000${r.unitId}`, r);
+    }
+  }
+
+  return items.map((item) => {
+    const productId = String(item.componentProductId);
+    const product = products.get(productId);
+    if (!product) {
+      throw new PackageRecipeError(
+        `Package component "${productId}" no longer exists. Remove that row and add the product again.`,
+      );
+    }
+    const unit = units.get(`${productId}\u0000${String(item.sellingUnitId)}`);
+    if (!unit) {
+      throw new PackageRecipeError(
+        `${product.productName}: the selected unit is not one of its selling units (it may have been removed). Pick its unit again.`,
+      );
+    }
+    return {
+      componentProductId: productId,
+      componentName: product.productName,
+      sellingUnitId: String(unit.unitId),
+      sellingUnitName: unit.unitName,
+      factor: Number(unit.factor),
+      quantity: Number(item.quantity),
+      stock: Number(product.stock ?? 0),
+      availability: product.availability ?? null,
+      cost: product.cost === null || product.cost === undefined ? null : Number(product.cost),
+      warehouseId: product.warehouseId ?? null,
+      type: product.type ?? null,
+    };
+  });
+}
+
+/**
+ * Replaces a package's recipe wholesale with `items`, in their given order
+ * (sort_order = position). Runs on the caller's connection so it commits or
+ * rolls back with the product save. An empty list clears the recipe.
+ */
+export async function replacePackageComponents(
+  conn: any,
+  packageId: string,
+  items: SubmittedPackageComponent[],
+): Promise<void> {
+  await conn.query('DELETE FROM product_package_components WHERE package_product_id = ?', [packageId]);
+  if (!items || items.length === 0) return;
+  const values = items.map((item, i) => [
+    `ppc_${uuidv4()}`,
+    packageId,
+    String(item.componentProductId),
+    String(item.sellingUnitId),
+    Number(item.quantity),
+    i,
+  ]);
+  await conn.query(
+    `INSERT INTO product_package_components
+       (id, package_product_id, component_product_id, component_selling_unit_id, quantity, sort_order)
+     VALUES ?`,
+    [values],
+  );
+}
+
+/** Names of the packages whose recipe uses `productId`, sorted; empty when none. */
+export async function packagesContaining(productId: string, conn?: any): Promise<string[]> {
+  const rows = await run(
+    `SELECT DISTINCT p.name AS name
+       FROM product_package_components ppc
+       JOIN products p ON p.id = ppc.package_product_id
+      WHERE ppc.component_product_id = ?
+      ORDER BY p.name`,
+    [productId],
+    conn,
+  );
+  return rows.map((r: any) => String(r.name));
+}
+
+/** True when any sale line references the product. */
+export async function productHasSales(productId: string, conn?: any): Promise<boolean> {
+  const rows = await run('SELECT 1 FROM sale_items WHERE product_id = ? LIMIT 1', [productId], conn);
+  return rows.length > 0;
 }
 
 /** Throws Error(message) when any of the given product ids is a package. */

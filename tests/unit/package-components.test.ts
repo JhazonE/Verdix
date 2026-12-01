@@ -12,6 +12,8 @@ import {
   PACKAGE_STOCK_REFUSAL,
   type PackageComponent,
 } from '../../lib/package-components';
+import { productSchema as addProductSchema } from '../../app/(app)/products/add-product/product-schema';
+import { buildProductSchema as buildEditProductSchema } from '../../app/(app)/products/edit-product/product-schema';
 
 // Small factory: a healthy single-piece component in warehouse W1.
 let seq = 0;
@@ -112,5 +114,91 @@ assert.equal(PACKAGE_STOCK_REFUSAL, 'Package products have no stock of their own
 const src = fs.readFileSync(path.join(__dirname, '../../lib/package-components.ts'), 'utf8');
 assert.ok(!/from\s+['"][^'"]*mysql['"]/.test(src), 'lib/package-components.ts must not import lib/mysql');
 assert.ok(!/from\s+['"][^'"]*package-components-db['"]/.test(src), 'lib/package-components.ts must not import the db module');
+
+// ─── product form schemas (Task 6) ───────────────────────────────────────
+{
+  const validPackage = {
+    itemType: 'package',
+    name: 'Noche Buena Package',
+    barcode: 'PKG-001',
+    description: 'Spaghetti, sauce and cheese',
+    unitOfMeasure: 'Piece',
+    price: 999,
+    warehouse: 'W1',
+    packageComponents: [
+      { componentProductId: 'SPAG', sellingUnitId: 'U-SPAG', quantity: 1 },
+      { componentProductId: 'SAUCE', sellingUnitId: 'U-SAUCE', quantity: 2 },
+    ],
+  };
+  const ok = addProductSchema.safeParse(validPackage);
+  assert.ok(ok.success, `a valid package parses: ${!ok.success ? JSON.stringify(ok.error.issues) : ''}`);
+  if (ok.success) {
+    const v: any = ok.data;
+    assert.equal(v.stock, 0, 'a package defaults its stock to 0');
+    assert.equal(v.reorderPoint, 0);
+    assert.equal(v.packageComponents.length, 2, 'the recipe survives parsing');
+    assert.equal(v.packageComponents[1].quantity, 2);
+  }
+
+  const fails = (over: Record<string, unknown>, path: string, why: string) => {
+    const r = addProductSchema.safeParse({ ...validPackage, ...over });
+    assert.equal(r.success, false, why);
+    if (!r.success) {
+      assert.ok(r.error.issues.some((i) => i.path[0] === path), `${why} (expected an issue on ${path}, got ${JSON.stringify(r.error.issues.map((i) => i.path))})`);
+    }
+  };
+  fails({ packageComponents: [] }, 'packageComponents', 'an empty recipe is rejected');
+  fails({ packageComponents: undefined }, 'packageComponents', 'a missing recipe is rejected');
+  fails({ stock: 5 }, 'stock', 'a package cannot carry stock of its own');
+  fails({ reorderPoint: 3 }, 'reorderPoint', 'a package has no reorder point');
+  fails({ warehouse: undefined }, 'warehouse', 'a package requires a warehouse (components are matched against it)');
+  fails({ warehouse: '' }, 'warehouse', 'a blank warehouse is no warehouse');
+  fails({ cost: 10 }, 'cost', 'a package has no typed cost; it is the sum of its components');
+  fails({ sellingUnits: [{ name: 'Box', factor: 2, price: 1 }] }, 'sellingUnits', 'a package has exactly one (base) selling unit');
+  fails({ supplierMappings: [] }, 'supplierMappings', 'a package is never purchased');
+  fails({ isPerishable: true }, 'isPerishable', 'a package is not itself perishable');
+  fails({ additionalWarehouses: [{ warehouseId: 'W2' }] }, 'additionalWarehouses', 'a package lives in one warehouse');
+  fails({ parentId: 'X' }, 'parentId', 'a package has no family');
+  fails(
+    { packageComponents: [{ componentProductId: 'SPAG', sellingUnitId: 'U-SPAG', quantity: 0 }] },
+    'packageComponents',
+    'a component quantity must be greater than 0',
+  );
+  fails(
+    { packageComponents: [{ componentProductId: '', sellingUnitId: 'U-SPAG', quantity: 1 }] },
+    'packageComponents',
+    'every row needs a product',
+  );
+
+  // The other two branches are untouched by the package branch.
+  assert.ok(
+    addProductSchema.safeParse({ ...validPackage, itemType: 'standard', packageComponents: undefined, stock: 5 }).success,
+    'a standard product still parses with stock',
+  );
+
+  // Edit Product's schema is a plain object built per stored type.
+  const editBase = {
+    name: 'Noche Buena Package',
+    barcode: 'PKG-001',
+    description: 'd',
+    unitOfMeasure: 'Piece',
+    price: 999,
+    warehouse: 'W1',
+    conversionFactors: [],
+    packageComponents: validPackage.packageComponents,
+  };
+  const editPkg = buildEditProductSchema('package');
+  assert.ok(editPkg.safeParse(editBase).success, 'edit: a valid package parses');
+  const editEmpty = editPkg.safeParse({ ...editBase, packageComponents: [] });
+  assert.equal(editEmpty.success, false, 'edit: an empty recipe is rejected');
+  if (!editEmpty.success) assert.ok(editEmpty.error.issues.some((i) => i.path[0] === 'packageComponents'));
+  const editNoWh = editPkg.safeParse({ ...editBase, warehouse: '' });
+  assert.equal(editNoWh.success, false, 'edit: a package requires a warehouse');
+  if (!editNoWh.success) assert.ok(editNoWh.error.issues.some((i) => i.path[0] === 'warehouse'));
+  // Stored standard/service products have no recipe and must not need one.
+  assert.ok(buildEditProductSchema(false).safeParse({ ...editBase, packageComponents: undefined, warehouse: '' }).success, 'edit: standard unaffected');
+  assert.ok(buildEditProductSchema(true).safeParse({ ...editBase, packageComponents: undefined }).success, 'edit: service unaffected');
+  assert.ok(buildEditProductSchema('standard').safeParse({ ...editBase, packageComponents: undefined }).success, 'edit: type name accepted');
+}
 
 console.log('✓ package-components');
