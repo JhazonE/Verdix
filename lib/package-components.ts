@@ -109,3 +109,43 @@ export function validatePackageRecipe(
   }
   return null;
 }
+
+/** The part of a component that is safe and useful to send to a browser. */
+export interface PackageComponentView {
+  componentProductId: string;
+  componentName: string;
+  sellingUnitId: string;
+  sellingUnitName: string;
+  factor: number;
+  quantity: number;
+}
+
+/**
+ * Stamps a package product with what its components say: the recipe, a derived
+ * `stock` (whole packages the components can supply), `packageBlockedBy` (the
+ * first Unavailable component's name, or null) and `packageCost`.
+ *
+ * `availability` is deliberately left alone. It is the package's OWN field, and
+ * the Edit Product form saves back whatever it loaded — overwriting it with a
+ * derived value would turn a transient component shortage into a permanent
+ * "Unavailable" on the package. An empty recipe yields stock 0 and no blocking
+ * name: there is no component to blame, and inventing one would lie.
+ *
+ * Mutates `product` in place; both product read paths call it on freshly built
+ * row objects. Pure — no database access (see loadPackageComponents).
+ */
+export function applyPackageData(product: any, components: PackageComponent[]): void {
+  product.packageComponents = components.map(
+    (c): PackageComponentView => ({
+      componentProductId: c.componentProductId,
+      componentName: c.componentName,
+      sellingUnitId: c.sellingUnitId,
+      sellingUnitName: c.sellingUnitName,
+      factor: c.factor,
+      quantity: c.quantity,
+    }),
+  );
+  product.stock = packageAvailableQty(components);
+  product.packageBlockedBy = packageBlockingComponent(components);
+  product.packageCost = packageComponentCostSum(components);
+}

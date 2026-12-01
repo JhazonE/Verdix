@@ -1,4 +1,7 @@
 import { query } from '../../../lib/mysql';
+import { loadPackageComponents } from '../../../lib/package-components-db';
+import { applyPackageData } from '../../../lib/package-components';
+import { isPackage } from '../../../lib/product-type';
 import { ProductRepository, GetProductsFilters } from '../../core/products/domain/IProductRepository';
 import { ProductEntity } from '../../core/products/domain/Product';
 
@@ -217,6 +220,18 @@ export class MySqlProductRepository implements ProductRepository {
             }
         }
       });
+
+      // A package holds no stock of its own: its stock and availability come
+      // from its components. ONE query for the whole page, not one per package.
+      // getProducts in app/(app)/products/actions.ts is the OTHER product read
+      // path and does the same; keep the two in step.
+      const packageIds = products.filter((p: any) => isPackage(p)).map((p: any) => p.id);
+      if (packageIds.length > 0) {
+        const componentsByPackage = await loadPackageComponents(packageIds);
+        for (const product of products) {
+          if (isPackage(product)) applyPackageData(product, componentsByPackage.get(product.id) ?? []);
+        }
+      }
     }
 
     return products;

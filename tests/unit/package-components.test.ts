@@ -7,6 +7,7 @@ import {
   packageBlockingComponent,
   packageComponentCostSum,
   validatePackageRecipe,
+  applyPackageData,
   PACKAGE_SALES_REFUSAL,
   PACKAGE_STOCK_REFUSAL,
   type PackageComponent,
@@ -68,6 +69,38 @@ assert.match(validatePackageRecipe(pkg, [c({ quantity: NaN })])!, /greater than 
 assert.equal(validatePackageRecipe(pkg, [c({ warehouseId: 'W1' })]), null);
 // A new package has no id yet; the self-reference check must simply not fire.
 assert.equal(validatePackageRecipe({ warehouseId: 'W1' }, [c()]), null);
+
+// ─── applyPackageData ────────────────────────────────────────────────────
+{
+  const product: any = { type: 'package', stock: 0, availability: 'Available' };
+  applyPackageData(product, [
+    c({ componentName: 'Spaghetti', stock: 10, cost: 4, sellingUnitId: 'U1', sellingUnitName: 'Pack', factor: 2, quantity: 1 }),
+    c({ componentName: 'Cheese', stock: 5, availability: 'Unavailable', cost: 6 }),
+  ]);
+  assert.equal(product.stock, 5, 'stock is the derived availability');
+  assert.equal(product.packageBlockedBy, 'Cheese');
+  assert.equal(product.availability, 'Available', 'availability is never overwritten (the edit form would save it back)');
+  assert.equal(product.packageCost, 4 * 1 * 2 + 6);
+  assert.equal(product.packageComponents.length, 2);
+  const first = product.packageComponents[0];
+  assert.equal(first.componentName, 'Spaghetti');
+  assert.equal(first.sellingUnitId, 'U1');
+  assert.equal(first.sellingUnitName, 'Pack');
+  assert.equal(first.factor, 2);
+  assert.equal(first.quantity, 1);
+  assert.ok(first.componentProductId);
+  assert.doesNotThrow(() => JSON.stringify(product), 'the result must be JSON-serialisable');
+
+  const healthy: any = { type: 'package', stock: 99 };
+  applyPackageData(healthy, [c({ stock: 7 })]);
+  assert.equal(healthy.packageBlockedBy, null, 'no blocking component is null, not undefined');
+
+  const empty: any = { type: 'package', stock: 99 };
+  applyPackageData(empty, []);
+  assert.equal(empty.stock, 0, 'an empty recipe sells nothing');
+  assert.equal(empty.packageBlockedBy, null, 'no blocking name is invented for an empty recipe');
+  assert.deepEqual(empty.packageComponents, []);
+}
 
 // ─── constants ───────────────────────────────────────────────────────────
 assert.equal(PACKAGE_SALES_REFUSAL, 'Package products can only be sold from the POS.');

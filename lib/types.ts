@@ -39,7 +39,18 @@ export interface Product {
   earnsPoints?: boolean;
   expirationDate?: string;
   isPerishable?: boolean;
-  type?: 'standard' | 'service';
+  type?: 'standard' | 'service' | 'package';
+  /** Package products only: the recipe. Stock is derived from it. */
+  packageComponents?: Array<{
+    componentProductId: string;
+    componentName: string;
+    sellingUnitId: string;
+    sellingUnitName: string;
+    factor: number;
+    quantity: number;
+  }>;
+  /** Package products only: name of the component that blocks a sale, or null. */
+  packageBlockedBy?: string | null;
 
   // Accounting
   incomeAccount?: string;

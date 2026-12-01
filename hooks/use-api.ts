@@ -28,6 +28,11 @@ export function mapApiProduct(item: any): Product {
     supplier: '',
     stock: item.stock || 0,
     type: item.type,
+    // Package products only: the recipe and the component blocking a sale. The
+    // till reads packageBlockedBy to refuse the line; without these here the API
+    // would send them and this mapper would silently drop them.
+    packageComponents: item.packageComponents,
+    packageBlockedBy: item.packageBlockedBy ?? null,
     reorderPoint: item.reorderPoint || 0,
     avgDailySales: item.avgDailySales || 0,
     price: parseFloat(item.price) || 0,

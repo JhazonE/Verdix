@@ -8,6 +8,9 @@ import { PriceLevel, Category, Brand, Supplier, Warehouse, Department, UnitOfMea
 import { v4 as uuidv4 } from 'uuid';
 import { isValidMarkupValue, MARKUP_MAX } from '@/lib/markup-validation';
 import { updateStockAndRecordMovement } from '@/lib/stock-movements';
+import { loadPackageComponents } from '@/lib/package-components-db';
+import { applyPackageData } from '@/lib/package-components';
+import { isPackage } from '@/lib/product-type';
 import { isWarehouseSibling } from '@/lib/product-identity';
 import { resolveAdditionalWarehouses } from '@/lib/warehouse-stocking';
 
@@ -507,6 +510,18 @@ export async function getProducts(limit?: number, offset?: number, filters?: Pro
     const defaultPriceLevelSql = `SELECT id FROM price_levels WHERE is_default = 1 LIMIT 1`;
     const defaultPriceLevelResult = await query(defaultPriceLevelSql);
     const defaultLevelId = defaultPriceLevelResult.length > 0 ? defaultPriceLevelResult[0].id : 'retail-level';
+
+    // A package holds no stock of its own: derive its stock and availability
+    // from its components, with ONE query for the whole page. The spread in the
+    // map below carries the stamped fields through. This is the back-office read
+    // path; MySqlProductRepository.findAll is the POS one — keep them in step.
+    const packageIds = products.filter((p: any) => isPackage(p)).map((p: any) => p.id);
+    if (packageIds.length > 0) {
+      const componentsByPackage = await loadPackageComponents(packageIds);
+      for (const product of products) {
+        if (isPackage(product)) applyPackageData(product, componentsByPackage.get(product.id) ?? []);
+      }
+    }
 
     return products.map((product: any) => {
       const productSellingUnits: any[] = suMap.get(product.id) || [];

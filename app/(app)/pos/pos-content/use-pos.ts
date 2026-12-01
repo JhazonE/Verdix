@@ -858,6 +858,19 @@ export function usePOS() {
       setTimeout(() => inputRef.current?.focus(), 0);
       return;
     }
+    // A package's own availability says nothing about its components: refuse it
+    // while any component is marked Unavailable, naming the component so the
+    // cashier knows what to restock. Checkout enforces the same server-side.
+    if (product?.type === 'package' && product.packageBlockedBy) {
+      toast({
+        title: PRODUCT_UNAVAILABLE_TITLE,
+        description: productUnavailableMessage(product.packageBlockedBy),
+        variant: 'destructive',
+      });
+      setInputValue('');
+      setTimeout(() => inputRef.current?.focus(), 0);
+      return;
+    }
     if (product) {
       const unit = product.type === 'service'
         ? undefined
