@@ -3,6 +3,7 @@ import { getBaseUnitsForProducts, type SellingUnit } from '../selling-units';
 import { isProductUnavailable, productUnavailableMessage } from '../product-availability';
 import { packageBlockingComponent, type PackageComponent } from '../package-components';
 import { loadPackageComponents } from '../package-components-db';
+import { isPackage } from '../product-type';
 
 export interface LockedCart {
   /** Product rows for the cart's own ids (processSaleLeg's columns + loyalty's). */
@@ -21,33 +22,46 @@ export interface LockedCart {
  * Throws an Error with `productUnavailable = true` for the latter; the caller's
  * transaction rollback undoes the whole sale, SI number included.
  *
+ * `items[].type` is a HINT, read before the lock, used only to decide which
+ * recipes to load (and so which component rows to lock). The checkout route
+ * passes the type from its own pre-transaction products.type read — the one
+ * validateSingleDocumentType uses — so finding packages costs no extra query,
+ * and a cart with no package hint makes exactly the queries it made before
+ * packages existed. The hint is verified against the LOCKED rows: a package
+ * that was not hinted (its type changed in between) is refused, never sold
+ * with its components unlocked.
+ *
  * Extracted from app/api/pos/checkout/route.ts so the lock set can be tested
  * directly (tests/unit/process-sale-leg-package.test.ts).
  */
 export async function lockCartProducts(
   connection: mysql.PoolConnection,
-  itemIds: string[],
+  items: { id: string; type?: string | null }[],
 ): Promise<LockedCart> {
   const products = new Map<string, any>();
   const baseUnits = new Map<string, SellingUnit>();
-  const uniqueItemIds: string[] = [...new Set(itemIds.map(String))];
+  const packageComponents = new Map<string, PackageComponent[]>();
+  const uniqueItemIds: string[] = [...new Set(items.map((it) => String(it.id)))];
   if (uniqueItemIds.length === 0) {
-    return { products, baseUnits, packageComponents: new Map(), lockedIds: [] };
+    return { products, baseUnits, packageComponents, lockedIds: [] };
   }
 
   // Package recipes, loaded ONCE and BEFORE the lock: a package's components
   // are deducted by processSaleLeg, so their rows must be in the same
   // id-ordered lock set as the cart's own, or two terminals selling a package
-  // and one of its components in opposite order could deadlock. The type read
-  // that finds the packages is deliberately non-locking (it only decides what
-  // to lock). This one map then feeds both the availability guard below and
-  // processSaleLeg, so the components deducted are exactly the ones locked.
-  const [typeRows]: any = await connection.query(
-    `SELECT id FROM products WHERE id IN (?) AND type = 'package'`,
-    [uniqueItemIds],
-  );
-  const packageIds = (typeRows || []).map((r: any) => String(r.id));
-  const packageComponents = await loadPackageComponents(packageIds, connection);
+  // and one of its components in opposite order could deadlock. This one map
+  // then feeds both the guards below and processSaleLeg, so the components
+  // deducted are exactly the ones locked.
+  const hintedPackageIds = [
+    ...new Set(items.filter((it) => isPackage(it)).map((it) => String(it.id))),
+  ];
+  if (hintedPackageIds.length > 0) {
+    const loaded = await loadPackageComponents(hintedPackageIds, connection);
+    // loadPackageComponents leaves a package with no recipe rows out of the
+    // map. Record it as an empty recipe so the guard below can tell "hinted,
+    // but has no contents" from "never hinted".
+    for (const pid of hintedPackageIds) packageComponents.set(pid, loaded.get(pid) ?? []);
+  }
   const componentIds: string[] = [];
   for (const list of packageComponents.values()) {
     for (const c of list) componentIds.push(String(c.componentProductId));
@@ -88,20 +102,37 @@ export async function lockCartProducts(
     throw err;
   }
 
-  // A package is also blocked when any of its components is marked
-  // Unavailable (or its recipe row is orphaned, which loadPackageComponents
-  // reports as Unavailable). Same place, same rollback, same 409.
-  for (const pid of packageIds) {
-    const blocking = packageBlockingComponent(packageComponents.get(pid) ?? []);
-    if (blocking) {
-      const err: any = new Error(productUnavailableMessage(blocking));
-      err.productUnavailable = true;
-      throw err;
+  // Package guards, against the LOCKED rows' type (not the hint). Same place,
+  // same rollback, same 409 as the check above:
+  //  - a package with no loaded recipe was not hinted, so its components are
+  //    not in the lock set: refuse rather than deduct them unlocked;
+  //  - a package with an empty recipe would sell while deducting nothing;
+  //  - a package is blocked when any component is marked Unavailable (or its
+  //    recipe row is orphaned, which loadPackageComponents reports as
+  //    Unavailable).
+  for (const row of productRowsForItems || []) {
+    if (!isPackage(row)) continue;
+    const components = packageComponents.get(String(row.id));
+    if (components === undefined) {
+      throw unavailableError(
+        `${row.name} changed since it was added to the cart. Remove it and scan it again.`,
+      );
     }
+    if (components.length === 0) {
+      throw unavailableError(`${row.name} has no contents set up and cannot be sold.`);
+    }
+    const blocking = packageBlockingComponent(components);
+    if (blocking) throw unavailableError(productUnavailableMessage(blocking));
   }
 
   const fetchedUnits = await getBaseUnitsForProducts(uniqueItemIds, connection);
   for (const [pid, unit] of fetchedUnits) baseUnits.set(pid, unit);
 
   return { products, baseUnits, packageComponents, lockedIds };
+}
+
+function unavailableError(message: string): Error {
+  const err: any = new Error(message);
+  err.productUnavailable = true;
+  return err;
 }

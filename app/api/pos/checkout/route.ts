@@ -335,9 +335,15 @@ export async function POST(request: NextRequest) {
       // (or one of a package's components) was switched off. lockCartProducts
       // refuses those inside the row locks and before any stock moves;
       // throwing rolls the whole sale back, SI number included.
+      //
+      // The type hint is the preflight products.type read above (typeById,
+      // the one validateSingleDocumentType uses) — NOT the client's cart,
+      // which sends no type. Reusing it means finding the cart's packages
+      // costs no extra round trip; lockCartProducts re-checks it against the
+      // locked rows and refuses a package whose type changed in between.
       const lockedCart = await lockCartProducts(
         connection,
-        items.map((it: any) => String(it.id))
+        items.map((it: any) => ({ id: String(it.id), type: (typeById.get(it.id) as string | undefined) ?? null }))
       );
       for (const [pid, row] of lockedCart.products) loyaltyByProductId.set(pid, row);
       for (const [pid, unit] of lockedCart.baseUnits) baseUnitsByProductId.set(pid, unit);

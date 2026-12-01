@@ -192,10 +192,11 @@ const near = (a: unknown, b: number) => Math.abs(Number(a) - b) < 1e-6;
     await insRecipe('TEST-PKG-SL-R6', 'TEST-PKG-SL-P2', 'TEST-PKG-SL-B2', 'TEST-PKG-SL-U-B2', 3, 2);
 
     const cart = [
-      { id: 'TEST-PKG-SL-P2', name: 'Checkout Bundle', quantity: 1, price: 100 },
-      { id: 'TEST-PKG-SL-A2', name: 'Pkg Bihon', quantity: 1, price: 30 },
+      { id: 'TEST-PKG-SL-P2', name: 'Checkout Bundle', quantity: 1, price: 100, type: 'package' },
+      { id: 'TEST-PKG-SL-A2', name: 'Pkg Bihon', quantity: 1, price: 30, type: 'standard' },
     ];
-    const locked = await lockCartProducts(connection, cart.map((it) => it.id));
+    // The hinted package path: the route passes each line's preflight type.
+    const locked = await lockCartProducts(connection, cart);
     assert.deepEqual(
       locked.lockedIds,
       ['TEST-PKG-SL-A2', 'TEST-PKG-SL-B2', 'TEST-PKG-SL-P2'],
@@ -229,7 +230,7 @@ const near = (a: unknown, b: number) => Math.abs(Number(a) - b) < 1e-6;
     await insUnit('TEST-PKG-SL-U-X', 'TEST-PKG-SL-X', 'Piece', 1, 1);
     await insRecipe('TEST-PKG-SL-R7', 'TEST-PKG-SL-P3', 'TEST-PKG-SL-X', 'TEST-PKG-SL-U-X', 1, 1);
     await assert.rejects(
-      () => lockCartProducts(connection, ['TEST-PKG-SL-P3']),
+      () => lockCartProducts(connection, [{ id: 'TEST-PKG-SL-P3', type: 'package' }]),
       (e: any) => {
         assert.equal(e.productUnavailable, true, 'flagged so checkout answers 409 PRODUCT_UNAVAILABLE');
         assert.ok(String(e.message).includes('Pkg Switched Off'), `names the blocking component: ${e.message}`);
@@ -239,8 +240,60 @@ const near = (a: unknown, b: number) => Math.abs(Number(a) - b) < 1e-6;
 
     // The pre-existing check still fires for an unavailable cart product.
     await assert.rejects(
-      () => lockCartProducts(connection, ['TEST-PKG-SL-X']),
+      () => lockCartProducts(connection, [{ id: 'TEST-PKG-SL-X', type: 'standard' }]),
       (e: any) => e.productUnavailable === true && String(e.message).includes('Pkg Switched Off'),
+    );
+
+    // --- a cart with no package hint makes no recipe query -----------------
+    // It must make exactly the queries checkout made before packages existed:
+    // the FOR UPDATE lock, the product prefetch, and the base units.
+    const seenSql: string[] = [];
+    const counting: any = Object.create(connection);
+    counting.query = (...args: any[]) => {
+      seenSql.push(String(args[0]));
+      return (connection.query as any)(...args);
+    };
+    const plain = await lockCartProducts(counting, [
+      { id: 'TEST-PKG-SL-D', type: 'standard' },
+      { id: 'TEST-PKG-SL-A2', type: null },
+    ]);
+    assert.equal(plain.packageComponents.size, 0, 'no package hint, no recipes loaded');
+    assert.deepEqual(plain.lockedIds, ['TEST-PKG-SL-A2', 'TEST-PKG-SL-D'], 'locks exactly its own ids');
+    assert.equal(seenSql.length, 3, `lock + prefetch + base units only, got ${seenSql.length}: ${seenSql.join(' | ')}`);
+    assert.ok(!seenSql.some((s) => /product_package_components|type\s*=\s*'package'/.test(s)),
+      'no recipe or package-type query for a cart without packages');
+
+    // --- a package line WITHOUT the hint is refused, no stock moves --------
+    // Its type changed between the preflight read and the lock (or the hint
+    // was lost): its components were never locked, so it must not be sold.
+    const a2Before = await stockOf('TEST-PKG-SL-A2');
+    const b2Before = await stockOf('TEST-PKG-SL-B2');
+    for (const hint of [undefined, null, 'standard']) {
+      await assert.rejects(
+        () => lockCartProducts(connection, [{ id: 'TEST-PKG-SL-P2', type: hint as any }]),
+        (e: any) => {
+          assert.equal(e.productUnavailable, true, 'flagged for the 409');
+          assert.equal(
+            e.message,
+            'Checkout Bundle changed since it was added to the cart. Remove it and scan it again.',
+          );
+          return true;
+        },
+      );
+    }
+    assert.equal(await stockOf('TEST-PKG-SL-A2'), a2Before, 'no stock moved on A2');
+    assert.equal(await stockOf('TEST-PKG-SL-B2'), b2Before, 'no stock moved on B2');
+
+    // --- an empty-recipe package is refused with a clean 409 ---------------
+    await insProduct('TEST-PKG-SL-EMPTY', 'Empty Basket', 'package', 0, null);
+    await insUnit('TEST-PKG-SL-U-EMPTY', 'TEST-PKG-SL-EMPTY', 'Piece', 1, 1);
+    await assert.rejects(
+      () => lockCartProducts(connection, [{ id: 'TEST-PKG-SL-EMPTY', type: 'package' }]),
+      (e: any) => {
+        assert.equal(e.productUnavailable, true, 'an empty recipe is a 409, not a generic 500');
+        assert.equal(e.message, 'Empty Basket has no contents set up and cannot be sold.');
+        return true;
+      },
     );
 
     throw new Error('__TEST_ROLLBACK__');
