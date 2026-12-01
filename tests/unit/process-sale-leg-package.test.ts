@@ -296,6 +296,56 @@ const near = (a: unknown, b: number) => Math.abs(Number(a) - b) < 1e-6;
       },
     );
 
+    // --- whole packages only: a fractional package line is refused --------
+    // Returns restore whole packages, so 1.5 of a bundle could never be
+    // returned cleanly. Checkout refuses it with the other package 409s...
+    const a2BeforeFrac = await stockOf('TEST-PKG-SL-A2');
+    await assert.rejects(
+      () => lockCartProducts(connection, [{ id: 'TEST-PKG-SL-P2', type: 'package', quantity: 1.5 }]),
+      (e: any) => {
+        assert.equal(e.productUnavailable, true, 'flagged for the 409');
+        assert.equal(e.message, 'Checkout Bundle can only be sold in whole packages.');
+        return true;
+      },
+    );
+    // ...a whole quantity still locks fine...
+    await lockCartProducts(connection, [{ id: 'TEST-PKG-SL-P2', type: 'package', quantity: 2 }]);
+    // ...and processSaleLeg refuses it as a backstop for any other caller.
+    const saleIdFrac = 'TEST-PKG-SL-SALE-FRAC';
+    await insSale(saleIdFrac);
+    await assert.rejects(
+      () => processSaleLeg(connection, {
+        item: { id: 'TEST-PKG-SL-P2', name: 'Checkout Bundle', quantity: 1.5, price: 100 },
+        saleId: saleIdFrac,
+        itemIndex: 0,
+        oversellBlock: true,
+      }),
+      /Checkout Bundle can only be sold in whole packages\./,
+    );
+    assert.equal(await stockOf('TEST-PKG-SL-A2'), a2BeforeFrac, 'no stock moved on a refused fractional line');
+
+    // --- fail closed on a recipe row that draws nothing ---------------------
+    // A stored quantity that rounded to 0 (or any corrupt row) must never sell
+    // a package while deducting nothing for that component.
+    const saleIdZero = 'TEST-PKG-SL-SALE-ZERO';
+    await insSale(saleIdZero);
+    const zeroRecipe = new Map(locked.packageComponents);
+    zeroRecipe.set(
+      'TEST-PKG-SL-P2',
+      locked.packageComponents.get('TEST-PKG-SL-P2')!.map((c, i) => (i === 1 ? { ...c, quantity: 0 } : c)),
+    );
+    await assert.rejects(
+      () => processSaleLeg(connection, {
+        item: { id: 'TEST-PKG-SL-P2', name: 'Checkout Bundle', quantity: 1, price: 100 },
+        saleId: saleIdZero,
+        itemIndex: 0,
+        oversellBlock: true,
+        prefetched: { packageComponents: zeroRecipe },
+      }),
+      /Pkg Calamansi.*draws no stock/,
+    );
+    assert.equal(await stockOf('TEST-PKG-SL-A2'), a2BeforeFrac, 'no component was deducted before the refusal');
+
     throw new Error('__TEST_ROLLBACK__');
   }).catch((e: any) => {
     if (e.message !== '__TEST_ROLLBACK__') throw e;

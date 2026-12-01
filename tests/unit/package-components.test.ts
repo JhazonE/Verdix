@@ -68,6 +68,7 @@ assert.match(validatePackageRecipe(pkg, [c({ componentProductId: 'P' })])!, /its
 assert.match(validatePackageRecipe(pkg, [c({ sellingUnitId: 'U1' }), c({ sellingUnitId: 'U1' })])!, /twice/i);
 assert.match(validatePackageRecipe(pkg, [c({ quantity: 0 })])!, /greater than 0/i);
 assert.match(validatePackageRecipe(pkg, [c({ quantity: NaN })])!, /greater than 0/i);
+assert.match(validatePackageRecipe(pkg, [c({ quantity: Infinity })])!, /greater than 0/i, 'a non-finite quantity is refused');
 assert.equal(validatePackageRecipe(pkg, [c({ warehouseId: 'W1' })]), null);
 // A new package has no id yet; the self-reference check must simply not fire.
 assert.equal(validatePackageRecipe({ warehouseId: 'W1' }, [c()]), null);

@@ -343,7 +343,11 @@ export async function POST(request: NextRequest) {
       // locked rows and refuses a package whose type changed in between.
       const lockedCart = await lockCartProducts(
         connection,
-        items.map((it: any) => ({ id: String(it.id), type: (typeById.get(it.id) as string | undefined) ?? null }))
+        items.map((it: any) => ({
+          id: String(it.id),
+          type: (typeById.get(it.id) as string | undefined) ?? null,
+          quantity: it.quantity,
+        }))
       );
       for (const [pid, row] of lockedCart.products) loyaltyByProductId.set(pid, row);
       for (const [pid, unit] of lockedCart.baseUnits) baseUnitsByProductId.set(pid, unit);

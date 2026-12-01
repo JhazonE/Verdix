@@ -30,6 +30,11 @@ export interface PackageComponent {
 export const PACKAGE_SALES_REFUSAL = 'Package products can only be sold from the POS.';
 export const PACKAGE_STOCK_REFUSAL = 'Package products have no stock of their own.';
 
+/** Checkout's refusal for a fractional package line (returns need whole packages). */
+export function packageWholeQuantityMessage(packageName: string): string {
+  return `${packageName} can only be sold in whole packages.`;
+}
+
 /**
  * True when `e` is the error assertNoPackages throws. Routes use it to answer a
  * refusal with HTTP 400 while a genuine failure (a dropped DB connection) still
@@ -116,7 +121,8 @@ export function validatePackageRecipe(
       return `${c.componentName} (${c.sellingUnitName}) is listed twice.`;
     }
     seenUnits.add(c.sellingUnitId);
-    if (!(Number(c.quantity) > 0)) {
+    const qty = Number(c.quantity);
+    if (!(Number.isFinite(qty) && qty > 0)) {
       return `${c.componentName}: quantity must be greater than 0.`;
     }
   }

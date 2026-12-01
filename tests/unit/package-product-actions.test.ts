@@ -125,6 +125,15 @@ const rowsFor = async (pkgId: string) =>
       /Gift Wrapping is a service/,
       'a service component',
     );
+    // DECIMAL(12,4) would store 0.00004 as 0.0000: a row that draws nothing.
+    // It is rounded to 4 dp BEFORE the > 0 rule, so it is refused instead.
+    for (const bad of [0.00004, Infinity, -Infinity, 'abc']) {
+      await refused(
+        { packageComponents: [{ componentProductId: SPAG, sellingUnitId: U_SPAG, quantity: bad }] },
+        /Spaghetti: quantity must be greater than 0/,
+        `a quantity of ${String(bad)}`,
+      );
+    }
     await refused({ packageComponents: [] }, /at least one component/, 'an empty recipe');
     await refused({ warehouse: '' }, /warehouse/i, 'no warehouse');
 

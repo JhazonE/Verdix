@@ -6,7 +6,9 @@ import { resolveCostAtSale } from '../selling-unit-cost';
 import { isService, isPackage } from '../product-type';
 import { toCents } from '../line-allocation';
 import { productUnavailableMessage } from '../product-availability';
-import { componentQtyBase, packageBlockingComponent, type PackageComponent } from '../package-components';
+import {
+  componentQtyBase, packageBlockingComponent, packageWholeQuantityMessage, type PackageComponent,
+} from '../package-components';
 import { loadPackageComponents } from '../package-components-db';
 
 function lineNetCents(item: SaleLegItem): number {
@@ -285,10 +287,29 @@ async function sellPackageComponents(
     throw err;
   }
 
+  // Whole packages only (checkout refuses this first; this backstops any
+  // other caller): a return restores whole packages.
+  if (!Number.isInteger(p.packageQty)) {
+    const err: any = new Error(packageWholeQuantityMessage(p.packageName));
+    err.productUnavailable = true;
+    throw err;
+  }
+  // Fail closed, BEFORE anything is deducted: a component that draws nothing
+  // (a quantity that rounded to 0, a corrupt row) would sell the package
+  // while leaving that component's stock untouched.
+  const qtyBases = components.map((c) => componentQtyBase(c, p.packageQty));
+  for (let n = 0; n < components.length; n++) {
+    if (!(Number.isFinite(qtyBases[n]) && qtyBases[n] > 0)) {
+      throw new Error(
+        `Package ${p.packageName}: component ${components[n].componentName} draws no stock (quantity ${components[n].quantity}) — cannot record this sale.`,
+      );
+    }
+  }
+
   let totalCost: number | null = 0;
   for (let n = 0; n < components.length; n++) {
     const c = components[n];
-    const qtyBase = componentQtyBase(c, p.packageQty);
+    const qtyBase = qtyBases[n];
 
     // Same error semantics as a standard line: an exhausted batch under
     // oversell-block fails the sale; any other batch error is logged and the

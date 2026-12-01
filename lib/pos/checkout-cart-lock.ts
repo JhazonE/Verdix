@@ -1,7 +1,7 @@
 import mysql from 'mysql2/promise';
 import { getBaseUnitsForProducts, type SellingUnit } from '../selling-units';
 import { isProductUnavailable, productUnavailableMessage } from '../product-availability';
-import { packageBlockingComponent, type PackageComponent } from '../package-components';
+import { packageBlockingComponent, packageWholeQuantityMessage, type PackageComponent } from '../package-components';
 import { loadPackageComponents } from '../package-components-db';
 import { isPackage } from '../product-type';
 
@@ -36,7 +36,7 @@ export interface LockedCart {
  */
 export async function lockCartProducts(
   connection: mysql.PoolConnection,
-  items: { id: string; type?: string | null }[],
+  items: { id: string; type?: string | null; quantity?: number | string | null }[],
 ): Promise<LockedCart> {
   const products = new Map<string, any>();
   const baseUnits = new Map<string, SellingUnit>();
@@ -123,6 +123,14 @@ export async function lockCartProducts(
     }
     const blocking = packageBlockingComponent(components);
     if (blocking) throw unavailableError(productUnavailableMessage(blocking));
+    //  - a package is sold in whole packages only: a return restores whole
+    //    packages, so 1.5 of a bundle could never be returned cleanly.
+    for (const it of items) {
+      if (String(it.id) !== String(row.id) || it.quantity == null) continue;
+      if (!Number.isInteger(Number(it.quantity))) {
+        throw unavailableError(packageWholeQuantityMessage(row.name));
+      }
+    }
   }
 
   const fetchedUnits = await getBaseUnitsForProducts(uniqueItemIds, connection);

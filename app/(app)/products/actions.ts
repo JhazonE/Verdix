@@ -116,12 +116,25 @@ class ProductSaveError extends Error {}
 const PRODUCT_TYPE_LOCKED_MESSAGE = 'This product already has sales; its type can no longer be changed.';
 const PACKAGE_WAREHOUSE_REQUIRED = 'Pick the warehouse this package is sold from.';
 
+/**
+ * A recipe quantity rounded to the 4 dp its DECIMAL(12,4) column stores.
+ * Rounding happens BEFORE validation, so a value the column would store as 0
+ * (0.00004) is refused by the `> 0` rule instead of saving a row that draws
+ * nothing. A non-finite value becomes NaN, which that rule refuses with the
+ * same message.
+ */
+function roundRecipeQuantity(value: unknown): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return NaN;
+  return Math.round(n * 10_000) / 10_000;
+}
+
 /** Keeps only what the server acts on from each submitted recipe row. */
 function normalizePackageItems(items: SubmittedPackageComponent[] | undefined): SubmittedPackageComponent[] {
   return (items ?? []).map((item) => ({
     componentProductId: String(item?.componentProductId ?? '').trim(),
     sellingUnitId: String(item?.sellingUnitId ?? '').trim(),
-    quantity: Number(item?.quantity),
+    quantity: roundRecipeQuantity(item?.quantity),
   }));
 }
 
