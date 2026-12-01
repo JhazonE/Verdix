@@ -12,6 +12,7 @@ import { getBaseUnitsForProducts, type SellingUnit } from '@/lib/selling-units';
 import { checkCreditLimit, creditLimitMessage } from '@/lib/credit-limit';
 import { openInvoiceSql } from '@/lib/customer-balance';
 import { allocateLineTotals } from '@/lib/line-allocation';
+import { isProductUnavailable, productUnavailableMessage } from '@/lib/product-availability';
 
 // Cached per process — the columns can't disappear once ensured, so don't pay
 // an INFORMATION_SCHEMA round trip on every checkout.
@@ -338,7 +339,7 @@ export async function POST(request: NextRequest) {
           const [productRowsForItems]: any = await connection.query(
             `SELECT
                p.id, p.parent_id, p.unit_of_measure, p.name, p.stock, p.type, p.cost,
-               c.markup_percentage, p.category, p.earns_points
+               c.markup_percentage, p.category, p.earns_points, p.availability
              FROM products p
              LEFT JOIN categories c ON p.category = c.name
              WHERE p.id IN (${placeholders})`,
@@ -346,6 +347,25 @@ export async function POST(request: NextRequest) {
           );
           for (const row of productRowsForItems || []) {
             loyaltyByProductId.set(String(row.id), row);
+          }
+
+          // The till refuses to add an unavailable product, but a cart can
+          // outlive that check — a held transaction, a queued order or a
+          // cart restored from localStorage may hold a line added before the
+          // product was switched off. Refuse here, inside the row locks and
+          // before any stock moves; throwing rolls the whole sale back, SI
+          // number included.
+          const unavailableNames = (productRowsForItems || [])
+            .filter((row: any) => isProductUnavailable(row.availability))
+            .map((row: any) => row.name);
+          if (unavailableNames.length > 0) {
+            const err: any = new Error(
+              unavailableNames.length === 1
+                ? productUnavailableMessage(unavailableNames[0])
+                : `These items are marked unavailable and cannot be sold: ${unavailableNames.join(', ')}. Void them and try again.`
+            );
+            err.productUnavailable = true;
+            throw err;
           }
 
           const fetchedUnits = await getBaseUnitsForProducts(uniqueItemIds, connection);
@@ -907,6 +927,13 @@ export async function POST(request: NextRequest) {
           canOverride: true,
         },
         { status: 403 }
+      );
+    }
+
+    if (error?.productUnavailable) {
+      return NextResponse.json(
+        { success: false, error: error.message, code: 'PRODUCT_UNAVAILABLE' },
+        { status: 409 }
       );
     }
 
