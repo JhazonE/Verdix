@@ -171,8 +171,12 @@ export function TenderDialog(props: TenderDialogProps) {
         await kickDrawerOnly(completedSale);
         setIsLargeInvoicePreviewOpen(false);
         setTimeout(() => {
-            props.onSuccess(selectedMethod, props.totalDue);
-            onOpenChange(false);
+            if (completedSale.change > 0) {
+                setView('change');
+            } else {
+                props.onSuccess(selectedMethod, props.totalDue);
+                onOpenChange(false);
+            }
         }, 500);
     };
 
@@ -225,11 +229,25 @@ export function TenderDialog(props: TenderDialogProps) {
     };
 
 
-    const handleCompleteChange = async () => {
-        if (!completedSale) return;
+    const finishSale = () => {
+        props.onSuccess(selectedMethod, props.totalDue);
+        onOpenChange(false);
+    };
 
-        // Transition to Print Prompt after showing change
-        setView('print_prompt');
+    // After the receipt step: show Change Due if there is change to hand
+    // back, otherwise the sale is done.
+    const afterReceiptStep = () => {
+        if (completedSale && completedSale.change > 0) {
+            setView('change');
+        } else {
+            finishSale();
+        }
+    };
+
+    // "Next" on the Change Due screen — the receipt has already been handled.
+    const handleCompleteChange = () => {
+        if (!completedSale) return;
+        finishSale();
     }
 
     const handleConfirmPrint = async (shouldPrint: boolean) => {
@@ -247,14 +265,10 @@ export function TenderDialog(props: TenderDialogProps) {
             }
 
             // Small delay to ensure print command is sent
-            setTimeout(() => {
-                props.onSuccess(selectedMethod, props.totalDue);
-                onOpenChange(false);
-            }, 500);
+            setTimeout(afterReceiptStep, 500);
         } else {
             await kickDrawerOnly(completedSale);
-            props.onSuccess(selectedMethod, props.totalDue);
-            onOpenChange(false);
+            afterReceiptStep();
         }
     };
 

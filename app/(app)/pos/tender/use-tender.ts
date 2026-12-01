@@ -408,11 +408,9 @@ export function useTender({
       setCompletedSale(saleDetails);
       onCheckoutComplete?.(change, result.data.orderNumber.toString());
 
-      if (change > 0) {
-        setView('change');
-      } else {
-        setView('print_prompt');
-      }
+      // Receipt prompt comes first; the Change Due screen (when there is
+      // change) is shown after the receipt is printed or skipped.
+      setView('print_prompt');
 
     } catch (error: any) {
       const isTerminalLockedError = error.message?.includes(TERMINAL_LOCKED_MESSAGE);
