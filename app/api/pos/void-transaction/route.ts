@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withTransaction } from '@/lib/mysql';
 import { baseQuantity } from '@/lib/selling-units';
 import { updateStockAndRecordMovement } from '@/lib/stock-movements';
+import { restorePackageComponents } from '@/lib/package-components-db';
 import { saveEJournalFiles } from '@/lib/ejournal/ejournal-writer';
 import {
     isSaleLockedByZReading, ensureSaleVoidColumns, markLinkedInvoiceVoided, VOID_SOURCE_POS,
@@ -67,13 +68,32 @@ export async function POST(request: NextRequest) {
 
             // 2. Fetch items to reverse stock
             const [items]: any = await connection.query(
-                'SELECT product_id, product_name, quantity, selling_unit_factor FROM sale_items WHERE sale_id = ?',
+                `SELECT id, product_id, product_name, quantity, selling_unit_factor,
+                        EXISTS (SELECT 1 FROM sale_item_package_components sipc
+                                 WHERE sipc.sale_item_id = sale_items.id) AS has_package_components
+                   FROM sale_items WHERE sale_id = ?`,
                 [saleId]
             );
             console.log('void-transaction: Found items:', items?.length || 0);
 
             if (!stockAlreadyRestored && items && items.length > 0) {
                 for (const item of items) {
+                    // A package line puts back the components its sale recorded
+                    // (sale_item_package_components), never the package itself —
+                    // a package holds no stock. The snapshot, not today's recipe,
+                    // so a recipe edited since the sale cannot change the restore.
+                    // has_package_components (read with the items, no extra round
+                    // trip for an ordinary sale) only spares the helper's lookup.
+                    if (Number(item.has_package_components) === 1 && await restorePackageComponents(connection, {
+                        originalSaleItemId: item.id,
+                        ratio: 1,
+                        movementType: 'adjustment',
+                        referenceId: saleId,
+                        note: `Voiding POS Sale: ${saleId} (Package: ${item.product_name})`,
+                    })) {
+                        continue;
+                    }
+
                     // Restore exactly what the sale took: one product, one stock
                     // figure, in base units — nothing cascades to a family any more.
                     //

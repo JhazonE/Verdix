@@ -3,6 +3,7 @@ import { baseQuantity, getBaseUnit } from '../selling-units';
 import { updateStockAndRecordMovement } from '../stock-movements';
 import { applyRegistrationToTaxType } from '../tax-utils';
 import { toCents } from '../line-allocation';
+import { restorePackageComponents } from '../package-components-db';
 
 export interface ReturnLegItem {
   productId: string;
@@ -66,11 +67,16 @@ export async function processReturnLeg(
   let unitName: string | null = item.sellingUnitName ?? null;
   let factor = Number(item.sellingUnitFactor ?? 0);
 
+  // has_package_components: a package line is recognised ONLY by its component
+  // snapshot (never the product's current type), read here in the same query
+  // so an ordinary return pays no extra round trip.
   const [originalLines]: any = unitId
     ? await connection.query(
-        `SELECT selling_unit_id, selling_unit_name, selling_unit_factor, cost_at_sale,
+        `SELECT id, quantity, selling_unit_id, selling_unit_name, selling_unit_factor, cost_at_sale,
                 (SELECT pti.tax_type FROM pos_transaction_items pti
-                  WHERE pti.sale_item_id = sale_items.id LIMIT 1) AS tax_type
+                  WHERE pti.sale_item_id = sale_items.id LIMIT 1) AS tax_type,
+                EXISTS (SELECT 1 FROM sale_item_package_components sipc
+                         WHERE sipc.sale_item_id = sale_items.id) AS has_package_components
          FROM sale_items
          WHERE sale_id = ? AND product_id = ? AND quantity > 0
            AND selling_unit_id = ?
@@ -78,9 +84,11 @@ export async function processReturnLeg(
         [saleId, item.productId, unitId]
       )
     : await connection.query(
-        `SELECT selling_unit_id, selling_unit_name, selling_unit_factor, cost_at_sale,
+        `SELECT id, quantity, selling_unit_id, selling_unit_name, selling_unit_factor, cost_at_sale,
                 (SELECT pti.tax_type FROM pos_transaction_items pti
-                  WHERE pti.sale_item_id = sale_items.id LIMIT 1) AS tax_type
+                  WHERE pti.sale_item_id = sale_items.id LIMIT 1) AS tax_type,
+                EXISTS (SELECT 1 FROM sale_item_package_components sipc
+                         WHERE sipc.sale_item_id = sale_items.id) AS has_package_components
          FROM sale_items
          WHERE sale_id = ? AND product_id = ? AND quantity > 0
          ORDER BY created_at ASC`,
@@ -94,6 +102,9 @@ export async function processReturnLeg(
   // NULL (an old line with no snapshot) keeps the existing fallback.
   let costAtSale: number | null = null;
   let taxType: string | null = null;
+  // The original package line whose component snapshot this return restores
+  // from; null for an ordinary line (including every pre-feature sale).
+  let packageLine: { id: string; quantity: number } | null = null;
 
   if (originalLines && originalLines.length > 0) {
     if (!unitId) {
@@ -114,6 +125,9 @@ export async function processReturnLeg(
     const line = originalLines[0];
     costAtSale = line.cost_at_sale != null ? Number(line.cost_at_sale) : null;
     taxType = line.tax_type ?? null;
+    if (Number(line.has_package_components) === 1) {
+      packageLine = { id: line.id, quantity: Number(line.quantity) };
+    }
     const recordedFactor = Number(line.selling_unit_factor ?? 1);
     if (Number.isFinite(recordedFactor) && recordedFactor > 0) {
       unitId = line.selling_unit_id ?? unitId;
@@ -153,6 +167,12 @@ export async function processReturnLeg(
     }
   }
 
+  // A package's components are restored in proportion (returnedQty / soldQty);
+  // a fraction of a package has no meaning on the shelf.
+  if (packageLine && !Number.isInteger(returnedQty)) {
+    throw new Error('Packages can only be returned as whole packages.');
+  }
+
   const insertSaleItemSql = `
     INSERT INTO sale_items (
       id, sale_id, product_id, product_name, quantity, price, line_total,
@@ -174,10 +194,28 @@ export async function processReturnLeg(
     costAtSale,
   ]);
 
-  const [soldProdResult]: any = await connection.query(
-    'SELECT id, name FROM products WHERE id = ?',
-    [item.productId]
-  );
+  // A package line puts back the components its sale recorded (with negative
+  // snapshot rows under this return line) and never touches the package's own
+  // stock — a package holds none. The return line above keeps the ORIGINAL
+  // line's per-unit cost_at_sale, like any other return. With several original
+  // lines for the same package, the oldest one is used (as for the unit above).
+  const restoredComponents = packageLine
+    ? await restorePackageComponents(connection, {
+        originalSaleItemId: packageLine.id,
+        ratio: returnedQty / packageLine.quantity,
+        movementType: 'return',
+        referenceId: posTransId,
+        note: `Return for Sale: ${saleId} (Package: ${item.productName})`,
+        writeNegativeRowsFor: saleItemId,
+      })
+    : false;
+
+  const [soldProdResult]: any = restoredComponents
+    ? [[]]
+    : await connection.query(
+        'SELECT id, name FROM products WHERE id = ?',
+        [item.productId]
+      );
 
   if (soldProdResult && soldProdResult.length > 0) {
     const soldProd = soldProdResult[0];

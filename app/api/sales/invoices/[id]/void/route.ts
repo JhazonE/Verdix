@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query, withTransaction } from '@/lib/mysql';
 import { baseQuantity } from '@/lib/selling-units';
 import { updateStockAndRecordMovement } from '@/lib/stock-movements';
+import { restorePackageComponents } from '@/lib/package-components-db';
 import { refundVoidedInvoiceToAccount } from '@/lib/pos/void-customer-refund';
 import { ensureCustomerCreditColumn } from '@/lib/ensure-customer-credit';
 import { saveEJournalFiles } from '@/lib/ejournal/ejournal-writer';
@@ -90,9 +91,47 @@ export async function POST(
             );
 
             // If the POS sale was voided at the terminal before the two voids
-            // were linked, that void already gave the stock back.
+            // were linked, that void already gave the stock back — so both 2a
+            // and 2b are skipped then.
+            //
+            // 2a. Package lines. sales_invoice_items has no link to sale_items, so
+            // a POS invoice reaches the component snapshot through its linked
+            // sale: each of that sale's lines with sale_item_package_components
+            // rows gives back exactly the components it recorded (return rows
+            // carry negative snapshots, so a partly returned package nets out).
+            // A back-office invoice has no linked sale and cannot hold a package.
+            if (linkedSale && !saleAlreadyVoided) {
+                const [packageLines]: any = await connection.query(
+                    `SELECT si.id, si.product_name FROM sale_items si
+                      WHERE si.sale_id = ?
+                        AND EXISTS (SELECT 1 FROM sale_item_package_components sipc
+                                     WHERE sipc.sale_item_id = si.id)`,
+                    [linkedSale.id]
+                );
+                for (const line of packageLines || []) {
+                    await restorePackageComponents(connection, {
+                        originalSaleItemId: line.id,
+                        ratio: 1,
+                        movementType: 'adjustment',
+                        referenceId: invoiceId,
+                        note: `Voiding of Sales Invoice: ${invoiceId} (Package: ${line.product_name})`,
+                    });
+                }
+            }
+
+            // 2b. Every other invoice row. A package product never receives
+            // stock of its own: its row is skipped (one type query for all rows),
+            // its components were restored in 2a.
             if (!saleAlreadyVoided && items && items.length > 0) {
+                const [pkgRows]: any = await connection.query(
+                    "SELECT id FROM products WHERE id IN (?) AND type = 'package'",
+                    [Array.from(new Set(items.map((i: any) => i.product_id)))]
+                );
+                const packageProductIds = new Set<string>((pkgRows || []).map((r: any) => String(r.id)));
+
                 for (const item of items) {
+                    if (packageProductIds.has(String(item.product_id))) continue;
+
                     // Give back exactly the base units the invoice took. The factor
                     // is the one RECORDED on the line — a unit edited since the sale
                     // must not change how much a void restores. NULL means factor 1
