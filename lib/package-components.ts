@@ -1,0 +1,111 @@
+/**
+ * Package products (bundles): pure helpers.
+ *
+ * A package holds no stock of its own; what can be sold is bounded by its
+ * components. Everything here is pure and client-safe — it must NOT import
+ * lib/mysql (directly or transitively), because the client Package Contents tab
+ * imports it and a server-only import breaks `next build` without tripping
+ * typecheck or the unit tests. Anything that reads the database lives in
+ * lib/package-components-db.ts.
+ */
+import { isProductUnavailable } from './product-availability';
+
+export interface PackageComponent {
+  componentProductId: string;
+  componentName: string;
+  sellingUnitId: string;
+  sellingUnitName: string;
+  factor: number;
+  /** In the selling unit's terms (2 cases, not 24 pieces). */
+  quantity: number;
+  /** The component product's products.stock, in base units. */
+  stock: number;
+  availability: string | null;
+  /** The component product's products.cost, per BASE unit. */
+  cost: number | null;
+  warehouseId: string | null;
+  type: string | null;
+}
+
+export const PACKAGE_SALES_REFUSAL = 'Package products can only be sold from the POS.';
+export const PACKAGE_STOCK_REFUSAL = 'Package products have no stock of their own.';
+
+/** Base units one component draws for `packageQty` packages. */
+export function componentQtyBase(
+  c: Pick<PackageComponent, 'quantity' | 'factor'>,
+  packageQty: number,
+): number {
+  return packageQty * c.quantity * c.factor;
+}
+
+/**
+ * How many whole packages the components can currently supply: the minimum over
+ * components of floor(stock / base units per package). An empty recipe is 0, and
+ * so is a row that draws nothing or less (quantity 0) — an unusable recipe must
+ * fail closed rather than divide by zero into "infinite stock". Never negative.
+ */
+export function packageAvailableQty(components: PackageComponent[]): number {
+  if (components.length === 0) return 0;
+  let min = Infinity;
+  for (const c of components) {
+    const perPackage = componentQtyBase(c, 1);
+    if (!(perPackage > 0)) return 0;
+    const n = Math.floor(Number(c.stock) / perPackage);
+    if (n < min) min = n;
+  }
+  return Number.isFinite(min) ? Math.max(0, min) : 0;
+}
+
+/** Name of the first component marked Unavailable, or null when none is. */
+export function packageBlockingComponent(components: PackageComponent[]): string | null {
+  const hit = components.find((c) => isProductUnavailable(c.availability));
+  return hit ? hit.componentName : null;
+}
+
+/**
+ * Σ cost × quantity × factor, i.e. what one package costs to assemble. Null
+ * when any component's cost is unknown (a partial sum would understate it) and
+ * when there are no components at all (no recipe means no known cost, not a
+ * free one).
+ */
+export function packageComponentCostSum(components: PackageComponent[]): number | null {
+  if (components.length === 0) return null;
+  let sum = 0;
+  for (const c of components) {
+    if (c.cost === null || c.cost === undefined) return null;
+    sum += Number(c.cost) * c.quantity * c.factor;
+  }
+  return sum;
+}
+
+/** First problem with a recipe as a user-facing message, or null when it is sound. */
+export function validatePackageRecipe(
+  pkg: { id?: string; warehouseId: string | null },
+  components: PackageComponent[],
+): string | null {
+  if (components.length === 0) return 'A package needs at least one component.';
+
+  const seenUnits = new Set<string>();
+  for (const c of components) {
+    if (pkg.id && c.componentProductId === pkg.id) {
+      return 'A package cannot contain itself.';
+    }
+    if (c.type === 'package') {
+      return `${c.componentName} is a package. A package cannot contain another package.`;
+    }
+    if (c.type === 'service') {
+      return `${c.componentName} is a service and has no stock to deduct.`;
+    }
+    if ((c.warehouseId ?? null) !== (pkg.warehouseId ?? null)) {
+      return `${c.componentName} must be in the same warehouse as the package.`;
+    }
+    if (seenUnits.has(c.sellingUnitId)) {
+      return `${c.componentName} (${c.sellingUnitName}) is listed twice.`;
+    }
+    seenUnits.add(c.sellingUnitId);
+    if (!(Number(c.quantity) > 0)) {
+      return `${c.componentName}: quantity must be greater than 0.`;
+    }
+  }
+  return null;
+}

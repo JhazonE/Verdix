@@ -131,6 +131,8 @@ import './payment-reference.test';
 import './outstanding-invoices-summary.test';
 import './credit-limit.test';
 import './product-availability.test';
+import './package-components.test';
+import './package-components-db.test';
 import './soa-voided-invoices.test';
 import './loyalty-points-redemption-lock.test';
 import './void-invoice-refund.test';
