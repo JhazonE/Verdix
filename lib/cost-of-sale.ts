@@ -29,6 +29,35 @@ export const factorExpr = (item: string): string =>
   `COALESCE(${item}.selling_unit_factor, 1)`;
 
 /**
+ * Cost of ONE selling unit of a PACKAGE line, rebuilt from its component
+ * snapshots (`sale_item_package_components`), or NULL when the line has none.
+ *
+ * A package line's `cost_at_sale` is NULL whenever any component's cost was
+ * unknown at sale time (a partial sum would freeze the margin too high). The
+ * generic `p.cost * factor` fallback cannot rescue it: a package's own
+ * `products.cost` is always NULL by design, so the line would cost 0 — a 100%
+ * margin that nothing could ever correct. So, ahead of `p.cost`:
+ *
+ *  - each component snapshot's own `cost_at_sale` (a LINE total) wins;
+ *  - a NULL snapshot uses its product's CURRENT cost × the base units drawn,
+ *    so entering the missing cost later heals the line;
+ *  - a component with neither contributes 0 (SUM skips NULL) rather than
+ *    voiding the known components' cost.
+ *
+ * Snapshot rows are line totals, signed (a return's rows are negative, like
+ * its quantity), so dividing by the line quantity gives the per-selling-unit
+ * figure every other branch of {@link unitCostExpr} returns.
+ *
+ * Only `sale_items` rows have snapshots. For any other table the lookup finds
+ * nothing, yields NULL, and the chain falls through exactly as before.
+ */
+export const packageComponentUnitCostExpr = (item: string): string =>
+  `((SELECT SUM(COALESCE(pc.cost_at_sale, cp.cost * pc.quantity_base))` +
+  ` FROM sale_item_package_components pc` +
+  ` LEFT JOIN products cp ON cp.id = pc.component_product_id` +
+  ` WHERE pc.sale_item_id = ${item}.id) / NULLIF(${item}.quantity, 0))`;
+
+/**
  * Cost of ONE selling unit of a line.
  *
  * @param item    alias of the line-item table (e.g. `si`, `pti`)
@@ -51,8 +80,11 @@ export const unitCostExpr = (
   // `products.cost` is only a fallback for lines that have NO snapshot at all
   // (NULL), i.e. rows written before batch costing existed. Those are the only
   // rows that can still shift when a cost is edited, and there is nothing
-  // better to cost them with.
-  return `COALESCE(${item}.cost_at_sale, ${fallback}, 0)`;
+  // better to cost them with — except a PACKAGE line, whose own p.cost is
+  // always NULL: it is costed from its component snapshots first (see
+  // packageComponentUnitCostExpr). A non-package line has no snapshot rows,
+  // so that term is NULL for it and the chain is unchanged in effect.
+  return `COALESCE(${item}.cost_at_sale, ${packageComponentUnitCostExpr(item)}, ${fallback}, 0)`;
 };
 
 /** Total cost of a line: quantity (in selling units) × cost per selling unit. */

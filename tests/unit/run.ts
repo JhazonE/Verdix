@@ -108,6 +108,7 @@ import './checkout-cart-prefetch.test';
 import './process-sale-leg-package.test';
 import './package-void-return.test';
 import './package-report-consumption.test';
+import './package-cost-fallback.test';
 import './exchange-balance.test';
 import './exchange-slip-generator.test';
 import './exchange-tender.test';

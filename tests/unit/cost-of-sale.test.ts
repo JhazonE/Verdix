@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { factorExpr, unitCostExpr, lineCostExpr, sumLineCostExpr } from '../../lib/cost-of-sale';
+import {
+  factorExpr, unitCostExpr, lineCostExpr, sumLineCostExpr, packageComponentUnitCostExpr,
+} from '../../lib/cost-of-sale';
 
 // The profit reports costed a sold line as `quantity * p.cost`. `p.cost` is per
 // BASE unit but a line's quantity is in SELLING units, so a case of 24 was
@@ -17,9 +19,18 @@ const evaluate = (
   expr: string,
   row: Record<string, number | null>
 ): number | null => {
+  // The package-snapshot term is a correlated subquery, which JS cannot run.
+  // Stand it in with `pkg.unit_cost`: what that subquery yields for the row
+  // (NULL — no snapshot rows — unless a test says otherwise). Its own SQL is
+  // exercised against the DB in package-cost-fallback.test.ts.
+  let src = expr;
+  for (const alias of ['si', 'sii', 'pti']) {
+    src = src.split(packageComponentUnitCostExpr(alias)).join('pkg.unit_cost');
+  }
+  row = { 'pkg.unit_cost': null, ...row };
   // Replace `alias.column` references with JS lookups, then eval as JS.
   // COALESCE/SUM map onto small JS equivalents.
-  const js = expr.replace(/([a-z_]+)\.([a-z_]+)/gi, (_m, a, c) => {
+  const js = src.replace(/([a-z_]+)\.([a-z_]+)/gi, (_m, a, c) => {
     const key = `${a}.${c}`;
     assert.ok(key in row, `expression referenced unknown column ${key}`);
     const v = row[key];
@@ -158,6 +169,37 @@ export const costOfSaleTest = (() => {
     sumLineCostExpr('si', 'p', { hasCostAtSale: true }),
     `SUM(${lineCostExpr('si', 'p', { hasCostAtSale: true })})`
   );
+
+  // --- a package line with an unknown component cost --------------------
+  // cost_at_sale is NULL and a package's own p.cost is always NULL, so the
+  // old chain fell straight through to 0: a 100% margin forever. The
+  // component-snapshot term now sits AHEAD of p.cost.
+  const pkgExpr = unitCostExpr('si', 'p', { hasCostAtSale: true });
+  const pkgTerm = packageComponentUnitCostExpr('si');
+  assert.ok(pkgExpr.includes(pkgTerm), 'sale_items lines consult package snapshots');
+  assert.ok(pkgExpr.indexOf(pkgTerm) < pkgExpr.indexOf('p.cost *'), 'the snapshot term comes before p.cost');
+  assert.ok(
+    pkgExpr.indexOf('si.cost_at_sale') < pkgExpr.indexOf(pkgTerm),
+    "and after the line's own snapshot, which always wins",
+  );
+  assert.equal(
+    evaluate(pkgExpr, { 'si.selling_unit_factor': 1, 'si.cost_at_sale': null, 'p.cost': null, 'pkg.unit_cost': 6 }),
+    6,
+    'a package line with snapshots is costed from them, not 0',
+  );
+  assert.equal(
+    evaluate(pkgExpr, { 'si.selling_unit_factor': 1, 'si.cost_at_sale': 70, 'p.cost': null, 'pkg.unit_cost': 6 }),
+    70,
+    "the line's own snapshot still wins over the package term",
+  );
+  // The subquery itself: component snapshot first, the component's current
+  // cost for a NULL snapshot, divided by the line quantity (per selling
+  // unit), never dividing by zero.
+  assert.ok(pkgTerm.includes('COALESCE(pc.cost_at_sale, cp.cost * pc.quantity_base)'), pkgTerm);
+  assert.ok(pkgTerm.includes('WHERE pc.sale_item_id = si.id'), pkgTerm);
+  assert.ok(pkgTerm.endsWith('/ NULLIF(si.quantity, 0))'), pkgTerm);
+  // Tables without cost_at_sale never carry package snapshots either.
+  assert.ok(!ptiExpr.includes('sale_item_package_components'));
 
   console.log('✓ cost-of-sale: sold lines cost per selling unit, not per base unit');
 })();
