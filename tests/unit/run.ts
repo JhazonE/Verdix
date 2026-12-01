@@ -62,6 +62,7 @@ import './x-reading-cash-transfers.test';
 import './z-reading-cash-transfers.test';
 import './rate-limit.test';
 import './reading-cash-deposit-display.test';
+import './x-reading-cash-transfer-details.test';
 import './x-reading-returns-shift.test';
 import './sales-by-date-excludes-voids.test';
 import './backoffice-sales-in-reports.test';

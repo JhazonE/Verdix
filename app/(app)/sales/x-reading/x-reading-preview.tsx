@@ -1,6 +1,7 @@
 
 import { format } from 'date-fns';
 import { BusinessSettings } from '../z-reading/z-reading-preview';
+import type { CashTransferLine } from '@/lib/types';
 
 export type XReadingData = {
   id: string;
@@ -34,6 +35,7 @@ export type XReadingData = {
   }>;
   cashDeposit?: number;
   cashPickup?: number;
+  cashTransfers?: CashTransferLine[];
   cashCountTotal?: number;
   overShort?: number;
   readingNumber?: string;
@@ -249,6 +251,35 @@ export function XReadingPreview({ data, printerFormat = '58mm', businessSettings
           <span>{formatCurrency(data.cashPickup || 0)}</span>
         </div>
       </div>
+
+      {/* Each pickup/deposit behind the two totals above, so the lump figure
+          can be audited: when, which way, how much, why, and by whom. */}
+      {(data.cashTransfers?.length ?? 0) > 0 && (
+        <>
+          <DashedLine />
+          <div style={styles.sectionTitle}>
+            <div>CASH PICKUP / DEPOSIT DETAILS</div>
+          </div>
+          <div style={styles.section}>
+            {data.cashTransfers!.map((t, i) => (
+              <div key={i} style={{ marginBottom: '3px' }}>
+                <div style={styles.row}>
+                  <span>
+                    {t.time ? format(new Date(t.time), 'h:mm a') : ''}{' '}
+                    {t.type === 'deposit' ? 'DEPOSIT' : 'PICKUP'}
+                  </span>
+                  <span>{t.type === 'deposit' ? '' : '-'}{formatCurrency(t.amount || 0)}</span>
+                </div>
+                {(t.reason || t.userName) && (
+                  <div style={{ fontSize: '0.85em', paddingLeft: '8px', wordBreak: 'break-word' }}>
+                    {[t.reason, t.userName ? `by ${t.userName}` : ''].filter(Boolean).join(' - ')}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
 
       <DashedLine />
 

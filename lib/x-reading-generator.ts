@@ -9,6 +9,25 @@ import { XReadingData } from './types';
 // absorbs the extra space.
 const widthFor = (paperSize?: string) => (paperSize === '80mm' ? 48 : 32);
 
+// Word-wraps free text (a pickup's reason) to the printable width; a single
+// word longer than the line is hard-split rather than overflowing.
+const wrapText = (text: string, width: number): string[] => {
+    const lines: string[] = [];
+    let current = '';
+    for (const word of (text || '').split(/\s+/).filter(Boolean)) {
+        if (word.length > width) {
+            if (current) { lines.push(current); current = ''; }
+            for (let i = 0; i < word.length; i += width) lines.push(word.slice(i, i + width));
+            continue;
+        }
+        if (!current) current = word;
+        else if (current.length + 1 + word.length <= width) current += ` ${word}`;
+        else { lines.push(current); current = word; }
+    }
+    if (current) lines.push(current);
+    return lines;
+};
+
 export class XReadingGenerator {
     private encoder: any;
 
@@ -46,6 +65,7 @@ export class XReadingGenerator {
             membershipRenewalCount,
             cashPickup,
             cashDeposit,
+            cashTransfers,
             overShort,
             minSaleId,
             maxSaleId,
@@ -193,8 +213,24 @@ export class XReadingGenerator {
                     ['WITHDRAWAL', formatCurrency(cashPickup || 0)]
                 ]
             )
-            .line(dash)
+            .line(dash);
 
+        // Each pickup/deposit behind the two totals above — when, which way,
+        // how much, why, by whom — so the lump figure can be audited.
+        if (cashTransfers && cashTransfers.length > 0) {
+            enc.line('CASH PICKUP / DEPOSIT DETAILS');
+            for (const t of cashTransfers) {
+                const when = t.time ? format(new Date(t.time), 'h:mm a') : '';
+                const label = `${when} ${t.type === 'deposit' ? 'DEPOSIT' : 'PICKUP'}`.trim();
+                const amount = `${t.type === 'deposit' ? '' : '-'}${formatCurrency(t.amount || 0)}`;
+                enc.table(cols(20, 12), [[label, amount]]);
+                const note = [t.reason, t.userName ? `by ${t.userName}` : ''].filter(Boolean).join(' - ');
+                for (const chunk of wrapText(note, W - 2)) enc.line(`  ${chunk}`);
+            }
+            enc.line(dash);
+        }
+
+        enc
             // TRANSACTION SUMMARY
             .line('TRANSACTION SUMMARY')
             .table(
