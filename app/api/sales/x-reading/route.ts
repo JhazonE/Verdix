@@ -262,6 +262,7 @@ export async function GET(request: NextRequest) {
     const paymentsByShift = new Map<string, any[]>();
     const membershipByShift = new Map<string, any>();
     const cashTransfersByShift = new Map<string, any>();
+    const cashTransferItemsByShift = new Map<string, Array<{ time: any; type: string; amount: number; reason: string; userName: string }>>();
 
     if (shiftIds.length > 0) {
         const placeholders = shiftIds.map(() => '?').join(',');
@@ -351,6 +352,38 @@ export async function GET(request: NextRequest) {
 
         for (const row of cashTransferRows) {
             cashTransfersByShift.set(dayKey(row.shift_id, row.sale_date), row);
+        }
+
+        // The individual pickups/deposits behind the totals above, so the
+        // reading can list each one (when, how much, why, who) instead of
+        // only a lump DEPOSIT/WITHDRAWAL figure a supervisor cannot audit.
+        // Same shift/day keying as the totals, so the list always sums to them.
+        const cashTransferItemRows = await query(`
+            SELECT
+                ct.shift_id,
+                DATE(ct.transaction_time) AS sale_date,
+                ct.transaction_time,
+                ct.type,
+                ct.amount,
+                ct.reason,
+                u.display_name AS user_name
+            FROM cash_transfers ct
+            LEFT JOIN users u ON ct.user_id = u.uid
+            WHERE ct.shift_id IN (${placeholders})
+            ORDER BY ct.transaction_time ASC
+        `, shiftIds) as any[];
+
+        for (const row of cashTransferItemRows) {
+            const key = dayKey(row.shift_id, row.sale_date);
+            const list = cashTransferItemsByShift.get(key) ?? [];
+            list.push({
+                time: row.transaction_time,
+                type: row.type,
+                amount: parseFloat(row.amount || 0),
+                reason: row.reason || '',
+                userName: row.user_name || '',
+            });
+            cashTransferItemsByShift.set(key, list);
         }
     }
 
@@ -451,6 +484,7 @@ export async function GET(request: NextRequest) {
         cashCountTotal: parseFloat(shift.actual_cash || 0),
         cashDeposit: cashDeposit,
         cashPickup: cashPickup,
+        cashTransfers: cashTransferItemsByShift.get(rowKey) ?? [],
         overShort: overShort,
         cashDenominations: typeof shift.cash_denominations === 'string' 
             ? JSON.parse(shift.cash_denominations) 

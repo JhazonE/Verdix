@@ -690,6 +690,15 @@ export interface ZReadingData {
 
 
 
+/** One cash pickup or deposit as listed on a reading. */
+export interface CashTransferLine {
+  time: string;
+  type: 'deposit' | 'pickup' | string;
+  amount: number;
+  reason?: string;
+  userName?: string;
+}
+
 export interface XReadingData {
   id: string;
   date: string;
@@ -721,6 +730,8 @@ export interface XReadingData {
   }>;
   cashDeposit?: number;
   cashPickup?: number;
+  // Each pickup/deposit behind the cashPickup/cashDeposit totals, oldest first.
+  cashTransfers?: CashTransferLine[];
   cashCountTotal?: number;
   overShort?: number;
   readingNumber?: string;
