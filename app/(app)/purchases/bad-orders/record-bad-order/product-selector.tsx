@@ -15,6 +15,7 @@ import { useProducts, mapApiProduct } from '@/hooks/use-api';
 import { useDebounce } from '@/hooks/use-debounce';
 import { getApiUrl } from '@/lib/api-config';
 import { Product } from '@/lib/types';
+import { holdsOwnStock } from '@/lib/product-type';
 import { formatUnitStockText } from '@/components/unit-stock-view';
 
 type SellingUnit = NonNullable<Product['sellingUnits']>[number];
@@ -99,7 +100,7 @@ export function ProductSelector({
   // Services are excluded: they have no stock, so they can't be reported as a
   // bad order. useProducts() is shared with POS/sales, so filter here rather
   // than in the hook or API route.
-  const products = suggestedProducts.filter((p) => p.type !== 'service');
+  const products = suggestedProducts.filter(holdsOwnStock);
 
   // Enter fires immediately, milliseconds after a hardware scanner finishes
   // typing — too fast for the debounced autocomplete query to have resolved.
@@ -119,7 +120,7 @@ export function ProductSelector({
       if (!result.success) return;
       const matches: Product[] = (result.data || [])
         .map(mapApiProduct)
-        .filter((p: Product) => p.type !== 'service');
+        .filter((p: Product) => holdsOwnStock(p));
 
       const match = findExactUnitMatch(matches, code);
       if (match) {

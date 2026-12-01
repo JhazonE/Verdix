@@ -9,6 +9,7 @@ import { useToast } from '@/hooks/use-toast';
 import { matchesNormalizedSearch, normalizeSearchTerm } from '@/lib/product-search';
 import { printStockAdjustment, type AdjustmentSlipData } from '@/lib/print-stock-adjustment';
 import type { Product, Supplier, Warehouse } from '@/lib/types';
+import { holdsOwnStock } from '@/lib/product-type';
 
 import { getProducts } from '../../products/actions';
 import { parseQuantity, parseUnitCost, type AdjustmentItem, type AdjustmentType } from './constants';
@@ -111,7 +112,7 @@ export function useBulkAdjustment() {
       // Services are excluded: they have no stock, so they can't be added,
       // removed, or transferred. getProducts() is shared with the general
       // inventory list, so filter here rather than in the action itself.
-      setAllProducts(data.filter((p: Product) => p.type !== 'service'));
+      setAllProducts(data.filter((p: Product) => holdsOwnStock(p)));
     } catch (error) {
       console.error('Failed to load products:', error);
     } finally {

@@ -33,3 +33,14 @@ export function isService(product: { type?: string | null }): boolean {
 export function isPackage(product: { type?: string | null }): boolean {
   return product?.type === 'package';
 }
+
+/**
+ * True when the product carries stock of its own: anything that is neither a
+ * service nor a package. Purchase, bad-order and stock-adjustment pickers use
+ * it — a package's stock lives in its components, so it can never be received,
+ * written off or adjusted directly. Deliberately NOT `type === 'standard'`: an
+ * absent or unknown type must still behave as an ordinary stocked product.
+ */
+export function holdsOwnStock(product: { type?: string | null }): boolean {
+  return !isService(product) && !isPackage(product);
+}
