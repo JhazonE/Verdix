@@ -10,6 +10,16 @@ import { resolveEffectiveTaxType } from '@/lib/tax-utils';
 import type { Customer, SystemSettings } from '@/lib/types';
 import type { ViewType, Payment, CompletedSale } from './tender-types';
 
+/**
+ * Pre-filled Amount Tendered text: a whole amount shows no decimals ("16"),
+ * an amount with centavos keeps two ("16.50"). Rounded to the centavo first so
+ * float residue (16.000000001) still reads as a whole amount.
+ */
+export function formatTenderDefault(amount: number): string {
+  const rounded = Math.round(amount * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2);
+}
+
 type Options = {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
@@ -118,7 +128,7 @@ export function useTender({
     const justOpened = isOpen && !lastOpenRef.current;
 
     if (justOpened) {
-      setAmountTendered(totalDue.toFixed(2));
+      setAmountTendered(formatTenderDefault(totalDue));
       setPointsToRedeemInput('');
       setPayments([]);
     }
@@ -141,7 +151,7 @@ export function useTender({
   useEffect(() => {
     const isDefaultAmount = amountTendered === '' || parseFloat(amountTendered) === lastBalanceRef.current;
     if (isDefaultAmount) {
-      setAmountTendered(balanceRemaining.toFixed(2));
+      setAmountTendered(formatTenderDefault(balanceRemaining));
     }
     lastBalanceRef.current = balanceRemaining;
   }, [balanceRemaining, amountTendered]);
@@ -460,7 +470,7 @@ export function useTender({
       setCompletedSale(null);
       setIsProcessing(false);
       setPointsToRedeemInput('');
-      setAmountTendered(totalDue.toFixed(2));
+      setAmountTendered(formatTenderDefault(totalDue));
       setReferenceInput('');
     }
   }, [isOpen, totalDue]);
