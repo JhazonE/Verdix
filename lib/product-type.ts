@@ -4,13 +4,16 @@
  * Services are products that sell without stock: no FIFO batches, no stock
  * movements, no family sync, never out of stock.
  *
+ * A package is a sellable bundle of other products. It is goods, not a service,
+ * but holds no stock of its own: checkout deducts its components instead.
+ *
  * Everything that branches on product type goes through this module so the
  * check lives in exactly one place.
  */
 
-export type ProductType = 'standard' | 'service';
+export type ProductType = 'standard' | 'service' | 'package';
 
-export const PRODUCT_TYPES: readonly ProductType[] = ['standard', 'service'] as const;
+export const PRODUCT_TYPES: readonly ProductType[] = ['standard', 'service', 'package'] as const;
 
 /**
  * True only for an explicit 'service' type.
@@ -21,4 +24,12 @@ export const PRODUCT_TYPES: readonly ProductType[] = ['standard', 'service'] as 
  */
 export function isService(product: { type?: string | null }): boolean {
   return product?.type === 'service';
+}
+
+/**
+ * True only for an explicit 'package' type. Same safe default as isService:
+ * a missing or unknown type is an ordinary stocked product.
+ */
+export function isPackage(product: { type?: string | null }): boolean {
+  return product?.type === 'package';
 }
