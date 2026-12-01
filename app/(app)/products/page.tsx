@@ -482,6 +482,7 @@ function ProductsContent() {
   const [selectedShelfLocation, setSelectedShelfLocation] = useState<string>('all');
   const [selectedStatus, setSelectedStatus] = useState<string>(filter === 'low-stock' ? 'low-stock' : 'all');
   const [selectedDepartment, setSelectedDepartment] = useState<string>('all');
+  const [selectedAvailability, setSelectedAvailability] = useState<string>('all');
 
   // Pending Filters (Inside Dialog)
   const [tempBrand, setTempBrand] = useState('all');
@@ -490,6 +491,7 @@ function ProductsContent() {
   const [tempShelfLocation, setTempShelfLocation] = useState('all');
   const [tempStatus, setTempStatus] = useState(filter === 'low-stock' ? 'low-stock' : 'all');
   const [tempDepartment, setTempDepartment] = useState('all');
+  const [tempAvailability, setTempAvailability] = useState('all');
 
   const [isFilterDialogOpen, setIsFilterDialogOpen] = useState(false);
   
@@ -514,6 +516,7 @@ function ProductsContent() {
     shelfLocation: selectedShelfLocation !== 'all' ? selectedShelfLocation : undefined,
     status: selectedStatus !== 'all' ? selectedStatus : undefined,
     department: selectedDepartment !== 'all' ? selectedDepartment : undefined,
+    availability: selectedAvailability !== 'all' ? selectedAvailability : undefined,
   };
 
   const { data: productsDataResult, isLoading: isLoadingProducts, refetch } = useQuery({
@@ -608,7 +611,7 @@ function ProductsContent() {
   // Reset to page 1 when structural filters or search term change
   useEffect(() => {
     setCurrentPage(1);
-  }, [selectedBrand, selectedCategory, selectedSupplier, selectedWarehouse, selectedShelfLocation, selectedStatus, selectedDepartment, debouncedSearchTerm]);
+  }, [selectedBrand, selectedCategory, selectedSupplier, selectedWarehouse, selectedShelfLocation, selectedStatus, selectedDepartment, selectedAvailability, debouncedSearchTerm]);
 
   // Server-side results are already filtered
   const products = useMemo(() => {
@@ -638,6 +641,7 @@ function ProductsContent() {
     selectedShelfLocation,
     selectedStatus,
     selectedDepartment,
+    selectedAvailability,
   ].filter((v) => v !== 'all');
 
   return (
@@ -759,6 +763,7 @@ function ProductsContent() {
                    setTempShelfLocation(selectedShelfLocation);
                    setTempStatus(selectedStatus);
                    setTempDepartment(selectedDepartment);
+                   setTempAvailability(selectedAvailability);
                 }}>
                    <span className="sr-only">Open filters</span>
                    <Settings className="h-4 w-4 mr-2" />
@@ -866,6 +871,19 @@ function ProductsContent() {
                     </Select>
                   </div>
                   <div className="grid gap-2">
+                    <Label htmlFor="availability-filter">Availability</Label>
+                    <Select value={tempAvailability} onValueChange={setTempAvailability}>
+                      <SelectTrigger id="availability-filter">
+                        <SelectValue placeholder="All" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">All</SelectItem>
+                        <SelectItem value="available">Available</SelectItem>
+                        <SelectItem value="unavailable">Unavailable</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="grid gap-2">
                     <Label htmlFor="department-filter">Department</Label>
                     <Select value={tempDepartment} onValueChange={setTempDepartment}>
                       <SelectTrigger id="department-filter">
@@ -890,6 +908,7 @@ function ProductsContent() {
                        setTempShelfLocation('all');
                        setTempStatus('all');
                        setTempDepartment('all');
+                       setTempAvailability('all');
                    }}>Reset</Button>
                    <Button onClick={() => {
                        // Warehouse is not applied from here — Reset above would
@@ -901,6 +920,7 @@ function ProductsContent() {
                        setSelectedShelfLocation(tempShelfLocation);
                        setSelectedStatus(tempStatus);
                        setSelectedDepartment(tempDepartment);
+                       setSelectedAvailability(tempAvailability);
                        setIsFilterDialogOpen(false);
                    }}>Apply Filters</Button>
                 </DialogFooter>
@@ -993,6 +1013,15 @@ function ProductsContent() {
                          </Button>
                      </Badge>
                  )}
+                 {selectedAvailability !== 'all' && (
+                     <Badge variant="secondary" className="gap-1 pl-2">
+                         Availability: {selectedAvailability === 'available' ? 'Available' : 'Unavailable'}
+                         <Button variant="ghost" size="icon" className="h-4 w-4 ml-1 hover:bg-transparent" onClick={() => setSelectedAvailability('all')}>
+                             <span className="sr-only">Remove</span>
+                             <span className="text-xs">×</span>
+                         </Button>
+                     </Badge>
+                 )}
 
                  <Button 
                     variant="ghost" 
@@ -1007,6 +1036,7 @@ function ProductsContent() {
                         setSelectedShelfLocation('all');
                         setSelectedStatus('all');
                         setSelectedDepartment('all');
+                        setSelectedAvailability('all');
                         setSearchTerm('');
                     }}
                     className="h-8 text-xs text-muted-foreground"

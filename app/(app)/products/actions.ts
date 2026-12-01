@@ -342,9 +342,26 @@ export type ProductFilters = {
   warehouse?: string;
   shelfLocation?: string;
   status?: 'in-stock' | 'low-stock' | 'out-of-stock' | 'all' | string;
+  /** The product's Availability field (Add/Edit Product → Inventory tab). */
+  availability?: 'available' | 'unavailable' | 'all' | string;
   /** Exact product id. Used to resolve a single product without paging. */
   id?: string;
 };
+
+/**
+ * WHERE clause for the Availability filter, shared by getProducts and
+ * getProductsCount so the rows and their total can never disagree.
+ *
+ * A NULL or blank `availability` counts as Available: that is the column's
+ * default, and the scheduler's product upsert can write NULL. The two options
+ * are exact complements, so Available + Unavailable always adds up to All.
+ */
+function availabilityClause(availability?: string): string | null {
+  const effective = `COALESCE(NULLIF(TRIM(p.availability), ''), 'Available')`;
+  if (availability === 'available') return `${effective} = 'Available'`;
+  if (availability === 'unavailable') return `${effective} <> 'Available'`;
+  return null;
+}
 
 export async function getProducts(limit?: number, offset?: number, filters?: ProductFilters) {
   try {
@@ -424,6 +441,8 @@ export async function getProducts(limit?: number, offset?: number, filters?: Pro
            whereClauses.push(`p.stock > 0 AND p.stock >= p.reorder_point AND p.stock >= (SELECT COALESCE(low_stock_threshold, 0) FROM pos_settings LIMIT 1)`);
         }
       }
+      const availabilityWhere = availabilityClause(filters.availability);
+      if (availabilityWhere) whereClauses.push(availabilityWhere);
     }
 
     if (whereClauses.length > 0) {
@@ -617,6 +636,8 @@ export async function getProductsCount(filters?: ProductFilters) {
            whereClauses.push(`p.stock > 0 AND p.stock >= p.reorder_point AND p.stock >= (SELECT COALESCE(low_stock_threshold, 0) FROM pos_settings LIMIT 1)`);
         }
       }
+      const availabilityWhere = availabilityClause(filters.availability);
+      if (availabilityWhere) whereClauses.push(availabilityWhere);
     }
 
     if (whereClauses.length > 0) {
