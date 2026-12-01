@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { getApiUrl } from '@/lib/api-config';
 import { TERMINAL_LOCKED_MESSAGE } from '@/app/api/pos/checkout/terminal-lock-check';
+import { PRODUCT_UNAVAILABLE_TITLE } from '@/lib/product-availability';
 import type { SaleItem } from '../pos-content/pos-types';
 import { mapVatStatusToTaxType as mapTax } from '../pos-content/pos-types';
 import { resolveEffectiveTaxType } from '@/lib/tax-utils';
@@ -333,6 +334,18 @@ export function useTender({
           setCreditLimitBlock({
             message: result.error || 'Credit limit exceeded.',
             detail: result.creditLimit || null,
+          });
+          return;
+        }
+        // A line was switched to Unavailable after it entered the cart (held,
+        // queued or restored cart). Nothing was saved; name it so the cashier
+        // knows which line to void rather than seeing a generic failure.
+        if (response.status === 409 && result?.code === 'PRODUCT_UNAVAILABLE') {
+          toast({
+            title: PRODUCT_UNAVAILABLE_TITLE,
+            description: result.error,
+            variant: 'destructive',
+            duration: 6000,
           });
           return;
         }

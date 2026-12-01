@@ -14,6 +14,7 @@ import { resolveEffectiveTaxType } from '@/lib/tax-utils';
 import { resolveTerminalIdentity } from '@/lib/pos/resolve-terminal-identity';
 import { getApiUrl } from '@/lib/api-config';
 import { formatStockQuantity } from '@/lib/utils';
+import { isProductUnavailable, PRODUCT_UNAVAILABLE_TITLE, productUnavailableMessage } from '@/lib/product-availability';
 import { WALK_IN_CUSTOMER } from '../customer-account/customer-account-types';
 import { type SaleItem, type SuspendedTransaction, type QueuedOrder, mapVatStatusToTaxType } from './pos-types';
 import type { Customer, SystemSettings } from '@/lib/types';
@@ -843,6 +844,20 @@ export function usePOS() {
     // without each one having to remember to pass it.
     const requested = quantity ?? pendingQty ?? 1;
     const addQty = Number.isFinite(requested) && requested > 0 ? requested : 1;
+    // Every route into the cart funnels through here (scan, suggestion
+    // dropdown, F9 search, remote lookup), so this one check blocks them all.
+    // The armed quantity is left standing, like a mistyped barcode, so the
+    // cashier can go straight on to the next item.
+    if (product && isProductUnavailable(product.availability)) {
+      toast({
+        title: PRODUCT_UNAVAILABLE_TITLE,
+        description: productUnavailableMessage(product.name),
+        variant: 'destructive',
+      });
+      setInputValue('');
+      setTimeout(() => inputRef.current?.focus(), 0);
+      return;
+    }
     if (product) {
       const unit = product.type === 'service'
         ? undefined

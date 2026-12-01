@@ -130,6 +130,7 @@ import './payment-allocation.test';
 import './payment-reference.test';
 import './outstanding-invoices-summary.test';
 import './credit-limit.test';
+import './product-availability.test';
 import './soa-voided-invoices.test';
 import './loyalty-points-redemption-lock.test';
 import './void-invoice-refund.test';
