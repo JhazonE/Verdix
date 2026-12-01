@@ -661,13 +661,16 @@ export function useEditProductForm({
       setIsSubmitting(true);
 
       // The stored type is sent so updateProduct knows which rules apply; this
-      // dialog never changes it. A package sends its recipe as ids and
+      // dialog never changes it. Sent as-is, never defaulted: an absent type
+      // means "unchanged" to updateProduct, whereas defaulting it to
+      // 'standard' would ask to retype a service whose read lacked the field.
+      // A package sends its recipe as ids and
       // quantities only (the server rebuilds each row from the ids), no extra
       // selling units, and no cost — its cost is the sum of its components.
       const isPackageProduct = product.type === 'package';
       const result = await updateProduct(product.id, {
         ...values,
-        itemType: product.type ?? 'standard',
+        itemType: product.type,
         sellingUnits: isPackageProduct ? [] : sellingUnitsForSubmit,
         ...(isPackageProduct
           ? {

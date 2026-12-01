@@ -188,6 +188,25 @@ const rowsFor = async (pkgId: string) =>
       'the package price is untouched',
     );
 
+    // ─── a component cannot be retyped or moved out from under a package ─
+    const spagForm = (over: Record<string, unknown> = {}) => ({
+      itemType: 'standard', name: 'Spaghetti', description: 'd', unitOfMeasure: 'Piece',
+      price: 10, barcode: `${P}SP${stamp}`, reorderPoint: 0, ...over,
+    } as any);
+    const moveSpag: any = await updateProduct(SPAG, spagForm({ warehouse: WH2 }));
+    assert.equal(moveSpag.success, false, 'moving a component to another warehouse is refused');
+    assert.match(String(moveSpag.message), new RegExp(`Used in package\\(s\\): ${P}Noche Buena.*before moving it`));
+    assert.equal(((await query(`SELECT warehouse_id FROM products WHERE id = ?`, [SPAG])) as any[])[0].warehouse_id, WH);
+    await query(`UPDATE products SET stock = 0 WHERE id = ?`, [SPAG]);
+    const retypeSpag: any = await updateProduct(SPAG, spagForm({ itemType: 'service' }));
+    assert.equal(retypeSpag.success, false, 'retyping a component is refused');
+    assert.match(String(retypeSpag.message), /before changing its type/);
+    assert.equal(((await query(`SELECT type FROM products WHERE id = ?`, [SPAG])) as any[])[0].type, 'standard');
+    await query(`UPDATE products SET stock = 50 WHERE id = ?`, [SPAG]);
+    // An ordinary edit of a component (same type, same warehouse) still saves.
+    const editSpag: any = await updateProduct(SPAG, spagForm({ warehouse: WH }));
+    assert.equal(editSpag.success, true, `editing a component normally is fine: ${editSpag.message}`);
+
     // ─── a component's unit used in a recipe cannot be removed ──────────
     const dropCase: any = await updateProduct(SPAG, {
       itemType: 'standard', name: 'Spaghetti', description: 'd', unitOfMeasure: 'Piece',

@@ -1219,6 +1219,24 @@ export async function updateProduct(id: string, formData: ProductFormData) {
       }
       const isPackageTarget = targetType === 'package';
 
+      // --- Products other packages are built from ---
+      // A component must stay a standard product in its package's warehouse
+      // (validatePackageRecipe's rules). Retyping or moving one would quietly
+      // invalidate every recipe that uses it, the same way deleting it would.
+      const changesWarehouse =
+        formData.warehouse !== undefined &&
+        (formData.warehouse || null) !== (existing.warehouse_id || null);
+      if ((storedType === 'standard' && targetType !== 'standard') || changesWarehouse) {
+        const usedIn = await packagesContaining(id, connection);
+        if (usedIn.length > 0) {
+          throw new ProductSaveError(
+            changesWarehouse
+              ? `Used in package(s): ${usedIn.join(', ')}, which sell from this warehouse. Remove it from those packages before moving it.`
+              : `Used in package(s): ${usedIn.join(', ')}. Remove it from those packages before changing its type.`,
+          );
+        }
+      }
+
       // --- Package recipe ---
       // Validated from what was submitted, on this transaction. When the
       // caller sent no recipe, the stored one is re-validated instead, so a

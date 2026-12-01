@@ -109,10 +109,14 @@ export function PackageContentsTab({
 
   // ─── component details cache ──────────────────────────────────────────
   const [details, setDetails] = useState<Record<string, PackageComponentOption>>({});
+  // Ids asked for but not returned: the product was deleted since the recipe
+  // was saved. Known-missing rather than still-loading, so the cost reads
+  // "unknown" instead of waiting forever.
+  const [notFound, setNotFound] = useState<Set<string>>(() => new Set());
   const [isLoadingDetails, setIsLoadingDetails] = useState(false);
   const rowIdsKey = Array.from(new Set(rows.map((r) => r.componentProductId))).sort().join('|');
   useEffect(() => {
-    const missing = rowIdsKey.split('|').filter((id) => id && !details[id]);
+    const missing = rowIdsKey.split('|').filter((id) => id && !details[id] && !notFound.has(id));
     if (missing.length === 0) return;
     let cancelled = false;
     setIsLoadingDetails(true);
@@ -124,6 +128,9 @@ export function PackageContentsTab({
           for (const o of found) next[o.id] = o;
           return next;
         });
+        const foundIds = new Set(found.map((o) => o.id));
+        const gone = missing.filter((id) => !foundIds.has(id));
+        if (gone.length > 0) setNotFound((prev) => new Set([...Array.from(prev), ...gone]));
       })
       .finally(() => {
         if (!cancelled) setIsLoadingDetails(false);
@@ -223,6 +230,23 @@ export function PackageContentsTab({
     const out: PackageComponent[] = [];
     for (const r of rows) {
       const d = details[r.componentProductId];
+      if (!d && notFound.has(r.componentProductId)) {
+        // A deleted component has no cost: the sum is unknown, not smaller.
+        out.push({
+          componentProductId: r.componentProductId,
+          componentName: r.componentName ?? r.componentProductId,
+          sellingUnitId: r.sellingUnitId,
+          sellingUnitName: r.sellingUnitName ?? '',
+          factor: r.factor ?? 1,
+          quantity: Number(r.quantity) || 0,
+          stock: 0,
+          availability: 'Unavailable',
+          cost: null,
+          warehouseId: null,
+          type: null,
+        });
+        continue;
+      }
       if (!d) return null; // still loading: no figure rather than a wrong one
       const unit = d.sellingUnits.find((u) => u.id === r.sellingUnitId);
       out.push({
@@ -240,7 +264,7 @@ export function PackageContentsTab({
       });
     }
     return out;
-  }, [rows, details]);
+  }, [rows, details, notFound]);
   const costSum = asComponents ? packageComponentCostSum(asComponents) : null;
 
   // ─── price levels (the base unit's) ───────────────────────────────────
@@ -521,7 +545,9 @@ export function PackageContentsTab({
                   const factor = unit?.factor ?? row.factor ?? 1;
                   const lineCost = d && d.cost !== null ? d.cost * factor * (Number(row.quantity) || 0) : null;
                   const rowError = errors.packageComponents?.[index];
-                  const warning = !d
+                  const warning = !d && notFound.has(row.componentProductId)
+                    ? 'This product no longer exists. Remove this row.'
+                    : !d
                     ? null
                     : d.type !== 'standard'
                     ? 'Not a standard product — it will be refused on save.'
