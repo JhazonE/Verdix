@@ -9,6 +9,8 @@ import { resolveCostAtSale } from '../../../../lib/selling-unit-cost';
 import { resolveInitialSettlement } from '../../../../lib/invoice-payment';
 import { ensurePaymentAllocationsTable } from '../../../../lib/invoice-payment-db';
 import { nextPaymentReference } from '../../../../lib/payment-reference';
+import { assertNoPackages } from '../../../../lib/package-components-db';
+import { PACKAGE_SALES_REFUSAL } from '../../../../lib/package-components';
 
 const VAT_RATE = 0.12;
 
@@ -32,6 +34,12 @@ export class CreateSaleUseCase {
   ) {}
 
   async execute(request: CreateSaleRequest): Promise<string> {
+    // Packages are sold from the POS only. Refused before any SI/OR number is allocated.
+    await assertNoPackages(
+      request.items.map((item) => item.product?.id).filter(Boolean),
+      PACKAGE_SALES_REFUSAL,
+    );
+
     const saleId = `inv_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
     // Prices are VAT-exclusive here — a VATable line adds 12% on top rather

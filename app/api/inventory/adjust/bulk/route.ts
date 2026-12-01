@@ -6,6 +6,8 @@ import { MySqlInventoryTransferRepository } from '@/src/infrastructure/repositor
 import { TransferStockService } from '@/src/infrastructure/services/TransferStockService';
 import { TransferStockUseCase } from '@/src/core/inventory/application/TransferStockUseCase';
 import { toLocalDateTime } from '@/lib/fiscal-utils';
+import { assertNoPackages } from '@/lib/package-components-db';
+import { PACKAGE_STOCK_REFUSAL, isPackageRefusal } from '@/lib/package-components';
 
 /**
  * Bulk Stock Adjustment API
@@ -29,6 +31,13 @@ export async function POST(request: NextRequest) {
     if (!adjustments || !Array.isArray(adjustments) || adjustments.length === 0) {
       return NextResponse.json({ success: false, error: 'No adjustments provided' }, { status: 400 });
     }
+
+    // A package has no stock of its own. Refused up front, before any approval-queue
+    // entry, transfer or adjustment row is written (covers the transfer branch too).
+    await assertNoPackages(
+      adjustments.flatMap((adj: any) => [adj.productId, adj.targetProductId]).filter(Boolean),
+      PACKAGE_STOCK_REFUSAL,
+    );
 
     const results: any[] = [];
     const queuedItems: any[] = [];
@@ -383,7 +392,7 @@ export async function POST(request: NextRequest) {
     console.error('Bulk stock adjustment error:', error);
     return NextResponse.json(
       { success: false, error: error.message || 'Failed to process bulk adjustment' },
-      { status: 500 }
+      { status: isPackageRefusal(error) ? 400 : 500 }
     );
   }
 }

@@ -1,6 +1,8 @@
 import { toLocalDateTime } from '@/lib/fiscal-utils';
 import { NextRequest, NextResponse } from 'next/server';
 import { withTransaction, query, getNextReference } from '../../../../lib/mysql';
+import { assertNoPackages } from '@/lib/package-components-db';
+import { PACKAGE_SALES_REFUSAL, isPackageRefusal } from '@/lib/package-components';
 
 const VAT_RATE = 0.12;
 
@@ -290,6 +292,9 @@ export async function POST(request: NextRequest) {
         }
     }
 
+    // Packages are sold from the POS only. Refused before the SO number is allocated.
+    await assertNoPackages(items.map((item: any) => item.product.id), PACKAGE_SALES_REFUSAL);
+
     // Generate order ID
     const orderId = `SO-${Date.now()}`;
 
@@ -385,7 +390,7 @@ export async function POST(request: NextRequest) {
     });
   } catch (error: any) {
     console.error('Error creating sales order:', error);
-    if (error.message && error.message.includes('Insufficient stock')) {
+    if (isPackageRefusal(error) || (error.message && error.message.includes('Insufficient stock'))) {
         return NextResponse.json(
             { success: false, error: error.message },
             { status: 400 }

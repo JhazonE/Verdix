@@ -30,6 +30,19 @@ export interface PackageComponent {
 export const PACKAGE_SALES_REFUSAL = 'Package products can only be sold from the POS.';
 export const PACKAGE_STOCK_REFUSAL = 'Package products have no stock of their own.';
 
+/**
+ * True when `e` is the error assertNoPackages throws. Routes use it to answer a
+ * refusal with HTTP 400 while a genuine failure (a dropped DB connection) still
+ * falls through to their usual 500 — both are plain Errors, so the message is
+ * the only thing that tells them apart.
+ */
+export function isPackageRefusal(e: unknown): boolean {
+  return (
+    e instanceof Error &&
+    (e.message === PACKAGE_SALES_REFUSAL || e.message === PACKAGE_STOCK_REFUSAL)
+  );
+}
+
 /** Base units one component draws for `packageQty` packages. */
 export function componentQtyBase(
   c: Pick<PackageComponent, 'quantity' | 'factor'>,

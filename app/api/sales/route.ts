@@ -6,6 +6,7 @@ import { InventorySyncService } from '../../../src/infrastructure/services/Inven
 import { CreateSaleUseCase } from '../../../src/core/sales/application/CreateSaleUseCase';
 import { GetSalesUseCase } from '../../../src/core/sales/application/GetSalesUseCase';
 import { isImmediatePaymentMethod } from '../../../lib/invoice-payment';
+import { isPackageRefusal } from '../../../lib/package-components';
 
 // Initialize dependencies
 const saleRepository = new MySqlSaleRepository();
@@ -42,7 +43,7 @@ export async function POST(request: NextRequest) {
     });
   } catch (error: any) {
     console.error('Error creating sales invoice:', error);
-    if (error.message && error.message.includes('Insufficient stock')) {
+    if (isPackageRefusal(error) || (error.message && error.message.includes('Insufficient stock'))) {
       return NextResponse.json(
           { success: false, error: error.message },
           { status: 400 }

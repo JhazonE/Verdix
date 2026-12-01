@@ -3,6 +3,8 @@ import { toLocalDateTime } from '@/lib/fiscal-utils';
 import { withTransaction, query } from '@/lib/mysql';
 import { checkApprovalRequired, submitToApprovalQueue } from '@/lib/approvals';
 import { processTransferStock } from '@/lib/transfer-actions';
+import { assertNoPackages } from '@/lib/package-components-db';
+import { PACKAGE_STOCK_REFUSAL, isPackageRefusal } from '@/lib/package-components';
 
 /**
  * Bulk Stock Transfer API
@@ -16,6 +18,10 @@ export async function POST(request: NextRequest) {
     if (!transfers || !Array.isArray(transfers) || transfers.length === 0) {
       return NextResponse.json({ success: false, error: 'No transfers provided' }, { status: 400 });
     }
+
+    // A package has no stock to move. Refused before any transfer or approval-queue write
+    // (processTransferStock failures below are swallowed, so this must happen first).
+    await assertNoPackages(transfers.map((t: any) => t.sourceProductId).filter(Boolean), PACKAGE_STOCK_REFUSAL);
 
     // Check if multi-level approval is required
     const isApprovalRequired = await checkApprovalRequired('STOCK_TRANSFER');
@@ -115,7 +121,7 @@ export async function POST(request: NextRequest) {
     console.error('Bulk stock transfer error:', error);
     return NextResponse.json(
       { success: false, error: error.message || 'Failed to process bulk stock transfer' },
-      { status: 500 }
+      { status: isPackageRefusal(error) ? 400 : 500 }
     );
   }
 }

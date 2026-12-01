@@ -9,6 +9,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { isValidMarkupValue, MARKUP_MAX } from '@/lib/markup-validation';
 import { updateStockAndRecordMovement } from '@/lib/stock-movements';
 import {
+  assertNoPackages,
   loadPackageComponents,
   loadComponentCandidates,
   replacePackageComponents,
@@ -17,7 +18,7 @@ import {
   PackageRecipeError,
   type SubmittedPackageComponent,
 } from '@/lib/package-components-db';
-import { applyPackageData, validatePackageRecipe } from '@/lib/package-components';
+import { applyPackageData, validatePackageRecipe, PACKAGE_STOCK_REFUSAL } from '@/lib/package-components';
 import { isPackage, PRODUCT_TYPES, type ProductType } from '@/lib/product-type';
 import { isWarehouseSibling } from '@/lib/product-identity';
 import { resolveAdditionalWarehouses } from '@/lib/warehouse-stocking';
@@ -1731,6 +1732,10 @@ export async function breakPack(
   isInternalFinalization: boolean = false
 ) {
   try {
+    // A package has no stock to repackage. Refused before the approval queue or any
+    // write; the catch below returns it as { success: false, message }.
+    await assertNoPackages([parentId, childId].filter(Boolean) as string[], PACKAGE_STOCK_REFUSAL);
+
     // --- Check if approval is required ---
     if (!isInternalFinalization) {
       const isApprovalRequired = await checkApprovalRequired('REPACKAGING');
@@ -2000,6 +2005,10 @@ export async function consolidatePack(
   isInternalFinalization: boolean = false
 ) {
   try {
+    // A package has no stock to repackage. Refused before the approval queue or any
+    // write; the catch below returns it as { success: false, message }.
+    await assertNoPackages([packId, bulkId].filter(Boolean) as string[], PACKAGE_STOCK_REFUSAL);
+
     // --- Check if approval is required ---
     if (!isInternalFinalization) {
       const isApprovalRequired = await checkApprovalRequired('REPACKAGING');

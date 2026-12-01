@@ -3,6 +3,8 @@ import { MySqlStockCountRepository } from '../../../../../../src/infrastructure/
 import { CompleteStockCountUseCase } from '../../../../../../src/core/inventory/application/CompleteStockCountUseCase';
 import { checkApprovalRequired, submitToApprovalQueue } from '../../../../../../lib/approvals';
 import { query } from '../../../../../../lib/mysql';
+import { assertNoPackages } from '../../../../../../lib/package-components-db';
+import { PACKAGE_STOCK_REFUSAL, isPackageRefusal } from '../../../../../../lib/package-components';
 
 // Initialize dependencies
 const stockCountRepository = new MySqlStockCountRepository();
@@ -16,6 +18,14 @@ export async function POST(
     const { id } = await context.params;
     const body = await request.json();
     const { completedBy } = body;
+
+    // A counted package is refused here, before it can be queued for approval
+    // (the use case refuses it again at completion).
+    const countedRows: any = await query(
+      'SELECT product_id FROM stock_count_items WHERE stock_count_id = ? AND counted_quantity IS NOT NULL',
+      [id]
+    );
+    await assertNoPackages(countedRows.map((r: any) => r.product_id), PACKAGE_STOCK_REFUSAL);
 
     // Check if multi-level approval is required
     const isApprovalRequired = await checkApprovalRequired('STOCK_COUNT');
@@ -77,7 +87,7 @@ export async function POST(
     console.error('Error completing stock count:', error);
     return NextResponse.json(
       { success: false, error: error.message || 'Failed to complete stock count' },
-      { status: 500 }
+      { status: isPackageRefusal(error) ? 400 : 500 }
     );
   }
 }

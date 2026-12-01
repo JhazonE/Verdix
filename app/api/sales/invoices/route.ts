@@ -2,6 +2,8 @@ import { toLocalYmd } from '@/lib/fiscal-utils';
 import { NextRequest, NextResponse } from 'next/server';
 import { v4 as uuidv4 } from 'uuid';
 import { withTransaction, query } from '../../../../lib/mysql';
+import { assertNoPackages } from '@/lib/package-components-db';
+import { PACKAGE_SALES_REFUSAL, isPackageRefusal } from '@/lib/package-components';
 
 export async function POST(request: NextRequest) {
   try {
@@ -50,6 +52,9 @@ export async function POST(request: NextRequest) {
          WHERE soi.sales_order_id = ?`,
         [orderId]
       );
+
+      // Packages are sold from the POS only. Refused before the invoice is written.
+      await assertNoPackages((items as any[]).map((item: any) => item.product_id), PACKAGE_SALES_REFUSAL, conn);
 
       // Create invoice record using sales order reference as invoice reference
       const invoiceId = `INV-${uuidv4()}`;
@@ -157,7 +162,7 @@ export async function POST(request: NextRequest) {
     console.error('Invoice creation error:', error);
     return NextResponse.json(
       { success: false, error: error.message || 'Failed to create invoice' },
-      { status: 500 }
+      { status: isPackageRefusal(error) ? 400 : 500 }
     );
   }
 }

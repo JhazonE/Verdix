@@ -5,6 +5,8 @@ import { calculatePurchaseCosts } from './purchase-utils';
 import { toSafeNumber } from './utils';
 import { updateStockAndRecordMovement } from './stock-movements';
 import { normalizeExpirationDate, refreshProductExpirationCache } from './expiration';
+import { assertNoPackages } from './package-components-db';
+import { PACKAGE_STOCK_REFUSAL } from './package-components';
 
 // Two lines on the same PO can share a productId (e.g. a Piece line and a
 // Case line for the same product) — matching on productId alone would let one
@@ -61,6 +63,13 @@ export async function processPurchaseOrderCreation(body: any, userId: string = '
   const finalVatAmount = calculations.vatAmount;
   const orderId = id || `po_${Date.now()}`;
   const formattedDate = toLocalDateTime(new Date(date || new Date()));
+
+  // A package has no stock of its own, so it can be neither ordered nor received.
+  // Refused before the order row (and any approval-queue entry) is written.
+  await assertNoPackages(
+    items.map((item: any) => item.productId).filter(Boolean),
+    PACKAGE_STOCK_REFUSAL,
+  );
 
   return await withTransaction(async (connection) => {
     // Look up supplier payment terms to compute due_date
@@ -176,6 +185,13 @@ export async function processPurchaseOrderReceipt(orderId: string, receiptData: 
     if (!receivedItems || !Array.isArray(receivedItems)) {
       throw new Error('No items provided for receipt');
     }
+
+    // A package has no stock to receive into; refuse before anything is written.
+    await assertNoPackages(
+      receivedItems.map((item: any) => item.productId).filter(Boolean),
+      PACKAGE_STOCK_REFUSAL,
+      connection,
+    );
 
     // 1. Get PO details and items for landed cost calculation if not provided
     const [poRows]: any = await connection.query('SELECT shipping_fee, supplier_id FROM purchase_orders WHERE id = ?', [orderId]);

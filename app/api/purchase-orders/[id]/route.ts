@@ -7,6 +7,8 @@ import { calculatePurchaseCosts } from '../../../../lib/purchase-utils';
 import { toSafeNumber } from '../../../../lib/utils';
 import { checkApprovalRequired, submitToApprovalQueue } from '../../../../lib/approvals';
 import { processPurchaseOrderReceipt } from '../../../../lib/purchase-actions';
+import { assertNoPackages } from '../../../../lib/package-components-db';
+import { PACKAGE_STOCK_REFUSAL, isPackageRefusal } from '../../../../lib/package-components';
 
 export async function PATCH(
   request: NextRequest,
@@ -35,6 +37,15 @@ export async function PATCH(
       isInternalFinalization,
       userId
     } = body;
+
+    // A package has no stock of its own: it can be neither added to an order nor
+    // received. Refused before any approval-queue entry or write.
+    await assertNoPackages(
+      [...(Array.isArray(items) ? items : []), ...(Array.isArray(receivedItems) ? receivedItems : [])]
+        .map((item: any) => item.productId)
+        .filter(Boolean),
+      PACKAGE_STOCK_REFUSAL,
+    );
 
     // 0. Check for RECEIVE_PO approval if status is moving to Received
     if (status === 'Received' && !isInternalFinalization) {
@@ -216,6 +227,12 @@ export async function PATCH(
     });
   } catch (error) {
     console.error('Error updating purchase order:', error);
+    if (isPackageRefusal(error)) {
+      return NextResponse.json(
+        { success: false, error: (error as Error).message },
+        { status: 400 }
+      );
+    }
     return NextResponse.json(
       { success: false, error: 'Failed to update order' },
       { status: 500 }

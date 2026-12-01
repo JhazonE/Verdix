@@ -5,6 +5,8 @@ import { lineCostExpr, unitCostExpr } from '@/lib/cost-of-sale';
 import { profitOf } from '@/lib/profit';
 import { deductFromBatches, getBatchCostingSettings } from '@/lib/batch-deduction';
 import { isService } from '@/lib/product-type';
+import { assertNoPackages } from '@/lib/package-components-db';
+import { PACKAGE_SALES_REFUSAL, isPackageRefusal } from '@/lib/package-components';
 import { backofficeInvoiceSql } from '@/lib/backoffice-sales';
 import { parseSalesSource } from '@/lib/sales-source';
 import { ensureReturnApproverColumns } from '@/lib/return-approver';
@@ -764,6 +766,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'No items in transaction' }, { status: 400 });
     }
 
+    // Packages are sold from the POS only. Refused before any number is allocated.
+    await assertNoPackages(items.map((item: any) => item.id).filter(Boolean), PACKAGE_SALES_REFUSAL);
+
     // Default User ID if not provided (safety check, though API users should provide it)
     const finalUserId = userId || 'api_user'; 
 
@@ -979,7 +984,7 @@ export async function POST(request: NextRequest) {
     console.error('Error creating sales transaction:', error);
     return NextResponse.json(
       { success: false, error: error.message || 'Failed to create transaction' },
-      { status: 500 }
+      { status: isPackageRefusal(error) ? 400 : 500 }
     );
   }
 }

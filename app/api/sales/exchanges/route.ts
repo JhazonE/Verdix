@@ -4,6 +4,8 @@ import { processReturnLeg } from '@/lib/pos/process-return-leg';
 import { processSaleLeg } from '@/lib/pos/process-sale-leg';
 import { getBatchCostingSettings } from '@/lib/batch-deduction';
 import { isService } from '@/lib/product-type';
+import { assertNoPackages } from '@/lib/package-components-db';
+import { PACKAGE_SALES_REFUSAL, isPackageRefusal } from '@/lib/package-components';
 import { ensureCustomerCreditColumn } from '@/lib/ensure-customer-credit';
 import { saveEJournalFiles } from '@/lib/ejournal/ejournal-writer';
 import { EXCHANGE_CREDIT_TENDER, isExchangeBalanceTender } from '@/lib/pos/exchange-tender';
@@ -114,6 +116,9 @@ export async function POST(request: NextRequest) {
     if (isService({ type: typeById.get(returnItem.productId) }) || isService({ type: typeById.get(newItem.productId) })) {
       return NextResponse.json({ success: false, error: 'Exchanges do not support service products in v1' }, { status: 400 });
     }
+    // A package is sold from the POS only, on either side of an exchange. Left
+    // through, the sale leg would draw components with no up-front lock.
+    await assertNoPackages([returnItem.productId, newItem.productId], PACKAGE_SALES_REFUSAL);
 
     const posSettingsRows: any = await query('SELECT is_training_mode, vat_registration FROM pos_settings LIMIT 1');
     const isTrainingMode = posSettingsRows?.[0]?.is_training_mode || false;
@@ -399,7 +404,7 @@ export async function POST(request: NextRequest) {
     console.error('Error processing exchange:', error);
     return NextResponse.json(
       { success: false, error: error.message || 'Failed to process exchange' },
-      { status: error?.status || 500 }
+      { status: error?.status || (isPackageRefusal(error) ? 400 : 500) }
     );
   }
 }

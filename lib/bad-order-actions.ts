@@ -3,6 +3,8 @@ import { query, withTransaction } from './mysql';
 import { v4 as uuidv4 } from 'uuid';
 import { updateStockAndRecordMovement } from './stock-movements';
 import { toSafeNumber } from './utils';
+import { assertNoPackages } from './package-components-db';
+import { PACKAGE_STOCK_REFUSAL } from './package-components';
 
 export async function processBadOrderCreation(body: any, userId: string) {
   try {
@@ -25,6 +27,13 @@ export async function processBadOrderCreation(body: any, userId: string) {
     if (!items || items.length === 0) {
       return { success: false, error: 'Missing required fields: items' };
     }
+
+    // A package has no stock to write off. Refused before any row is written;
+    // the catch below turns the throw into { success: false, error }.
+    await assertNoPackages(
+      items.map((item: any) => item.productId).filter(Boolean),
+      PACKAGE_STOCK_REFUSAL,
+    );
 
     // Process creation
     return await withTransaction(async (connection) => {

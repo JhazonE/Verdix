@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { toLocalDateTime } from '@/lib/fiscal-utils';
 import { query } from '@/lib/mysql';
+import { assertNoPackages } from '@/lib/package-components-db';
+import { PACKAGE_STOCK_REFUSAL, isPackageRefusal } from '@/lib/package-components';
 import { MySqlInventoryTransferRepository } from '../../../../src/infrastructure/repositories/MySqlInventoryTransferRepository';
 import { TransferStockService } from '../../../../src/infrastructure/services/TransferStockService';
 import { TransferStockUseCase } from '../../../../src/core/inventory/application/TransferStockUseCase';
@@ -33,6 +35,12 @@ import { checkApprovalRequired, submitToApprovalQueue } from '@/lib/approvals';
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
+
+    // A package has no stock to move. Refused before it can be queued for approval.
+    await assertNoPackages(
+      [body.productId, ...(Array.isArray(body.items) ? body.items.map((item: any) => item.productId) : [])].filter(Boolean),
+      PACKAGE_STOCK_REFUSAL,
+    );
     
     // Check if multi-level approval is required
     const isApprovalRequired = await checkApprovalRequired('STOCK_TRANSFER');
@@ -95,7 +103,7 @@ export async function POST(request: NextRequest) {
     console.error('Error processing transfer:', error);
     return NextResponse.json(
       { success: false, error: error.message || 'Failed to process transfer' },
-      { status: 500 }
+      { status: isPackageRefusal(error) ? 400 : 500 }
     );
   }
 }

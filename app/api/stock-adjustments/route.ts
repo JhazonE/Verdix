@@ -3,6 +3,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { withTransaction, query } from '@/lib/mysql';
 import { updateStockAndRecordMovement } from '@/lib/stock-movements';
 import { isService } from '@/lib/product-type';
+import { assertNoPackages } from '@/lib/package-components-db';
+import { PACKAGE_STOCK_REFUSAL, isPackageRefusal } from '@/lib/package-components';
 
 // GET endpoint to fetch stock adjustments
 export async function GET(request: NextRequest) {
@@ -94,6 +96,7 @@ export async function POST(request: NextRequest) {
       if (isService(product)) {
         throw new Error('Services do not carry stock and cannot be adjusted');
       }
+      await assertNoPackages([productId], PACKAGE_STOCK_REFUSAL, connection);
       const currentStock = Number(product.stock || 0);
       const adjustQty = Number(quantity);
       if (!Number.isFinite(adjustQty)) {
@@ -149,7 +152,7 @@ export async function POST(request: NextRequest) {
     });
   } catch (error: any) {
     console.error('Error creating stock adjustment:', error);
-    if (error?.message === 'Services do not carry stock and cannot be adjusted') {
+    if (isPackageRefusal(error) || error?.message === 'Services do not carry stock and cannot be adjusted') {
       return NextResponse.json(
         { success: false, error: error.message },
         { status: 400 }

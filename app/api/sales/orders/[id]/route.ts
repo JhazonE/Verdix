@@ -4,6 +4,8 @@ import { withTransaction } from '../../../../../lib/mysql';
 import { baseQuantity } from '@/lib/selling-units';
 import { updateStockAndRecordMovement } from '@/lib/stock-movements';
 import { isService } from '@/lib/product-type';
+import { assertNoPackages } from '@/lib/package-components-db';
+import { PACKAGE_SALES_REFUSAL, isPackageRefusal } from '@/lib/package-components';
 
 const VAT_RATE = 0.12;
 
@@ -118,6 +120,12 @@ export async function PUT(
             items
         } = body;
 
+        // Packages are sold from the POS only. Refused before the old items are deleted.
+        await assertNoPackages(
+            (items ?? []).map((item: any) => item.product?.id).filter(Boolean),
+            PACKAGE_SALES_REFUSAL
+        );
+
         return await withTransaction(async (connection) => {
             // Editing is only permitted on Pending orders, which have NOT deducted
             // stock yet — so updating one never touches inventory.
@@ -183,6 +191,12 @@ export async function PUT(
         });
     } catch (error) {
         console.error('Error updating sales order:', error);
+        if (isPackageRefusal(error)) {
+            return NextResponse.json(
+                { success: false, error: (error as Error).message },
+                { status: 400 }
+            );
+        }
         return NextResponse.json(
             { success: false, error: 'Failed to update sales order' },
             { status: 500 }

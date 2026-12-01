@@ -211,6 +211,8 @@ export async function migrateAdjustmentsToMovements() {
 import { checkApprovalRequired, submitToApprovalQueue } from '@/lib/approvals';
 import { withTransaction } from '@/lib/mysql';
 import { updateStockAndRecordMovement } from '@/lib/stock-movements';
+import { assertNoPackages } from '@/lib/package-components-db';
+import { PACKAGE_STOCK_REFUSAL, isPackageRefusal } from '@/lib/package-components';
 
 /**
  * Single-product adjustment metadata. These columns exist on
@@ -238,6 +240,9 @@ export interface AdjustStockMeta {
  */
 export async function adjustStock(productId: string, quantity: number, reason: string, userId: string = 'system', isInternalFinalization: boolean = false, expirationDate?: string | null, unitCost?: number | null, meta?: AdjustStockMeta) {
   try {
+    // A package has no stock to adjust. Refused before it can be queued for approval.
+    await assertNoPackages([productId], PACKAGE_STOCK_REFUSAL);
+
     // 1. Check if multi-level approval is required
     const isApprovalRequired = !isInternalFinalization && await checkApprovalRequired('STOCK_ADJUSTMENT');
     
@@ -372,6 +377,7 @@ export async function adjustStock(productId: string, quantity: number, reason: s
     return result;
   } catch (error) {
     console.error('Error adjusting stock:', error);
+    if (isPackageRefusal(error)) return { success: false, error: (error as Error).message };
     return { success: false, error: 'Failed to adjust stock' };
   }
 }

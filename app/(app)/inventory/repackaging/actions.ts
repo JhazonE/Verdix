@@ -4,6 +4,8 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { checkApprovalRequired, submitToApprovalQueue } from '@/lib/approvals';
 import { query, withTransaction } from '@/lib/mysql';
+import { assertNoPackages } from '@/lib/package-components-db';
+import { PACKAGE_STOCK_REFUSAL } from '@/lib/package-components';
 import { updateStockAndRecordMovement } from '@/lib/stock-movements';
 import { repackOutcome } from '@/lib/unit-quantity';
 
@@ -119,6 +121,10 @@ export async function repackSellingUnits(
     if (fromUnitId === toUnitId) {
       return { success: false, message: 'Choose two different units to repackage between.' };
     }
+
+    // A package has no stock to repackage. Refused before the approval queue
+    // or any row is written; the catch below returns it as { success: false }.
+    await assertNoPackages([productId], PACKAGE_STOCK_REFUSAL);
 
     const loadContext = async (run: (sql: string, params: any[]) => Promise<any[]>) => {
       const productRows = await run(

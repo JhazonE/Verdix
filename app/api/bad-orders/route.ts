@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '../../../lib/mysql';
+import { assertNoPackages } from '../../../lib/package-components-db';
+import { PACKAGE_STOCK_REFUSAL, isPackageRefusal } from '../../../lib/package-components';
 
 export async function GET(request: NextRequest) {
   try {
@@ -163,6 +165,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // A package has no stock to write off. Refused before it can be queued for approval.
+    await assertNoPackages(items.map((item: any) => item.productId).filter(Boolean), PACKAGE_STOCK_REFUSAL);
+
     // Check if multi-level approval is required
     const isApprovalRequired = await checkApprovalRequired('BAD_ORDER');
 
@@ -195,6 +200,12 @@ export async function POST(request: NextRequest) {
     }
   } catch (error) {
     console.error('Error in Bad Orders POST:', error);
+    if (isPackageRefusal(error)) {
+      return NextResponse.json(
+        { success: false, error: (error as Error).message },
+        { status: 400 }
+      );
+    }
     return NextResponse.json(
       { success: false, error: 'Failed to process bad order' },
       { status: 500 }

@@ -1,4 +1,6 @@
 import { PoolConnection } from 'mysql2/promise';
+import { assertNoPackages } from '../../../lib/package-components-db';
+import { PACKAGE_STOCK_REFUSAL } from '../../../lib/package-components';
 
 export class TransferStockService {
   /**
@@ -13,6 +15,9 @@ export class TransferStockService {
     notes: string | undefined,
     connection: PoolConnection
   ) {
+    // A package has no stock to move. Refused before anything is written.
+    await assertNoPackages([sourceProductId], PACKAGE_STOCK_REFUSAL, connection);
+
     // 1. Fetch source product info
     const [sourceProducts]: any = await connection.query(
       'SELECT * FROM products WHERE id = ?',

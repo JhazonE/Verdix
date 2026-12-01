@@ -3,6 +3,8 @@ import { withTransaction } from '../../../../../../lib/mysql';
 import { baseQuantity, getBaseUnit } from '@/lib/selling-units';
 import { updateStockAndRecordMovement } from '@/lib/stock-movements';
 import { isService } from '@/lib/product-type';
+import { assertNoPackages } from '@/lib/package-components-db';
+import { PACKAGE_SALES_REFUSAL, isPackageRefusal } from '@/lib/package-components';
 
 /**
  * Marks a sales order as Delivered. This is the point at which inventory is
@@ -46,6 +48,9 @@ export async function POST(
          WHERE soi.sales_order_id = ?`,
         [orderId]
       );
+
+      // A package has no stock to deduct; refuse before anything is written.
+      await assertNoPackages(items.map((item: any) => item.product_id), PACKAGE_SALES_REFUSAL, connection);
 
       const stockedItems = items.filter((item: any) => !isService(item));
 
@@ -104,7 +109,7 @@ export async function POST(
     });
   } catch (error: any) {
     console.error('Error delivering sales order:', error);
-    const status = error.message?.includes('Insufficient stock') ? 400 : 500;
+    const status = isPackageRefusal(error) || error.message?.includes('Insufficient stock') ? 400 : 500;
     return NextResponse.json({ success: false, error: error.message || 'Failed to deliver order' }, { status });
   }
 }

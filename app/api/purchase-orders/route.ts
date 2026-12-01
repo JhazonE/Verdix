@@ -6,6 +6,7 @@ import { syncPurchaseTransaction } from '../../../lib/services/external-accounti
 import { calculatePurchaseCosts } from '../../../lib/purchase-utils';
 import { toSafeNumber } from '../../../lib/utils';
 import { processPurchaseOrderCreation } from '../../../lib/purchase-actions';
+import { isPackageRefusal } from '../../../lib/package-components';
 import { checkApprovalRequired, submitToApprovalQueue } from '../../../lib/approvals';
 
 export async function GET(request: NextRequest) {
@@ -296,6 +297,12 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     console.error('Error creating purchase order:', error);
+    if (isPackageRefusal(error)) {
+      return NextResponse.json(
+        { success: false, error: (error as Error).message },
+        { status: 400 }
+      );
+    }
     return NextResponse.json(
       { success: false, error: 'Failed to create purchase order' },
       { status: 500 }
