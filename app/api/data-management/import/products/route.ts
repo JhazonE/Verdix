@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query, withTransaction } from '@/lib/mysql';
 import { v4 as uuidv4 } from 'uuid';
 import { recordStockMovement } from '@/lib/stock-movements';
+import { isPackage } from '@/lib/product-type';
 import { legacyProductCsvImport } from './legacy';
 import { resolveVatStatus, type ImportTaxRate } from '@/lib/import/vat-status';
 import { ensureCategoryExists, ensureBrandExists, ensureSubcategoryExists, ensureUnitOfMeasureExists } from '@/lib/ensure-lookup-values';
@@ -65,10 +66,10 @@ export async function POST(request: NextRequest) {
         // Match on barcode first, else name.
         let existing: any = null;
         if (barcode) {
-          [existing] = await query('SELECT id FROM products WHERE barcode = ? LIMIT 1', [barcode]) as any[];
+          [existing] = await query('SELECT id, type FROM products WHERE barcode = ? LIMIT 1', [barcode]) as any[];
         }
         if (!existing) {
-          [existing] = await query('SELECT id FROM products WHERE name = ? LIMIT 1', [p.name]) as any[];
+          [existing] = await query('SELECT id, type FROM products WHERE name = ? LIMIT 1', [p.name]) as any[];
         }
 
         if (existing) {
@@ -76,7 +77,11 @@ export async function POST(request: NextRequest) {
           // A stock-only or category-only sheet must not wipe the shelf price
           // of every product it touches. A column that IS present but blank
           // still reads as 0, which is the user explicitly saying so.
-          const hasCost = p.cost_price !== undefined && p.cost_price !== null;
+          // A package's cost is NULL by design — its real cost is the sum of
+          // its components — so a sheet's cost is never written onto one
+          // (mirrors applyMatchedItems in lib/price-list-import.ts). Its other
+          // fields, price included, still update.
+          const hasCost = !isPackage(existing) && p.cost_price !== undefined && p.cost_price !== null;
           const hasPrice = p.selling_price !== undefined && p.selling_price !== null;
           const upCost = hasCost ? num(p.cost_price) : null;
           const upPrice = hasPrice ? num(p.selling_price) : null;
