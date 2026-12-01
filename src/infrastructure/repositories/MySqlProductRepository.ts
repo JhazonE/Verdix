@@ -116,7 +116,9 @@ export class MySqlProductRepository implements ProductRepository {
     // the whole limit and hide the items the caller actually wanted — the
     // original transfer-board bug, where 2 of 4 in-stock products showed.
     if (filters.inStock) {
-      sql += ' AND products.stock > 0';
+      // A package's stock is derived, never movable: leave it out even if
+      // its stored column were ever non-zero.
+      sql += " AND products.stock > 0 AND products.type <> 'package'";
     }
 
     if (filters.supplierId) {
@@ -284,7 +286,7 @@ export class MySqlProductRepository implements ProductRepository {
     // Must mirror findAll's inStock clause, or the reported total disagrees
     // with the rows actually returned and hasMore lies.
     if (filters.inStock) {
-      countSql += ' AND stock > 0';
+      countSql += " AND stock > 0 AND type <> 'package'";
     }
 
     if (filters.supplierId) {

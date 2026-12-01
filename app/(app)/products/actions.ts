@@ -499,9 +499,12 @@ export async function getProducts(limit?: number, offset?: number, filters?: Pro
       }
       if (filters.status && filters.status !== 'all') {
         if (filters.status === 'out-of-stock') {
-          whereClauses.push(`p.stock <= 0`);
+          // A package's stored stock is always 0 (its availability is derived
+          // from its components), so without this every package would list
+          // as out of stock while being perfectly sellable.
+          whereClauses.push(`p.stock <= 0 AND p.type <> 'package'`);
         } else if (filters.status === 'low-stock') {
-          whereClauses.push(`p.stock > 0 AND (p.stock < p.reorder_point OR p.stock < (SELECT COALESCE(low_stock_threshold, 0) FROM pos_settings LIMIT 1))`);
+          whereClauses.push(`p.type <> 'package' AND p.stock > 0 AND (p.stock < p.reorder_point OR p.stock < (SELECT COALESCE(low_stock_threshold, 0) FROM pos_settings LIMIT 1))`);
         } else if (filters.status === 'in-stock') {
            whereClauses.push(`p.stock > 0 AND p.stock >= p.reorder_point AND p.stock >= (SELECT COALESCE(low_stock_threshold, 0) FROM pos_settings LIMIT 1)`);
         }
@@ -708,9 +711,12 @@ export async function getProductsCount(filters?: ProductFilters) {
       }
       if (filters.status && filters.status !== 'all') {
         if (filters.status === 'out-of-stock') {
-          whereClauses.push(`p.stock <= 0`);
+          // A package's stored stock is always 0 (its availability is derived
+          // from its components), so without this every package would list
+          // as out of stock while being perfectly sellable.
+          whereClauses.push(`p.stock <= 0 AND p.type <> 'package'`);
         } else if (filters.status === 'low-stock') {
-          whereClauses.push(`p.stock > 0 AND (p.stock < p.reorder_point OR p.stock < (SELECT COALESCE(low_stock_threshold, 0) FROM pos_settings LIMIT 1))`);
+          whereClauses.push(`p.type <> 'package' AND p.stock > 0 AND (p.stock < p.reorder_point OR p.stock < (SELECT COALESCE(low_stock_threshold, 0) FROM pos_settings LIMIT 1))`);
         } else if (filters.status === 'in-stock') {
            whereClauses.push(`p.stock > 0 AND p.stock >= p.reorder_point AND p.stock >= (SELECT COALESCE(low_stock_threshold, 0) FROM pos_settings LIMIT 1)`);
         }
@@ -2403,7 +2409,7 @@ export async function getLowStockProducts() {
       SELECT p.*, w.name as warehouse_name
       FROM products p
       LEFT JOIN warehouses w ON p.warehouse_id = w.id
-      WHERE p.stock > 0 AND (p.stock < p.reorder_point OR p.stock < ?)
+      WHERE p.type <> 'package' AND p.stock > 0 AND (p.stock < p.reorder_point OR p.stock < ?)
       ORDER BY p.stock ASC
     `;
     return await query(sql, [globalThreshold]);
