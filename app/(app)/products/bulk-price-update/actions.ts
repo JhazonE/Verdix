@@ -1,7 +1,6 @@
 'use server';
 
 import { checkApprovalRequired, submitToApprovalQueue } from '@/lib/approvals';
-import { query } from '@/lib/mysql';
 import { addProduct } from '@/app/(app)/products/actions';
 import {
   applyMatchedItems,
@@ -31,22 +30,11 @@ export async function submitPriceUpdateBatch(
     return { success: false, message: 'No products selected.' };
   }
 
-  // Packages never take part. The picker already leaves them out
-  // (excludePackages); this is the server-side rule, and it also covers a
-  // batch that sat in the approval queue while a product became a package.
-  // A package's own cost is NULL by design, so a cost or markup change has
-  // nothing to work from, and its price is set on its own form.
-  const packageIds = await findPackageIds(items.map((i) => i.productId));
-  const packageSkips = items
-    .filter((i) => packageIds.has(String(i.productId)))
-    .map((i) => ({ productId: i.productId, productName: i.productName, reason: PACKAGE_SKIP_REASON }));
-  if (packageSkips.length > 0) {
-    items = items.filter((i) => !packageIds.has(String(i.productId)));
-    if (items.length === 0) {
-      return { success: false, applied: 0, skipped: packageSkips, message: `Nothing to update: ${PACKAGE_SKIP_REASON}` };
-    }
-  }
-
+  // Packages: the picker leaves them out (excludePackages). The server-side
+  // rule — a package's price may change, its cost (and a markup off that
+  // missing cost) never — lives in applyMatchedItems, shared with the Excel
+  // upload route, and is applied at apply time, so it also covers a batch
+  // that sat in the approval queue while a product became a package.
   if (!isInternalFinalization) {
     const isApprovalRequired = await checkApprovalRequired('PRICE_UPDATE');
     if (isApprovalRequired) {
@@ -67,24 +55,7 @@ export async function submitPriceUpdateBatch(
     }
   }
 
-  const result = await applyPriceUpdateBatch(items);
-  if (packageSkips.length === 0) return result;
-  const skipped = [...packageSkips, ...(result.skipped ?? [])];
-  return {
-    ...result,
-    skipped,
-    message: `${result.message ?? ''} ${packageSkips.length} package product(s) left out — packages are priced on their own form.`.trim(),
-  };
-}
-
-const PACKAGE_SKIP_REASON = 'Package products are priced on their own form.';
-
-/** The subset of `productIds` that are package products. One query. */
-async function findPackageIds(productIds: string[]): Promise<Set<string>> {
-  const ids = Array.from(new Set(productIds.map(String)));
-  if (ids.length === 0) return new Set();
-  const rows: any = await query(`SELECT id FROM products WHERE id IN (?) AND type = 'package'`, [ids]);
-  return new Set((rows ?? []).map((r: any) => String(r.id)));
+  return applyPriceUpdateBatch(items);
 }
 
 async function applyPriceUpdateBatch(items: PriceUpdateItem[]): Promise<PriceUpdateResult> {

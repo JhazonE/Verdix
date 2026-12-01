@@ -5,6 +5,7 @@ import {
   searchPackageComponentCandidates, getPackageComponentOptions,
 } from '../../app/(app)/products/actions';
 import { submitPriceUpdateBatch } from '../../app/(app)/products/bulk-price-update/actions';
+import { applyMatchedItems } from '../../lib/price-list-import';
 
 // Drives the real back-office server actions for package products end to end:
 // addProduct / updateProduct / deleteProduct each open their own transaction
@@ -176,17 +177,38 @@ const rowsFor = async (pkgId: string) =>
     assert.equal((await getProducts(undefined, undefined, { id: SPAG, excludePackages: true })).length, 1, 'standard products stay');
     assert.equal(await getProductsCount({ search: `${P}Noche`, excludePackages: true }), 0, 'count agrees with the rows');
     assert.equal(await getProductsCount({ search: `${P}Noche` }), 1, 'and counts it when not excluded');
-    const bulk = await submitPriceUpdateBatch(WH, [{
-      productId: pkgId, baseUnitBarcode: payload.barcode, barcode: payload.barcode, productName: 'pkg',
-      field: 'price', oldValue: 999, newValue: 1, adjustmentType: 'fixed' as any, adjustmentValue: 1,
-    }], 'system', true);
-    assert.equal(bulk.success, false, 'a batch of only packages does nothing');
-    assert.equal(bulk.skipped?.[0]?.productId, pkgId);
-    assert.equal(
-      Number(((await query(`SELECT price FROM product_selling_units WHERE product_id = ? AND is_base = 1`, [pkgId])) as any[])[0].price),
-      999,
-      'the package price is untouched',
-    );
+    // ─── price-list / bulk apply: a package's PRICE may change, its cost never ─
+    // applyMatchedItems is the one rule every entry point shares (the Excel
+    // upload route calls it directly; submitPriceUpdateBatch goes through it).
+    const mk = (productId: string, field: 'price' | 'cost', newValue: number, adjustmentType: any = 'exact') => ({
+      productId, baseUnitBarcode: '', barcode: '', productName: productId, field,
+      oldValue: 0, newValue, adjustmentType, adjustmentValue: newValue,
+    });
+    const priceList = await applyMatchedItems([
+      mk(pkgId, 'price', 950),
+      mk(pkgId, 'cost', 123),
+      mk(pkgId, 'price', 40, 'markup'),
+      mk(CHEESE, 'price', 15),
+      mk(CHEESE, 'cost', 7),
+    ]);
+    assert.equal(priceList.error, undefined);
+    assert.equal(priceList.applied, 3, 'package price + both standard writes');
+    assert.deepEqual(priceList.skipped.map((s) => s.productId), [pkgId, pkgId], 'the package cost and markup rows are skipped');
+    for (const s of priceList.skipped) assert.match(s.reason, /package/i);
+    const [pkgAfter]: any = await query(`SELECT price, cost FROM products WHERE id = ?`, [pkgId]);
+    assert.equal(Number(pkgAfter.price), 950, 'a package price can be updated from a price list');
+    assert.equal(pkgAfter.cost, null, 'a package\'s products.cost stays NULL');
+    const [pkgUnit]: any = await query(`SELECT price, cost FROM product_selling_units WHERE product_id = ? AND is_base = 1`, [pkgId]);
+    assert.equal(Number(pkgUnit.price), 950, 'its base unit follows the price');
+    assert.equal(pkgUnit.cost, null, 'its base unit cost stays NULL');
+    const [chAfter]: any = await query(`SELECT price, cost FROM products WHERE id = ?`, [CHEESE]);
+    assert.deepEqual([Number(chAfter.price), Number(chAfter.cost)], [15, 7], 'a standard product in the same batch gets both');
+    const [chUnit]: any = await query(`SELECT price, cost FROM product_selling_units WHERE id = ?`, [U_CHEESE]);
+    assert.deepEqual([Number(chUnit.price), Number(chUnit.cost)], [15, 7]);
+
+    const bulk = await submitPriceUpdateBatch(WH, [mk(pkgId, 'cost', 50)], 'system', true);
+    assert.equal(bulk.skipped?.[0]?.productId, pkgId, 'bulk price update shares the rule');
+    assert.equal(((await query(`SELECT cost FROM products WHERE id = ?`, [pkgId])) as any[])[0].cost, null);
 
     // ─── a component cannot be retyped or moved out from under a package ─
     const spagForm = (over: Record<string, unknown> = {}) => ({

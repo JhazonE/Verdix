@@ -253,9 +253,27 @@ export async function applyMatchedItems(
         for (const item of part) {
           // connection.query() is raw mysql2 and DOES return [rows, fields] —
           // unlike query() above, this destructuring is correct.
-          const [rows]: any = await connection.query('SELECT id, cost FROM products WHERE id = ?', [item.productId]);
+          const [rows]: any = await connection.query('SELECT id, cost, type FROM products WHERE id = ?', [item.productId]);
           if (!rows || rows.length === 0) {
             chunkSkipped.push({ productId: item.productId, productName: item.productName, reason: 'Product no longer exists' });
+            continue;
+          }
+
+          // A package's cost is NULL by design — its real cost is the sum of
+          // its components, recorded per sale at checkout — on products.cost
+          // AND on its base selling unit. So a price list may set a package's
+          // PRICE like any product's, but never its cost, and never a price
+          // marked up from that missing cost (which would compute ₱0). This
+          // is the one rule for every caller: the Excel upload route and
+          // submitPriceUpdateBatch both apply through here.
+          if (rows[0].type === 'package' && (item.field === 'cost' || item.adjustmentType === 'markup')) {
+            chunkSkipped.push({
+              productId: item.productId,
+              productName: item.productName,
+              reason: item.field === 'cost'
+                ? "A package's cost is the sum of its components and cannot be set."
+                : 'A package has no cost of its own to mark up.',
+            });
             continue;
           }
 
