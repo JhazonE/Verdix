@@ -1,4 +1,4 @@
-type StockStatus = 'out-of-stock' | 'low-stock' | 'in-stock' | 'service';
+type StockStatus = 'out-of-stock' | 'low-stock' | 'in-stock' | 'service' | 'package';
 type BadgeVariant = 'destructive' | 'secondary' | 'default' | 'outline';
 
 interface StockStatusResult {
@@ -16,6 +16,12 @@ interface StockStatusResult {
  * Services carry no stock, so the stock ladder does not apply to them:
  * labelling one "Out of Stock" reads as a problem to fix when it is simply how
  * services work. They report as always available.
+ *
+ * A package holds no stock of its own: the figure it carries is DERIVED from its
+ * components (how many whole packages they can make). The reorder ladder is
+ * meaningless against that, so a package that can be made reads neutral rather
+ * than "Low Stock". One that cannot be made at all (0 available) falls through
+ * to the ladder and reads Out of Stock, which is true.
  *
  * `type` is optional — omitting it falls back to the stock ladder, which is the
  * safe direction for a row that was fetched without the column.
@@ -38,6 +44,15 @@ export function getStockStatus(
       stockStatus: 'service',
       badgeVariant: 'outline',
       badgeTextShort: 'Service',
+      badgeTextFull: 'Available',
+    };
+  }
+
+  if (type === 'package' && stock > 0) {
+    return {
+      stockStatus: 'package',
+      badgeVariant: 'outline',
+      badgeTextShort: 'Pkg',
       badgeTextFull: 'Available',
     };
   }

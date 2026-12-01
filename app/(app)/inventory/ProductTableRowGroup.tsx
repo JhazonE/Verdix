@@ -84,6 +84,9 @@ export function ProductTableRowGroup({ productGroup, onSuccess, requireAdjustmen
             {productGroup.type === 'service' && (
               <Badge variant="secondary" className="text-xs">Service</Badge>
             )}
+            {productGroup.type === 'package' && (
+              <Badge variant="secondary" className="text-xs">Package</Badge>
+            )}
           </div>
         </TableCell>
         <TableCell className="text-muted-foreground">{formatStockQuantity(productGroup.reorderPoint, productGroup.unitOfMeasure)}</TableCell>
@@ -152,6 +155,9 @@ export function ProductTableRowGroup({ productGroup, onSuccess, requireAdjustmen
                    <Badge variant={childBadgeVariant} className="text-xs">{childBadgeText}</Badge>
                    {child.type === 'service' && (
                      <Badge variant="secondary" className="text-xs">Service</Badge>
+                   )}
+                   {child.type === 'package' && (
+                     <Badge variant="secondary" className="text-xs">Package</Badge>
                    )}
                  </div>
               </TableCell>

@@ -38,6 +38,9 @@ export function CondensedProductRow({ product, isLast = false, onSuccess, requir
           {product.type === 'service' && (
             <Badge variant="secondary" className="text-[8px] px-1 py-0 h-3.5 mt-0.5 uppercase tracking-tighter">Service</Badge>
           )}
+          {product.type === 'package' && (
+            <Badge variant="secondary" className="text-[8px] px-1 py-0 h-3.5 mt-0.5 uppercase tracking-tighter">Package</Badge>
+          )}
         </div>
 
         <ProductRowActions

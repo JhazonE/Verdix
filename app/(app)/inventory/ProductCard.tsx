@@ -17,7 +17,7 @@ import {
 import { cn, formatStockQuantity } from '@/lib/utils';
 import { formatUnitBreakdown } from '@/lib/unit-quantity';
 import type { Product } from '@/lib/types';
-import { isService } from '@/lib/product-type';
+import { isPackage, isService } from '@/lib/product-type';
 
 import { SetExpirationDialog } from './set-expiration-dialog/SetExpirationDialog';
 import { StockAdjustmentDialog } from './stock-adjustment-dialog/StockAdjustmentDialog';
@@ -33,7 +33,8 @@ export function ProductCard({ product, hasChildren = false, onSuccess, requireAd
 
   // Services have no stock to adjust, count, or transfer — the API rejects
   // these anyway (defense in depth), but hide the dead-end menu items too.
-  const isProductService = isService(product);
+  // Packages are refused the same way: their stock is derived from components.
+  const isProductService = isService(product) || isPackage(product);
 
   const displayStock = product.stock;
   const sellingUnits = product.sellingUnits ?? [];
@@ -156,6 +157,9 @@ export function ProductCard({ product, hasChildren = false, onSuccess, requireAd
           <Badge variant={badgeVariant} className="text-xs">{badgeText}</Badge>
           {product.type === 'service' && (
             <Badge variant="secondary" className="text-xs">Service</Badge>
+          )}
+          {product.type === 'package' && (
+            <Badge variant="secondary" className="text-xs">Package</Badge>
           )}
           {product.hasPendingApproval && (
             <Badge variant="outline" className="text-xs border-amber-500 text-amber-500 bg-amber-500/10">

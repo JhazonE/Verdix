@@ -13,7 +13,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import type { Product } from '@/lib/types';
-import { isService } from '@/lib/product-type';
+import { isPackage, isService } from '@/lib/product-type';
 
 import { SetExpirationDialog } from './set-expiration-dialog/SetExpirationDialog';
 import { StockAdjustmentDialog } from './stock-adjustment-dialog/StockAdjustmentDialog';
@@ -27,7 +27,9 @@ export function ProductRowActions({ product, onSuccess, requireAdjustmentConfirm
 
   // Services have no stock to adjust, count, or transfer — the API rejects
   // these anyway (defense in depth), but hide the dead-end menu items too.
-  const isProductService = isService(product);
+  // A package is the same dead end: its stock is derived from its components,
+  // so every stock-changing action on it is refused server-side.
+  const isProductService = isService(product) || isPackage(product);
 
   return (
     <>

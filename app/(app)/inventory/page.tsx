@@ -175,7 +175,7 @@ export default function InventoryPage() {
             <SelectItem value="barcode">Barcode</SelectItem>
           </SelectContent>
         </Select>
-        <Select value={typeFilter} onValueChange={(v) => handleTypeFilterChange(v as 'all' | 'standard' | 'service')}>
+        <Select value={typeFilter} onValueChange={(v) => handleTypeFilterChange(v as 'all' | 'standard' | 'service' | 'package')}>
           <SelectTrigger className="w-full md:w-[180px]">
             <SelectValue placeholder="Product type" />
           </SelectTrigger>
@@ -183,6 +183,7 @@ export default function InventoryPage() {
             <SelectItem value="all">All Types</SelectItem>
             <SelectItem value="standard">Standard</SelectItem>
             <SelectItem value="service">Service</SelectItem>
+            <SelectItem value="package">Package</SelectItem>
           </SelectContent>
         </Select>
       </div>

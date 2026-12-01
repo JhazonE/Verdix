@@ -15,7 +15,7 @@ export function useInventoryPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [sortBy, setSortBy] = useState<'name' | 'stock' | 'barcode'>('name');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-  const [typeFilter, setTypeFilter] = useState<'all' | 'standard' | 'service'>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'standard' | 'service' | 'package'>('all');
   const [warehouseFilter, setWarehouseFilter] = useState<string>('all');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize] = useState(10);
@@ -129,7 +129,7 @@ export function useInventoryPage() {
     setCurrentPage(1);
   };
 
-  const handleTypeFilterChange = (value: 'all' | 'standard' | 'service') => {
+  const handleTypeFilterChange = (value: 'all' | 'standard' | 'service' | 'package') => {
     setTypeFilter(value);
     setCurrentPage(1);
   };
