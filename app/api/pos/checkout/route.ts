@@ -8,11 +8,11 @@ import { processSaleLeg } from '@/lib/pos/process-sale-leg';
 import { validateSingleDocumentType } from './mixed-cart-validation';
 import { isTerminalLocked, TERMINAL_LOCKED_MESSAGE } from './terminal-lock-check';
 import { startCheckoutTimer } from '@/lib/pos/checkout-timing';
-import { getBaseUnitsForProducts, type SellingUnit } from '@/lib/selling-units';
+import { type SellingUnit } from '@/lib/selling-units';
 import { checkCreditLimit, creditLimitMessage } from '@/lib/credit-limit';
 import { openInvoiceSql } from '@/lib/customer-balance';
 import { allocateLineTotals } from '@/lib/line-allocation';
-import { isProductUnavailable, productUnavailableMessage } from '@/lib/product-availability';
+import { lockCartProducts } from '@/lib/pos/checkout-cart-lock';
 
 // Cached per process — the columns can't disappear once ensured, so don't pay
 // an INFORMATION_SCHEMA round trip on every checkout.
@@ -310,68 +310,37 @@ export async function POST(request: NextRequest) {
           }
         }
       }
-      {
-        const uniqueItemIds: string[] = [...new Set(items.map((it: any) => String(it.id)) as string[])];
-        if (uniqueItemIds.length > 0) {
-          // Take every product row lock this sale needs UP FRONT, in one
-          // statement ordered by id, before any stock is touched.
-          //
-          // The stock deduction in processSaleLeg -> updateStockAndRecordMovement
-          // locks each product row as it reaches it. The item loop below walks
-          // the cart in the order the cashier scanned, so two terminals selling
-          // the same two products in opposite order would each hold the lock the
-          // other needs next and deadlock — one sale dying with ER_LOCK_DEADLOCK
-          // at the till. Acquiring all of them here in a single id-ordered
-          // statement gives every terminal the same acquisition order, so that
-          // cycle cannot form.
-          //
-          // This is a lock-ordering statement, not a data fetch: the SELECT
-          // below (which LEFT JOINs categories, and so must not carry FOR
-          // UPDATE itself) still reads the columns the sale actually uses, and
-          // reads them inside these locks.
-          const lockPlaceholders = uniqueItemIds.map(() => '?').join(',');
-          await connection.query(
-            `SELECT id FROM products WHERE id IN (${lockPlaceholders}) ORDER BY id FOR UPDATE`,
-            uniqueItemIds
-          );
-
-          const placeholders = uniqueItemIds.map(() => '?').join(',');
-          const [productRowsForItems]: any = await connection.query(
-            `SELECT
-               p.id, p.parent_id, p.unit_of_measure, p.name, p.stock, p.type, p.cost,
-               c.markup_percentage, p.category, p.earns_points, p.availability
-             FROM products p
-             LEFT JOIN categories c ON p.category = c.name
-             WHERE p.id IN (${placeholders})`,
-            uniqueItemIds
-          );
-          for (const row of productRowsForItems || []) {
-            loyaltyByProductId.set(String(row.id), row);
-          }
-
-          // The till refuses to add an unavailable product, but a cart can
-          // outlive that check — a held transaction, a queued order or a
-          // cart restored from localStorage may hold a line added before the
-          // product was switched off. Refuse here, inside the row locks and
-          // before any stock moves; throwing rolls the whole sale back, SI
-          // number included.
-          const unavailableNames = (productRowsForItems || [])
-            .filter((row: any) => isProductUnavailable(row.availability))
-            .map((row: any) => row.name);
-          if (unavailableNames.length > 0) {
-            const err: any = new Error(
-              unavailableNames.length === 1
-                ? productUnavailableMessage(unavailableNames[0])
-                : `These items are marked unavailable and cannot be sold: ${unavailableNames.join(', ')}. Void them and try again.`
-            );
-            err.productUnavailable = true;
-            throw err;
-          }
-
-          const fetchedUnits = await getBaseUnitsForProducts(uniqueItemIds, connection);
-          for (const [pid, unit] of fetchedUnits) baseUnitsByProductId.set(pid, unit);
-        }
-      }
+      // Take every product row lock this sale needs UP FRONT, in one
+      // statement ordered by id, before any stock is touched.
+      //
+      // The stock deduction in processSaleLeg -> updateStockAndRecordMovement
+      // locks each product row as it reaches it. The item loop below walks
+      // the cart in the order the cashier scanned, so two terminals selling
+      // the same two products in opposite order would each hold the lock the
+      // other needs next and deadlock — one sale dying with ER_LOCK_DEADLOCK
+      // at the till. Acquiring all of them in a single id-ordered statement
+      // gives every terminal the same acquisition order, so that cycle cannot
+      // form. A package line deducts its COMPONENTS, so lockCartProducts loads
+      // the cart's package recipes first and locks those component rows in
+      // the same sorted set.
+      //
+      // That lock is a lock-ordering statement, not a data fetch: the product
+      // SELECT after it (which LEFT JOINs categories, and so must not carry
+      // FOR UPDATE itself) still reads the columns the sale actually uses,
+      // and reads them inside these locks.
+      //
+      // The till refuses to add an unavailable product, but a cart can
+      // outlive that check — a held transaction, a queued order or a cart
+      // restored from localStorage may hold a line added before the product
+      // (or one of a package's components) was switched off. lockCartProducts
+      // refuses those inside the row locks and before any stock moves;
+      // throwing rolls the whole sale back, SI number included.
+      const lockedCart = await lockCartProducts(
+        connection,
+        items.map((it: any) => String(it.id))
+      );
+      for (const [pid, row] of lockedCart.products) loyaltyByProductId.set(pid, row);
+      for (const [pid, unit] of lockedCart.baseUnits) baseUnitsByProductId.set(pid, unit);
 
       // Resolve batch-costing settings before the loop too, so the first
       // iteration doesn't pay for it mid-flight.
@@ -416,7 +385,11 @@ export async function POST(request: NextRequest) {
           saleId,
           itemIndex: i,
           oversellBlock: batchCostingSettings.oversellBlock,
-          prefetched: { products: loyaltyByProductId, baseUnits: baseUnitsByProductId },
+          prefetched: {
+            products: loyaltyByProductId,
+            baseUnits: baseUnitsByProductId,
+            packageComponents: lockedCart.packageComponents,
+          },
         });
         resolvedUnits[i] = { id: legResult.unitId, name: legResult.unitName, factor: legResult.factor };
         timer.count('saleLegCalls');

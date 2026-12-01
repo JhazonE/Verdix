@@ -27,12 +27,18 @@ assert.match(
 );
 
 const checkout = fs.readFileSync(path.join(root, 'app/api/pos/checkout/route.ts'), 'utf8');
-assert.match(checkout, /p\.availability/, 'checkout must read availability inside its product locks');
+// The lock + availability guard live in lib/pos/checkout-cart-lock.ts (so the
+// lock set, which now includes package components, can be DB-tested — see
+// process-sale-leg-package.test.ts). The route must still go through it.
+const cartLock = fs.readFileSync(path.join(root, 'lib/pos/checkout-cart-lock.ts'), 'utf8');
+assert.match(checkout, /lockCartProducts\(/, 'checkout must take its product locks through lockCartProducts');
+assert.match(cartLock, /p\.availability/, 'checkout must read availability inside its product locks');
 assert.match(
-  checkout,
+  cartLock,
   /isProductUnavailable\(row\.availability\)/,
   'checkout must refuse a held/queued/restored cart holding an unavailable product',
 );
+assert.match(cartLock, /packageBlockingComponent\(/, 'checkout must refuse a package with an unavailable component');
 assert.match(checkout, /PRODUCT_UNAVAILABLE/, 'checkout answers with a machine-readable code');
 
 console.log('✓ product-availability tests passed');

@@ -3,8 +3,11 @@ import { baseQuantity, getBaseUnit, type SellingUnit } from '../selling-units';
 import { updateStockAndRecordMovement } from '../stock-movements';
 import { deductFromBatches } from '../batch-deduction';
 import { resolveCostAtSale } from '../selling-unit-cost';
-import { isService } from '../product-type';
+import { isService, isPackage } from '../product-type';
 import { toCents } from '../line-allocation';
+import { productUnavailableMessage } from '../product-availability';
+import { componentQtyBase, packageBlockingComponent, type PackageComponent } from '../package-components';
+import { loadPackageComponents } from '../package-components-db';
 
 function lineNetCents(item: SaleLegItem): number {
   const gross = Number(item.price) * Number(item.quantity);
@@ -47,6 +50,8 @@ export interface SaleLegResult {
   costAtSale: number | null;
   batchSource: string | null;
   isServiceItem: boolean;
+  /** A package line: its components were deducted, not the package itself. */
+  isPackageItem: boolean;
 }
 
 /**
@@ -76,6 +81,13 @@ export async function processSaleLeg(
     prefetched?: {
       products?: Map<string, any>;
       baseUnits?: Map<string, SellingUnit>;
+      /**
+       * Package recipes, keyed by package id. Checkout loads these BEFORE its
+       * up-front lock (the component ids must be in that lock set) and passes
+       * the same map here, so the components deducted are exactly the ones
+       * locked. A miss falls back to a single-package load.
+       */
+      packageComponents?: Map<string, PackageComponent[]>;
     };
   }
 ): Promise<SaleLegResult> {
@@ -95,6 +107,7 @@ export async function processSaleLeg(
     soldProd = soldProdResult?.[0];
   }
   const itemIsService = soldProd ? isService(soldProd) : false;
+  const itemIsPackage = soldProd ? isPackage(soldProd) : false;
 
   let unitId: string | null = item.sellingUnitId ?? null;
   let unitName: string | null = item.sellingUnitName ?? null;
@@ -140,6 +153,12 @@ export async function processSaleLeg(
     // at 100% margin.
     costAtSale = soldProd?.cost != null ? parseFloat(soldProd.cost) : null;
     batchSource = null;
+  } else if (itemIsPackage) {
+    // A package has no stock or batches of its own: its components are
+    // deducted below, AFTER the sale_items row exists (the component snapshot
+    // rows reference it), and its cost is set from theirs. batch_source stays
+    // NULL on the package line — each component row carries its own split, and
+    // a package-level split would be read by batch analysis as the package's.
   } else {
     try {
       const deduction = await deductFromBatches(item.id, qtyInBase, oversellBlock, connection as any);
@@ -192,7 +211,18 @@ export async function processSaleLeg(
     item.priceLevelName ?? null,
   ]);
 
-  if (soldProd && !itemIsService) {
+  if (itemIsPackage) {
+    costAtSale = await sellPackageComponents(connection, {
+      packageId: String(soldProd.id),
+      packageName: item.name,
+      itemId,
+      saleId,
+      packageQty: qtyInBase,
+      lineQty: soldQty,
+      oversellBlock,
+      prefetched: prefetched?.packageComponents,
+    });
+  } else if (soldProd && !itemIsService) {
     await updateStockAndRecordMovement(
       soldProd.id,
       -qtyInBase,
@@ -204,5 +234,117 @@ export async function processSaleLeg(
     );
   }
 
-  return { itemId, unitId, unitName, factor, costAtSale, batchSource, isServiceItem: itemIsService };
+  return {
+    itemId, unitId, unitName, factor, costAtSale, batchSource,
+    isServiceItem: itemIsService,
+    isPackageItem: itemIsPackage,
+  };
+}
+
+/**
+ * Deducts every component of a package line through the same FIFO + stock
+ * movement path a standard line uses, snapshots each into
+ * sale_item_package_components, and sets the package line's cost_at_sale.
+ *
+ * Returns that cost PER SELLING UNIT (sale_items.cost_at_sale is per unit, like
+ * price): the components' line totals summed, divided by the line quantity.
+ * NULL when any component's cost is unknown — a partial sum would understate
+ * the cost and freeze the margin too high (see the 0-vs-NULL rule above).
+ */
+async function sellPackageComponents(
+  connection: mysql.PoolConnection,
+  p: {
+    packageId: string;
+    packageName: string;
+    itemId: string;
+    saleId: string;
+    /** Packages sold, in the package's base units. */
+    packageQty: number;
+    /** The line quantity, in the selling unit the line was sold in. */
+    lineQty: number;
+    oversellBlock: boolean;
+    prefetched?: Map<string, PackageComponent[]>;
+  },
+): Promise<number | null> {
+  const components =
+    p.prefetched?.get(p.packageId) ??
+    (await loadPackageComponents([p.packageId], connection)).get(p.packageId) ??
+    [];
+
+  // Fail closed: a package with no recipe would sell while deducting nothing.
+  if (components.length === 0) {
+    throw new Error(`Package ${p.packageName} has no components — cannot record this sale.`);
+  }
+  // Checkout already refuses these inside its locks; this guards any other
+  // caller. An orphaned recipe row (deleted product or unit) is reported as
+  // Unavailable by loadPackageComponents, so it lands here too.
+  const blocking = packageBlockingComponent(components);
+  if (blocking) {
+    const err: any = new Error(productUnavailableMessage(blocking));
+    err.productUnavailable = true;
+    throw err;
+  }
+
+  let totalCost: number | null = 0;
+  for (let n = 0; n < components.length; n++) {
+    const c = components[n];
+    const qtyBase = componentQtyBase(c, p.packageQty);
+
+    // Same error semantics as a standard line: an exhausted batch under
+    // oversell-block fails the sale; any other batch error is logged and the
+    // cost left unknown. The rethrow names the component (deductFromBatches
+    // only knows its id) and keeps the prefix callers recognise.
+    let componentCost: number | null = null;
+    let componentBatchSource: string | null = null;
+    try {
+      const deduction = await deductFromBatches(c.componentProductId, qtyBase, p.oversellBlock, connection as any);
+      // Per BASE unit (factor 1, no unit), × the base units drawn = the line total.
+      const perBase = await resolveCostAtSale(deduction, 1, null, connection);
+      componentCost = perBase == null ? null : perBase * qtyBase;
+      componentBatchSource = JSON.stringify(deduction.splits);
+    } catch (batchErr: any) {
+      if (batchErr.message && batchErr.message.startsWith('Batch stock exhausted')) {
+        throw new Error(
+          `Batch stock exhausted for ${c.componentName} (in package ${p.packageName}): ${batchErr.message}`
+        );
+      }
+      console.warn('[BatchCosting] Could not deduct batch (migration pending?):', batchErr.message);
+    }
+
+    await updateStockAndRecordMovement(
+      c.componentProductId,
+      -qtyBase,
+      'sale',
+      p.saleId,
+      'sale',
+      `POS Sale: ${p.saleId} (Package: ${p.packageName})`,
+      connection
+    );
+
+    await connection.query(
+      `INSERT INTO sale_item_package_components (
+         id, sale_item_id, component_product_id, component_product_name,
+         selling_unit_id, selling_unit_name, selling_unit_factor,
+         quantity_base, cost_at_sale, batch_source
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        `${p.itemId}-C${n + 1}`,
+        p.itemId,
+        c.componentProductId,
+        c.componentName,
+        c.sellingUnitId,
+        c.sellingUnitName,
+        c.factor,
+        qtyBase,
+        componentCost,
+        componentBatchSource,
+      ]
+    );
+
+    totalCost = totalCost == null || componentCost == null ? null : totalCost + componentCost;
+  }
+
+  const perUnit = totalCost != null && p.lineQty !== 0 ? totalCost / p.lineQty : null;
+  await connection.query('UPDATE sale_items SET cost_at_sale = ? WHERE id = ?', [perUnit, p.itemId]);
+  return perUnit;
 }

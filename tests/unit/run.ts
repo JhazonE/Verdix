@@ -105,6 +105,7 @@ import './pos-login-blocks-price-inquiry.test';
 import './process-return-leg.test';
 import './process-sale-leg.test';
 import './checkout-cart-prefetch.test';
+import './process-sale-leg-package.test';
 import './exchange-balance.test';
 import './exchange-slip-generator.test';
 import './exchange-tender.test';
