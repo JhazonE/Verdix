@@ -158,6 +158,7 @@ import './157_add_shipping_to_sales_invoices';
 import './158_backfill_order_invoice_vat';
 import './159_add_line_total_to_sale_items';
 import './160_package_products';
+import './161_package_component_index';
 
 // Import runner functions
 import { migrateUp, migrateDown } from './runner';
