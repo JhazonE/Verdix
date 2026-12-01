@@ -13,7 +13,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
-import { useStartShift } from './use-start-shift';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useStartShift, type StartShiftMode } from './use-start-shift';
 import { billDenominations, coinDenominations } from './start-shift-utils';
 import type { StartShiftDialogProps } from './start-shift-types';
 
@@ -43,7 +44,11 @@ const DenominationInput = ({
 );
 
 export function StartShiftDialog({ isOpen, onShiftStart, onCancel }: StartShiftDialogProps) {
-  const { counts, totalCash, handleCountChange, handleStartShift } = useStartShift({
+  const {
+    mode, setMode,
+    counts, exactAmount, totalCash,
+    handleCountChange, handleExactAmountChange, handleStartShift,
+  } = useStartShift({
     isOpen,
     onShiftStart,
   });
@@ -54,10 +59,41 @@ export function StartShiftDialog({ isOpen, onShiftStart, onCancel }: StartShiftD
         <DialogHeader>
           <DialogTitle>Start New Shift</DialogTitle>
           <DialogDescription>
-            Enter your starting cash denominations to begin your shift.
+            Count your starting cash by denomination, or type the exact amount.
           </DialogDescription>
         </DialogHeader>
 
+        <Tabs value={mode} onValueChange={(v) => setMode(v as StartShiftMode)}>
+          <TabsList className="grid w-full grid-cols-2">
+            <TabsTrigger value="denominations">Denominations</TabsTrigger>
+            <TabsTrigger value="exact">Exact Amount</TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        {mode === 'exact' ? (
+          <div className="h-80 flex flex-col justify-center gap-3 px-2">
+            <Label htmlFor="start-shift-exact-amount" className="text-base">
+              Starting Cash (Opening Fund)
+            </Label>
+            <div className="relative">
+              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-2xl text-muted-foreground">₱</span>
+              <Input
+                id="start-shift-exact-amount"
+                type="text"
+                inputMode="decimal"
+                autoFocus
+                autoComplete="off"
+                placeholder="0.00"
+                value={exactAmount}
+                onChange={(e) => handleExactAmountChange(e.target.value)}
+                className="h-16 pl-10 text-3xl font-semibold text-right"
+              />
+            </div>
+            <p className="text-sm text-muted-foreground">
+              Press Enter or click Start Shift when done.
+            </p>
+          </div>
+        ) : (
         <ScrollArea className="h-80 pr-6">
           <div className="py-4 grid grid-cols-2 gap-x-8 gap-y-4">
             <div className="space-y-4">
@@ -84,6 +120,7 @@ export function StartShiftDialog({ isOpen, onShiftStart, onCancel }: StartShiftD
             </div>
           </div>
         </ScrollArea>
+        )}
         <Separator />
         <div className="flex justify-between items-center pt-4">
             <span className="text-lg font-medium">Total Starting Cash:</span>

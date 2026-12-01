@@ -10,17 +10,23 @@ import {
 } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Banknote, Coins, CheckCircle2, AlertTriangle, Calculator, FileText, ArrowRight } from 'lucide-react';
 import { billDenominations, coinDenominations } from './end-shift-types';
 import { DenominationInput } from './DenominationInput';
-import { useEndShift } from './use-end-shift';
+import { useEndShift, type CashCountMode } from './use-end-shift';
 import type { EndShiftDialogProps } from './end-shift-types';
 
 const fmt = (n: number) => new Intl.NumberFormat('en-PH', { minimumFractionDigits: 2 }).format(n);
 
 export function EndShiftDialog({ isOpen, onOpenChange, onShiftEnd, startingCash, cashSales, otherPaymentMethods = [], membershipCash = 0, cashIn = 0, cashOut = 0 }: EndShiftDialogProps) {
-  const { counts, countedCash, expectedCash, variance, handleCountChange, handleEndShift } =
-    useEndShift({ isOpen, onShiftEnd, startingCash, cashSales, membershipCash, cashIn, cashOut });
+  const {
+    mode, setMode,
+    counts, exactAmount, countedCash, expectedCash, variance,
+    handleCountChange, handleExactAmountChange, handleEndShift,
+  } = useEndShift({ isOpen, onShiftEnd, startingCash, cashSales, membershipCash, cashIn, cashOut });
 
   const otherPaymentMethodsTotal = otherPaymentMethods.reduce((acc, pm) => acc + pm.amount, 0);
   const totalSales = cashSales + otherPaymentMethodsTotal;
@@ -54,6 +60,36 @@ export function EndShiftDialog({ isOpen, onOpenChange, onShiftEnd, startingCash,
                 ₱{fmt(countedCash)}
               </span>
             </div>
+            <Tabs value={mode} onValueChange={(v) => setMode(v as CashCountMode)} className="shrink-0">
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="denominations">Denominations</TabsTrigger>
+                <TabsTrigger value="exact">Exact Amount</TabsTrigger>
+              </TabsList>
+            </Tabs>
+            {mode === 'exact' ? (
+            <div className="flex-1 min-h-0 rounded-2xl border bg-slate-50/60 dark:bg-slate-800/40 p-6 flex flex-col justify-center gap-3">
+              <Label htmlFor="end-shift-exact-amount" className="text-base font-semibold text-slate-700 dark:text-slate-200">
+                Total Cash in Drawer
+              </Label>
+              <div className="relative">
+                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-3xl text-muted-foreground">₱</span>
+                <Input
+                  id="end-shift-exact-amount"
+                  type="text"
+                  inputMode="decimal"
+                  autoFocus
+                  autoComplete="off"
+                  placeholder="0.00"
+                  value={exactAmount}
+                  onChange={(e) => handleExactAmountChange(e.target.value)}
+                  className="h-20 pl-12 text-4xl font-bold font-mono text-right bg-white dark:bg-slate-900"
+                />
+              </div>
+              <p className="text-sm text-muted-foreground">
+                Type the total cash you counted. Press Enter or click Confirm and End Shift when done.
+              </p>
+            </div>
+            ) : (
             <div className="flex-1 min-h-0 overflow-y-auto rounded-2xl border bg-slate-50/60 dark:bg-slate-800/40 p-4 space-y-5">
               <section className="space-y-2">
                 <div className="flex items-center gap-2 mb-1 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider px-1">
@@ -91,6 +127,7 @@ export function EndShiftDialog({ isOpen, onOpenChange, onShiftEnd, startingCash,
                 </div>
               </section>
             </div>
+            )}
           </div>
 
           {/* Shift Settlement */}
