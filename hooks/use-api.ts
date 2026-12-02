@@ -33,6 +33,10 @@ export function mapApiProduct(item: any): Product {
     // would send them and this mapper would silently drop them.
     packageComponents: item.packageComponents,
     packageBlockedBy: item.packageBlockedBy ?? null,
+    // The wrapped/derived split: the till needs packageWrappedStock to let a
+    // sale fully covered by wrapped stock through a blocking component.
+    packageWrappedStock: item.packageWrappedStock,
+    packageDerivedStock: item.packageDerivedStock,
     reorderPoint: item.reorderPoint || 0,
     avgDailySales: item.avgDailySales || 0,
     price: parseFloat(item.price) || 0,

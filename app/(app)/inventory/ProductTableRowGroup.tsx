@@ -15,6 +15,7 @@ import { formatUnitBreakdown } from '@/lib/unit-quantity';
 import type { ProductWithChildren } from './product-list-types';
 import { ProductRowActions } from './ProductRowActions';
 import { WarehouseLabel } from './WarehouseLabel';
+import { packageAvailabilityText } from './package-stock';
 import { getStockStatus, useStockStatus } from './use-stock-status';
 
 export function ProductTableRowGroup({ productGroup, onSuccess, requireAdjustmentConfirmation, requireTransferConfirmation, lowStockThreshold }: { productGroup: ProductWithChildren, onSuccess?: () => void, requireAdjustmentConfirmation?: boolean, requireTransferConfirmation?: boolean, lowStockThreshold?: number }) {
@@ -88,6 +89,11 @@ export function ProductTableRowGroup({ productGroup, onSuccess, requireAdjustmen
               <Badge variant="secondary" className="text-xs">Package</Badge>
             )}
           </div>
+          {packageAvailabilityText(productGroup) && (
+            <p className="mt-1 text-xs text-muted-foreground" data-testid="package-availability">
+              {packageAvailabilityText(productGroup)}
+            </p>
+          )}
         </TableCell>
         <TableCell className="text-muted-foreground">{formatStockQuantity(productGroup.reorderPoint, productGroup.unitOfMeasure)}</TableCell>
         <TableCell className="text-right whitespace-nowrap">
@@ -160,6 +166,11 @@ export function ProductTableRowGroup({ productGroup, onSuccess, requireAdjustmen
                      <Badge variant="secondary" className="text-xs">Package</Badge>
                    )}
                  </div>
+                 {packageAvailabilityText(child) && (
+                   <p className="mt-1 text-xs text-muted-foreground" data-testid="package-availability">
+                     {packageAvailabilityText(child)}
+                   </p>
+                 )}
               </TableCell>
               <TableCell className="text-muted-foreground text-sm">{formatStockQuantity(child.reorderPoint, child.unitOfMeasure)}</TableCell>
               <TableCell className="text-right">

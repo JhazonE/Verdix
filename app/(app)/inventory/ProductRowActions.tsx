@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { CalendarClock, ClipboardCheck, MoreHorizontal, MoveHorizontal, Pencil } from 'lucide-react';
+import { Boxes, CalendarClock, ClipboardCheck, MoreHorizontal, MoveHorizontal, PackageOpen, Pencil } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -15,6 +15,8 @@ import {
 import type { Product } from '@/lib/types';
 import { isPackage, isService } from '@/lib/product-type';
 
+import { PackageAssemblyDialog } from '../products/package-assembly-dialog';
+import { adjustableStockView } from './package-stock';
 import { SetExpirationDialog } from './set-expiration-dialog/SetExpirationDialog';
 import { StockAdjustmentDialog } from './stock-adjustment-dialog/StockAdjustmentDialog';
 import { StockTransferDialog } from './stock-transfer-dialog/StockTransferDialog';
@@ -24,12 +26,20 @@ export function ProductRowActions({ product, onSuccess, requireAdjustmentConfirm
   const [isCountOpen, setIsCountOpen] = useState(false);
   const [isTransferOpen, setIsTransferOpen] = useState(false);
   const [isExpirationOpen, setIsExpirationOpen] = useState(false);
+  const [assemblyMode, setAssemblyMode] = useState<'assemble' | 'disassemble' | null>(null);
 
   // Services have no stock to adjust, count, or transfer — the API rejects
   // these anyway (defense in depth), but hide the dead-end menu items too.
-  // A package is the same dead end: its stock is derived from its components,
-  // so every stock-changing action on it is refused server-side.
-  const isProductService = isService(product) || isPackage(product);
+  // A package holds wrapped (assembled) stock, which CAN be adjusted and
+  // counted, and gains Assemble / Disassemble; transfers and expiration stay
+  // off for it (refused server-side, and a basket's expiry is its contents').
+  const isProductService = isService(product);
+  const isProductPackage = isPackage(product);
+  const canAdjust = !isProductService;
+  const holdsOwnStock = !isProductService && !isProductPackage;
+  // The adjust/count dialogs work from product.stock; for a package that must
+  // be its wrapped stock, not wrapped + what the components could make.
+  const adjustable = adjustableStockView(product);
 
   return (
     <>
@@ -43,7 +53,19 @@ export function ProductRowActions({ product, onSuccess, requireAdjustmentConfirm
         <DropdownMenuContent align="end">
           <DropdownMenuLabel>Actions</DropdownMenuLabel>
           <DropdownMenuSeparator />
-          {!isProductService && (
+          {isProductPackage && (
+            <>
+              <DropdownMenuItem onSelect={() => setAssemblyMode('assemble')}>
+                <Boxes className="mr-2 h-4 w-4 text-muted-foreground" />
+                <span>Assemble</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setAssemblyMode('disassemble')}>
+                <PackageOpen className="mr-2 h-4 w-4 text-muted-foreground" />
+                <span>Disassemble</span>
+              </DropdownMenuItem>
+            </>
+          )}
+          {canAdjust && (
             <>
               <DropdownMenuItem onSelect={() => setIsAdjustOpen(true)}>
                 <Pencil className="mr-2 h-4 w-4 text-muted-foreground" />
@@ -53,6 +75,10 @@ export function ProductRowActions({ product, onSuccess, requireAdjustmentConfirm
                 <ClipboardCheck className="mr-2 h-4 w-4 text-muted-foreground" />
                 <span>Physical Count</span>
               </DropdownMenuItem>
+            </>
+          )}
+          {holdsOwnStock && (
+            <>
               <DropdownMenuItem onSelect={() => setIsTransferOpen(true)}>
                 <MoveHorizontal className="mr-2 h-4 w-4 text-muted-foreground" />
                 <span>Transfer Stock</span>
@@ -71,23 +97,27 @@ export function ProductRowActions({ product, onSuccess, requireAdjustmentConfirm
         </DropdownMenuContent>
       </DropdownMenu>
 
-      {!isProductService && (
+      {canAdjust && (
         <>
           <StockAdjustmentDialog
-            product={product}
+            product={adjustable}
             onSuccess={onSuccess}
             requireConfirmation={requireAdjustmentConfirmation}
             open={isAdjustOpen}
             onOpenChange={setIsAdjustOpen}
           />
           <StockAdjustmentDialog
-            product={product}
+            product={adjustable}
             defaultReason="Physical Count"
             onSuccess={onSuccess}
             requireConfirmation={requireAdjustmentConfirmation}
             open={isCountOpen}
             onOpenChange={setIsCountOpen}
           />
+        </>
+      )}
+      {holdsOwnStock && (
+        <>
           <StockTransferDialog
             product={product}
             onSuccess={onSuccess}
@@ -102,6 +132,15 @@ export function ProductRowActions({ product, onSuccess, requireAdjustmentConfirm
             onOpenChange={setIsExpirationOpen}
           />
         </>
+      )}
+      {isProductPackage && assemblyMode && (
+        <PackageAssemblyDialog
+          product={product}
+          mode={assemblyMode}
+          open
+          onOpenChange={(o) => { if (!o) setAssemblyMode(null); }}
+          onSuccess={onSuccess}
+        />
       )}
     </>
   );

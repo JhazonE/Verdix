@@ -17,11 +17,13 @@ interface StockStatusResult {
  * labelling one "Out of Stock" reads as a problem to fix when it is simply how
  * services work. They report as always available.
  *
- * A package holds no stock of its own: the figure it carries is DERIVED from its
- * components (how many whole packages they can make). The reorder ladder is
- * meaningless against that, so a package that can be made reads neutral rather
- * than "Low Stock". One that cannot be made at all (0 available) falls through
- * to the ladder and reads Out of Stock, which is true.
+ * A package's figure is what can be sold right now: its wrapped (assembled)
+ * stock plus what its components can still make. The reorder ladder is
+ * meaningless against that partly-derived number, so a package with anything
+ * available reads neutral rather than "Low Stock" (the inventory views add the
+ * "N wrapped + D from components" split beside it — see package-stock.ts). One
+ * with nothing available at all falls through to the ladder and reads Out of
+ * Stock, which is true.
  *
  * `type` is optional — omitting it falls back to the stock ladder, which is the
  * safe direction for a row that was fetched without the column.

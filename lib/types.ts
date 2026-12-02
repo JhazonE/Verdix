@@ -40,7 +40,10 @@ export interface Product {
   expirationDate?: string;
   isPerishable?: boolean;
   type?: 'standard' | 'service' | 'package';
-  /** Package products only: the recipe. Stock is derived from it. */
+  /**
+   * Package products only: the recipe. `stock` on a package is what can be
+   * sold right now = packageWrappedStock + packageDerivedStock.
+   */
   packageComponents?: Array<{
     componentProductId: string;
     componentName: string;
@@ -51,6 +54,12 @@ export interface Product {
   }>;
   /** Package products only: name of the component that blocks a sale, or null. */
   packageBlockedBy?: string | null;
+  /** Package products only: assembled (pre-wrapped) packages on hand — products.stock as stored. */
+  packageWrappedStock?: number;
+  /** Package products only: whole packages the components can still make. */
+  packageDerivedStock?: number;
+  /** Package products only: Σ current component cost per package, or null when any is unknown. */
+  packageCost?: number | null;
 
   // Accounting
   incomeAccount?: string;

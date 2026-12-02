@@ -15,6 +15,7 @@ import { resolveTerminalIdentity } from '@/lib/pos/resolve-terminal-identity';
 import { getApiUrl } from '@/lib/api-config';
 import { formatStockQuantity } from '@/lib/utils';
 import { isProductUnavailable, PRODUCT_UNAVAILABLE_TITLE, productUnavailableMessage } from '@/lib/product-availability';
+import { packageSaleBlockedBy } from '@/lib/package-components';
 import { WALK_IN_CUSTOMER } from '../customer-account/customer-account-types';
 import { type SaleItem, type SuspendedTransaction, type QueuedOrder, mapVatStatusToTaxType } from './pos-types';
 import type { Customer, SystemSettings } from '@/lib/types';
@@ -858,25 +859,41 @@ export function usePOS() {
       setTimeout(() => inputRef.current?.focus(), 0);
       return;
     }
-    // A package's own availability says nothing about its components: refuse it
-    // while any component is marked Unavailable, naming the component so the
-    // cashier knows what to restock. Checkout enforces the same server-side.
-    if (product?.type === 'package' && product.packageBlockedBy) {
-      toast({
-        title: PRODUCT_UNAVAILABLE_TITLE,
-        description: productUnavailableMessage(product.packageBlockedBy),
-        variant: 'destructive',
-      });
-      setInputValue('');
-      setTimeout(() => inputRef.current?.focus(), 0);
-      return;
-    }
     if (product) {
       const unit = product.type === 'service'
         ? undefined
         : explicitUnitId
           ? product.sellingUnits?.find((u: any) => u.id === explicitUnitId) ?? resolveSellingUnitForAdd(product, matchedCode)
           : resolveSellingUnitForAdd(product, matchedCode);
+      // A package's own availability says nothing about its components. A
+      // component marked Unavailable blocks only the part assembled at the
+      // counter: wrapped (pre-assembled) stock still sells. So the check is on
+      // the cart's TOTAL for this package after the add — every line of it, in
+      // base units — and names the blocking component so the cashier knows what
+      // to restock. Checkout enforces the same server-side.
+      if (product.type === 'package') {
+        const factorOf = (u: any) => Number(u?.factor) || 1;
+        const inCart = items
+          .filter(item => item.id === product.id)
+          .reduce((sum, item: any) => sum + Number(item.quantity || 0) * factorOf(item.selectedSellingUnit), 0);
+        const blockedBy = packageSaleBlockedBy(
+          {
+            packageWrappedStock: Number(product.packageWrappedStock) || 0,
+            packageBlockedBy: product.packageBlockedBy ?? null,
+          },
+          inCart + addQty * factorOf(unit),
+        );
+        if (blockedBy) {
+          toast({
+            title: PRODUCT_UNAVAILABLE_TITLE,
+            description: productUnavailableMessage(blockedBy),
+            variant: 'destructive',
+          });
+          setInputValue('');
+          setTimeout(() => inputRef.current?.focus(), 0);
+          return;
+        }
+      }
       const existing = product.type === 'service'
         ? items.find(item => item.id === product.id)
         : findCartLineForUnit(items, product.id, unit?.id);

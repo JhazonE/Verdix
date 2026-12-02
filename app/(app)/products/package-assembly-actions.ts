@@ -16,7 +16,20 @@ import {
   type AssemblyLogRow,
   type AssemblyResult,
 } from '@/lib/package-assembly';
-import { PackageRecipeError } from '@/lib/package-components-db';
+import { loadPackageComponents, PackageRecipeError } from '@/lib/package-components-db';
+
+/** What the Assemble / Disassemble preview needs to know about one component. */
+export interface PackageComponentStockRow {
+  componentProductId: string;
+  componentName: string;
+  sellingUnitName: string;
+  factor: number;
+  /** In the selling unit's terms. */
+  quantity: number;
+  /** The component's products.stock right now, in base units. */
+  stock: number;
+  availability: string | null;
+}
 
 export type PackageAssemblyActionResult =
   | ({ success: true } & AssemblyResult)
@@ -59,6 +72,32 @@ export async function disassemblePackageAction(
     return { success: true, ...result };
   } catch (e) {
     return refusal(e, 'There was an error disassembling the package.');
+  }
+}
+
+/**
+ * The package's recipe with each component's CURRENT stock, for the dialog's
+ * before → after preview. The product lists only carry the recipe, not the
+ * components' stock, and a component may not be on the page that is loaded.
+ * `null` when it could not be read — the dialog then shows quantities only.
+ */
+export async function getPackageComponentStockAction(
+  packageId: string,
+): Promise<PackageComponentStockRow[] | null> {
+  try {
+    const components = (await loadPackageComponents([String(packageId)])).get(String(packageId)) ?? [];
+    return components.map((c) => ({
+      componentProductId: c.componentProductId,
+      componentName: c.componentName,
+      sellingUnitName: c.sellingUnitName,
+      factor: Number(c.factor),
+      quantity: Number(c.quantity),
+      stock: Number(c.stock),
+      availability: c.availability ?? null,
+    }));
+  } catch (e) {
+    console.error('[PackageAssembly] Could not load component stock:', e);
+    return null;
   }
 }
 

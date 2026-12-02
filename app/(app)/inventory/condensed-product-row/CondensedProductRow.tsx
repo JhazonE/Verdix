@@ -6,10 +6,12 @@ import type { Product } from '@/lib/types';
 
 import { ProductRowActions } from '../ProductRowActions';
 import { useStockStatus } from '../use-stock-status';
+import { packageAvailabilityText } from '../package-stock';
 
 export function CondensedProductRow({ product, isLast = false, onSuccess, requireAdjustmentConfirmation, requireTransferConfirmation, lowStockThreshold }: { product: Product, isLast?: boolean, onSuccess?: () => void, requireAdjustmentConfirmation?: boolean, requireTransferConfirmation?: boolean, lowStockThreshold?: number }) {
   const displayStock = product.stock;
   const { badgeVariant, badgeTextShort } = useStockStatus(product.stock, product.reorderPoint, product.type, lowStockThreshold);
+  const packageAvailability = packageAvailabilityText(product);
 
   return (
     <div className="relative flex items-center gap-3 pl-10 py-1.5 pr-2 hover:bg-muted/30 transition-colors rounded-lg group mx-1">
@@ -29,6 +31,11 @@ export function CondensedProductRow({ product, isLast = false, onSuccess, requir
         <p className="text-[9px] text-muted-foreground truncate uppercase font-mono">
           Barcode: {product.sellingUnits?.find((su) => su.isBase)?.barcode || product.barcode}
         </p>
+        {packageAvailability && (
+          <p className="text-[9px] text-muted-foreground truncate" data-testid="package-availability" title={packageAvailability}>
+            {packageAvailability}
+          </p>
+        )}
       </div>
 
       <div className="flex items-center gap-1.5 flex-shrink-0">

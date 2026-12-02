@@ -21,6 +21,7 @@ import { cn, formatQuantity } from '@/lib/utils';
 
 import { EditProductDialog } from '../edit-product/edit-product-dialog';
 import { BreakPackDialog } from '../break-pack/break-pack-dialog';
+import { PackageAssemblyHistory } from '../package-assembly-history';
 import { DetailItem } from './detail-item';
 import { SectionHeader } from './section-header';
 import { GlanceStrip } from './glance-strip';
@@ -122,6 +123,9 @@ export function ViewProductDialog({
                             </div>
 
                             <div className="flex items-center gap-2 shrink-0">
+                                {/* A package is never repackaged (refused server-side):
+                                    it is assembled / disassembled from Inventory instead. */}
+                                {product.type !== 'package' && (
                                 <TooltipProvider>
                                   <Tooltip>
                                     <TooltipTrigger asChild>
@@ -137,6 +141,7 @@ export function ViewProductDialog({
                                     </TooltipContent>
                                   </Tooltip>
                                 </TooltipProvider>
+                                )}
                                 <EditProductDialog
                                   product={product}
                                   onProductUpdated={onProductUpdated}
@@ -309,6 +314,11 @@ export function ViewProductDialog({
 
                         <TabsContent value="stock" className="mt-0">
                             <StockTab product={product} />
+                            {product.type === 'package' && (
+                                <div className="mt-5">
+                                    <PackageAssemblyHistory packageId={product.id} />
+                                </div>
+                            )}
                         </TabsContent>
 
                         <TabsContent value="pricing" className="mt-0">
