@@ -554,7 +554,7 @@ export function PurchaseOrderForm({ controller, isEdit, onCancel }: PurchaseOrde
                                     name={`items.${index}.cost`}
                                     render={({ field }) => (
                                       <CurrencyInput
-                                        className="h-8 w-24 text-right ml-auto border-transparent hover:border-input focus:border-input bg-background p-1 font-mono text-xs"
+                                        className="h-8 w-full min-w-0 text-right border-transparent hover:border-input focus:border-input bg-background p-1 font-mono text-xs"
                                         placeholder="0.00"
                                         {...field}
                                       />
@@ -568,7 +568,7 @@ export function PurchaseOrderForm({ controller, isEdit, onCancel }: PurchaseOrde
                                     name={`items.${index}.sellingPrice`}
                                     render={({ field }) => (
                                       <CurrencyInput
-                                        className="h-8 w-24 text-right ml-auto border-transparent hover:border-input focus:border-input bg-background p-1 font-mono text-xs"
+                                        className="h-8 w-full min-w-0 text-right border-transparent hover:border-input focus:border-input bg-background p-1 font-mono text-xs"
                                         placeholder="0.00"
                                         {...field}
                                       />
