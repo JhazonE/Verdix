@@ -133,6 +133,9 @@ export function StockTab({ product }: { product: Product }) {
                         {typeof product.cost === 'number' && product.cost > 0 && (
                             <> &middot; recorded cost {peso(product.cost)}</>
                         )}
+                        {product.type === 'package' && typeof product.packageCost === 'number' && (
+                            <> &middot; estimated cost {peso(product.packageCost)}</>
+                        )}
                     </span>
                 </div>
 

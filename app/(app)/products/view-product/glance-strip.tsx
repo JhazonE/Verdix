@@ -45,12 +45,24 @@ export function GlanceStrip({
     product: Product;
     effectiveReorderPoint: number;
 }) {
-    const hasCost = typeof product.cost === 'number' && product.cost > 0;
+    // A package's products.cost is NULL by design; its cost is the sum of its
+    // components' current costs (packageCost). That is an estimate, not a recorded cost.
+    const isPackage = product.type === 'package';
+    const cost: number | null = isPackage
+        ? (typeof product.packageCost === 'number' ? product.packageCost : null)
+        : (typeof product.cost === 'number' ? product.cost : null);
+    const hasCost = cost !== null && cost > 0;
+    const costLabel = isPackage ? 'estimated cost' : 'recorded cost';
     const hasPrice = typeof product.price === 'number' && product.price > 0;
     const isLow = product.stock <= effectiveReorderPoint;
 
-    const margin = hasCost && hasPrice ? ((product.price - (product.cost as number)) / product.price) * 100 : null;
-    const stockValue = hasCost ? product.stock * (product.cost as number) : null;
+    // Stock value of a package counts only the packages already assembled
+    // (wrapped). The derived part is still component stock, valued under the
+    // components, so counting it here would value the same goods twice.
+    const valuedQty = isPackage ? Number(product.packageWrappedStock ?? 0) : product.stock;
+
+    const margin = hasCost && hasPrice ? ((product.price - (cost as number)) / product.price) * 100 : null;
+    const stockValue = hasCost ? Math.max(valuedQty, 0) * (cost as number) : null;
     const belowBy = Math.max(0, effectiveReorderPoint - product.stock);
 
     return (
@@ -89,7 +101,7 @@ export function GlanceStrip({
                 hint={
                     margin === null
                         ? 'No cost recorded'
-                        : `${peso(product.price - (product.cost as number))} over ${peso(product.cost as number)} cost`
+                        : `${peso(product.price - (cost as number))} over ${peso(cost as number)} ${isPackage ? 'est. cost' : 'cost'}`
                 }
                 valueClassName={margin !== null && margin < 0 ? 'text-destructive' : undefined}
                 hintClassName={margin === null ? 'font-medium text-amber-600 dark:text-amber-500' : undefined}
@@ -107,7 +119,7 @@ export function GlanceStrip({
                 hint={
                     stockValue === null
                         ? 'Needs a cost to value'
-                        : `${formatQuantity(product.stock, product.unitOfMeasure)} × ${peso(product.cost as number)} recorded cost`
+                        : `${formatQuantity(valuedQty, product.unitOfMeasure)}${isPackage ? ' assembled' : ''} × ${peso(cost as number)} ${costLabel}`
                 }
             />
         </div>
