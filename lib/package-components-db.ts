@@ -252,7 +252,7 @@ export async function assertNoPackages(
 }
 
 /**
- * Puts back the component stock a package sale line took, read from its
+ * Puts back the stock a package sale line took, read from its
  * sale_item_package_components snapshot — NEVER from the current recipe, so a
  * recipe edited since the sale cannot change what a void or return gives back.
  *
@@ -261,52 +261,125 @@ export async function assertNoPackages(
  * That presence check is the ONLY package test — the product's current type is
  * deliberately not consulted, so a pre-feature sale behaves exactly as it did.
  *
- * Each snapshot row restores `quantity_base × ratio` base units through
- * updateStockAndRecordMovement (ratio = returnedQty / soldQty; 1 for a void).
- * A component product deleted since the sale is skipped with a warning, the
- * same way processReturnLeg skips a deleted product: its stock cannot be put
- * back, and that must not block the void or return.
+ * A snapshot row is the package's OWN (wrapped) part when its
+ * component_product_id is the product_id of its parent sale_items row — never
+ * the product's current type, never the id suffix. That part goes back to the
+ * package's wrapped stock as a batch costed at the per-unit cost it left at
+ * (cost_at_sale / quantity_base); with no known cost the batch lands at 0,
+ * which FIFO already reads as "cost unknown". Every other row is a
+ * counter-assembled component and goes back to that component.
+ *
+ * Two modes, exactly one of `ratio` / `returnedQty`:
+ *  - `ratio` (a void passes 1): every row restores `quantity_base × ratio`.
+ *    Voids walk every sale_items row of the sale, return rows included, whose
+ *    negative snapshot rows take back what each return restored — so the sum
+ *    nets to exactly what is still out, own part included.
+ *  - `returnedQty` (a return): the OWN part goes back first — a returned
+ *    package is a finished basket. Own takes `min(returnedQty, ownRemaining)`,
+ *    ownRemaining = the own quantity sold minus what earlier returns of the
+ *    same sale and product already took back (their negative own rows). The
+ *    counter rows take the rest in proportion to the counter quantity sold
+ *    (rest / counterQty). A line with no own row (fully assembled at the
+ *    counter, or sold before packages held stock) keeps the old pure ratio
+ *    `returnedQty / line quantity`.
+ *
+ * A product deleted since the sale is skipped with a warning, the same way
+ * processReturnLeg skips a deleted product: its stock cannot be put back, and
+ * that must not block the void or return.
  *
  * With `writeNegativeRowsFor` (a return's sale_items id), it also files one
- * negative snapshot row per original row under that id, so component-level
- * reports net the return out: quantity_base and cost_at_sale scaled by -ratio
- * (NULL cost stays NULL — unknown, never 0), batch_source NULL.
+ * negative snapshot row per row it restored (a row restoring nothing is left
+ * out) under that id, so reports and a later void net the return out:
+ * quantity_base and cost_at_sale scaled exactly like the restore (NULL cost
+ * stays NULL — unknown, never 0), batch_source NULL. The own row is filed as
+ * `-C0` and the counter rows as `-C1…`, mirroring the sale.
  */
 export async function restorePackageComponents(
   conn: any,
   params: {
     originalSaleItemId: string;
-    ratio: number;
+    /** Void: restore every row × ratio (1 for a full void). */
+    ratio?: number;
+    /** Return: packages returned; the own (wrapped) part goes back first. */
+    returnedQty?: number;
     movementType: 'adjustment' | 'return';
     referenceId: string;
     note: string;
     writeNegativeRowsFor?: string;
   },
 ): Promise<boolean> {
-  const { originalSaleItemId, ratio, movementType, referenceId, note, writeNegativeRowsFor } = params;
+  const { originalSaleItemId, ratio, returnedQty, movementType, referenceId, note, writeNegativeRowsFor } = params;
 
   // Snapshot ids are `${itemId}-C${n}`: order by length first so C10 follows C9.
   const [rows]: any = await conn.query(
-    `SELECT component_product_id, component_product_name, selling_unit_id, selling_unit_name,
-            selling_unit_factor, quantity_base, cost_at_sale
-       FROM sale_item_package_components
-      WHERE sale_item_id = ?
-      ORDER BY CHAR_LENGTH(id), id`,
+    `SELECT pc.component_product_id, pc.component_product_name, pc.selling_unit_id, pc.selling_unit_name,
+            pc.selling_unit_factor, pc.quantity_base, pc.cost_at_sale,
+            si.product_id AS line_product_id, si.sale_id AS line_sale_id, si.quantity AS line_quantity
+       FROM sale_item_package_components pc
+       JOIN sale_items si ON si.id = pc.sale_item_id
+      WHERE pc.sale_item_id = ?
+      ORDER BY CHAR_LENGTH(pc.id), pc.id`,
     [originalSaleItemId],
   );
   if (!rows || rows.length === 0) return false;
 
-  if (!Number.isFinite(ratio) || ratio <= 0) {
-    throw new Error(`Invalid restore ratio for package line ${originalSaleItemId}: ${ratio}`);
+  const isOwn = (r: any) => String(r.component_product_id) === String(r.line_product_id);
+  const badRatio = (value: unknown) =>
+    new Error(`Invalid restore ratio for package line ${originalSaleItemId}: ${value}`);
+
+  // How much of each row to put back, as a multiple of its quantity_base.
+  const scale = new Map<any, number>();
+  if (returnedQty !== undefined) {
+    if (!Number.isFinite(returnedQty) || returnedQty <= 0) throw badRatio(returnedQty);
+    const own = rows.filter(isOwn);
+    const counter = rows.filter((r: any) => !isOwn(r));
+    const lineQty = Number(rows[0].line_quantity);
+
+    if (own.length === 0) {
+      // No wrapped part: the pure-ratio behaviour from before packages held stock.
+      const pureRatio = returnedQty / lineQty;
+      if (!Number.isFinite(pureRatio) || pureRatio <= 0) throw badRatio(pureRatio);
+      for (const r of rows) scale.set(r, pureRatio);
+    } else {
+      const ownSold = own.reduce((s: number, r: any) => s + Number(r.quantity_base), 0);
+      // What earlier returns of this sale and product already took back from
+      // the own part: their negative own rows (own = the return line's product).
+      const [prior]: any = await conn.query(
+        `SELECT COALESCE(SUM(-pc.quantity_base), 0) AS returned
+           FROM sale_item_package_components pc
+           JOIN sale_items si ON si.id = pc.sale_item_id
+          WHERE si.sale_id = ? AND si.product_id = ? AND si.quantity < 0
+            AND pc.component_product_id = si.product_id`,
+        [rows[0].line_sale_id, rows[0].line_product_id],
+      );
+      const ownRemaining = Math.max(ownSold - Number(prior?.[0]?.returned ?? 0), 0);
+      // With no counter part to take the rest, the whole return is the own part.
+      const ownBack = counter.length === 0 ? returnedQty : Math.min(returnedQty, ownRemaining);
+      const rest = returnedQty - ownBack;
+      if (ownSold > 0) for (const r of own) scale.set(r, ownBack / ownSold);
+      if (rest > 0) {
+        const counterRatio = rest / (lineQty - ownSold);
+        if (!Number.isFinite(counterRatio) || counterRatio <= 0) throw badRatio(counterRatio);
+        for (const r of counter) scale.set(r, counterRatio);
+      }
+    }
+  } else {
+    if (ratio === undefined || !Number.isFinite(ratio) || ratio <= 0) throw badRatio(ratio);
+    for (const r of rows) scale.set(r, ratio);
   }
 
-  const componentIds = Array.from(new Set(rows.map((r: any) => String(r.component_product_id))));
-  const [existing]: any = await conn.query('SELECT id FROM products WHERE id IN (?)', [componentIds]);
-  const alive = new Set((existing || []).map((r: any) => String(r.id)));
+  const restoring = rows.filter((r: any) => (scale.get(r) ?? 0) > 0 && Number(r.quantity_base) !== 0);
+
+  const productIds = Array.from(new Set(restoring.map((r: any) => String(r.component_product_id))));
+  const alive = new Set<string>();
+  if (productIds.length > 0) {
+    const [existing]: any = await conn.query('SELECT id FROM products WHERE id IN (?)', [productIds]);
+    for (const r of existing || []) alive.add(String(r.id));
+  }
 
   // Restore in product-id order, the order checkout locks in, so a void and a
-  // concurrent checkout cannot take the same component locks in opposite order.
-  const byProduct = [...rows].sort((a: any, b: any) =>
+  // concurrent checkout cannot take the same locks in opposite order.
+  const byProduct = [...restoring].sort((a: any, b: any) =>
     String(a.component_product_id).localeCompare(String(b.component_product_id)),
   );
   for (const r of byProduct) {
@@ -318,33 +391,44 @@ export async function restorePackageComponents(
       );
       continue;
     }
-    await updateStockAndRecordMovement(
-      productId,
-      Number(r.quantity_base) * ratio,
-      movementType,
-      referenceId,
-      movementType,
-      note,
-      conn,
-    );
+    const qty = Number(r.quantity_base) * (scale.get(r) as number);
+    if (isOwn(r)) {
+      // The wrapped part re-enters stock at the per-unit cost it left at: a
+      // positive 'adjustment'/'return' creates the batch at the override. An
+      // unknown cost passes none, and the batch lands at the package's NULL
+      // products.cost, i.e. 0 — which FIFO reads as "cost unknown".
+      const base = Number(r.quantity_base);
+      const unitCost =
+        r.cost_at_sale === null || r.cost_at_sale === undefined || base === 0
+          ? undefined
+          : Number(r.cost_at_sale) / base;
+      await updateStockAndRecordMovement(
+        productId, qty, movementType, referenceId, movementType, note, conn,
+        undefined, unitCost, { skipBatchSync: false },
+      );
+    } else {
+      await updateStockAndRecordMovement(productId, qty, movementType, referenceId, movementType, note, conn);
+    }
   }
 
-  if (writeNegativeRowsFor) {
+  if (writeNegativeRowsFor && restoring.length > 0) {
     // ONE multi-row insert: a return on a remote DB pays per round trip.
-    const values = rows.map((r: any, i: number) => [
-      `${writeNegativeRowsFor}-C${i + 1}`,
-      writeNegativeRowsFor,
-      r.component_product_id,
-      r.component_product_name,
-      r.selling_unit_id,
-      r.selling_unit_name,
-      r.selling_unit_factor,
-      -(Number(r.quantity_base) * ratio),
-      r.cost_at_sale === null || r.cost_at_sale === undefined
-        ? null
-        : -(Number(r.cost_at_sale) * ratio),
-      null,
-    ]);
+    let n = 0;
+    const values = restoring.map((r: any) => {
+      const s = scale.get(r) as number;
+      return [
+        `${writeNegativeRowsFor}-C${isOwn(r) ? 0 : ++n}`,
+        writeNegativeRowsFor,
+        r.component_product_id,
+        r.component_product_name,
+        r.selling_unit_id,
+        r.selling_unit_name,
+        r.selling_unit_factor,
+        -(Number(r.quantity_base) * s),
+        r.cost_at_sale === null || r.cost_at_sale === undefined ? null : -(Number(r.cost_at_sale) * s),
+        null,
+      ];
+    });
     await conn.query(
       `INSERT INTO sale_item_package_components (
          id, sale_item_id, component_product_id, component_product_name,

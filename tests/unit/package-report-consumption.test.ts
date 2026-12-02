@@ -33,7 +33,7 @@ const SALE = `${P}SALE`;
 // other package tests, which insert TEST-PKG-* rows concurrently.
 const PRODUCTS = [PKG, A, B];
 const UNITS = [`${P}U-P`, `${P}U-A`, `${P}U-B`, `${P}U-BCASE`];
-const BATCHES = [`${P}BATCH-A`, `${P}BATCH-B`];
+const BATCHES = [`${P}BATCH-A`, `${P}BATCH-B`, `${P}BATCH-P`];
 const RECIPES = [`${P}R1`, `${P}R2`];
 
 async function cleanup() {
@@ -71,7 +71,9 @@ async function get(handler: (...a: any[]) => Promise<Response>, url: string, ctx
       'FROM sale_item_package_components pc',
       'JOIN sale_items si ON si.id = pc.sale_item_id',
       'JOIN sales_transactions st ON si.sale_id = st.id',
-      'WHERE 1 = 1',
+      'WHERE (1 = 1)',
+      // The package's own (wrapped) part is not component consumption.
+      'AND pc.component_product_id <> si.product_id',
     ]) assert.ok(frag.includes(part), `fragment has "${part}"`);
 
     // --- seed: package P = A x1 piece + B x1 case (12) -----------------------
@@ -125,6 +127,22 @@ async function get(handler: (...a: any[]) => Promise<Response>, url: string, ctx
       posTransId: `${P}RTN`,
       itemIndex: 0,
     });
+    // A second line on the same sale sells 1 package entirely from WRAPPED
+    // stock: its only snapshot row is the package's own part, which the
+    // reports must not count as component consumption (A and B unchanged, and
+    // the package's own sales-history counts the line once, not twice).
+    await conn.query(`UPDATE products SET stock = 1 WHERE id = ?`, [PKG]);
+    await insBatch(`${P}BATCH-P`, PKG, 1, 70);
+    const wrappedLine = await processSaleLeg(conn as any, {
+      item: { id: PKG, name: 'RC Noche Buena', quantity: 1, price: 999 },
+      saleId: SALE, itemIndex: 1, oversellBlock: true,
+    });
+    const [ownRows]: any = await conn.query(
+      `SELECT component_product_id FROM sale_item_package_components WHERE sale_item_id = ?`,
+      [wrappedLine.itemId],
+    );
+    assert.deepEqual(ownRows.map((r: any) => r.component_product_id), [PKG], 'the wrapped line snapshots only its own part');
+
     // A is now 1 in stock after the return; empty it so it reads as out of stock.
     await conn.query(`UPDATE products SET stock = 0 WHERE id IN (?, ?)`, [A, B]);
 
@@ -175,7 +193,8 @@ async function get(handler: (...a: any[]) => Promise<Response>, url: string, ctx
     const histPkg = await get(salesHistoryGET, `/api/products/${PKG}/sales-history?days=7`, {
       params: Promise.resolve({ id: PKG }),
     });
-    assert.equal(histPkg.data.total, 1, "sales-history: the package's own page shows its own package sales");
+    assert.equal(histPkg.data.total, 2,
+      "sales-history: the package's own page shows its own package sales (2 - 1 + 1), the wrapped line once");
 
     // --- A voided sale counts for nothing, exactly as its own lines ------------
     await conn.query(`UPDATE sales_transactions SET status = 'Voided' WHERE id = ?`, [SALE]);

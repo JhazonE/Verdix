@@ -17,7 +17,7 @@
 import assert from 'node:assert/strict';
 import { withTransaction } from '../../lib/mysql';
 import { processSaleLeg } from '../../lib/pos/process-sale-leg';
-import { unitCostExpr, lineCostExpr } from '../../lib/cost-of-sale';
+import { unitCostExpr, lineCostExpr, packageComponentUnitCostExpr } from '../../lib/cost-of-sale';
 
 const near = (a: unknown, b: number) => Math.abs(Number(a) - b) < 1e-6;
 
@@ -116,6 +116,68 @@ const near = (a: unknown, b: number) => Math.abs(Number(a) - b) < 1e-6;
         WHERE si.id = 'TEST-PKG-CF-PLAIN-LINE'`,
     );
     assert.ok(near(plain[0].unit_cost, 24), `non-package fallback unchanged: 4 × 6 = 24, got ${plain[0].unit_cost}`);
+
+    // --- The package's OWN (wrapped) part -------------------------------------
+    // Package W = M ×1 (no cost yet). W has 1 wrapped in stock; selling 2 takes
+    // 1 wrapped + assembles 1. The rebuilt-from-snapshots fallback is read
+    // directly (packageComponentUnitCostExpr) so a NULL is visible.
+    const fallbackOf = async (itemId: string) => {
+      const [rows]: any = await connection.query(
+        `SELECT ${packageComponentUnitCostExpr('si')} AS v FROM sale_items si WHERE si.id = ?`,
+        [itemId],
+      );
+      return rows[0].v === null ? null : Number(rows[0].v);
+    };
+    const sellTwo = async (pkgId: string, saleId: string) => {
+      await connection.query(
+        `INSERT INTO sales_transactions (id, total, created_at, updated_at) VALUES (?, 100, NOW(), NOW())`,
+        [saleId],
+      );
+      return processSaleLeg(connection, {
+        item: { id: pkgId, name: pkgId, quantity: 2, price: 50 },
+        saleId, itemIndex: 0, oversellBlock: false,
+      });
+    };
+    await insProduct('TEST-PKGRET-CF-M', 'PKGRET CF Mystery', 'standard', 10, null);
+    await insUnit('TEST-PKGRET-CF-U-M', 'TEST-PKGRET-CF-M', 1, 1);
+
+    // (a) Own part at UNKNOWN cost: a wrapped batch entered at 0 by an
+    //     adjustment (read as "cost unknown"). The fallback stays NULL — the own
+    //     part has no healing path (a package's products.cost is NULL) and a sum
+    //     of only the counter part would understate the cost — even after the
+    //     counter component's cost becomes known.
+    await insProduct('TEST-PKGRET-CF-W', 'PKGRET CF Unknown Basket', 'package', 1, null);
+    await insUnit('TEST-PKGRET-CF-U-W', 'TEST-PKGRET-CF-W', 1, 1);
+    await connection.query(
+      `INSERT INTO inventory_batches (id, product_id, received_date, quantity_in, quantity_remaining, unit_cost, selling_price, source_type, created_at, updated_at)
+       VALUES ('TEST-PKGRET-CF-BATCH-W', 'TEST-PKGRET-CF-W', CURDATE(), 1, 1, 0, 1, 'adjustment', NOW(), NOW())`,
+    );
+    await insRecipe('TEST-PKGRET-CF-R1', 'TEST-PKGRET-CF-W', 'TEST-PKGRET-CF-M', 'TEST-PKGRET-CF-U-M', 1, 1);
+    const w = await sellTwo('TEST-PKGRET-CF-W', 'TEST-PKGRET-CF-SALE-W');
+    assert.equal(w.costAtSale, null, 'unknown own part -> the line is NULL-costed');
+    const [ownW]: any = await connection.query(
+      `SELECT cost_at_sale FROM sale_item_package_components WHERE sale_item_id = ? AND component_product_id = 'TEST-PKGRET-CF-W'`,
+      [w.itemId],
+    );
+    assert.equal(ownW.length, 1, 'the own part was snapshotted');
+    assert.equal(ownW[0].cost_at_sale, null, 'at unknown cost');
+    assert.equal(await fallbackOf(w.itemId), null, 'own part unknown -> the fallback is NULL, not a partial sum');
+    await connection.query(`UPDATE products SET cost = 5 WHERE id = 'TEST-PKGRET-CF-M'`);
+    assert.equal(await fallbackOf(w.itemId), null,
+      'still NULL once the counter part is known: the own part never heals');
+
+    // (b) Own part at a KNOWN cost (₱70), counter part unknown at sale time: the
+    //     counter part heals through its product's current cost as before.
+    await connection.query(`UPDATE products SET cost = NULL WHERE id = 'TEST-PKGRET-CF-M'`);
+    await insProduct('TEST-PKGRET-CF-K', 'PKGRET CF Known Basket', 'package', 1, null);
+    await insUnit('TEST-PKGRET-CF-U-K', 'TEST-PKGRET-CF-K', 1, 1);
+    await insBatch('TEST-PKGRET-CF-BATCH-K', 'TEST-PKGRET-CF-K', 1, 70);
+    await insRecipe('TEST-PKGRET-CF-R2', 'TEST-PKGRET-CF-K', 'TEST-PKGRET-CF-M', 'TEST-PKGRET-CF-U-M', 1, 1);
+    const k = await sellTwo('TEST-PKGRET-CF-K', 'TEST-PKGRET-CF-SALE-K');
+    assert.equal(k.costAtSale, null, 'unknown counter part -> the line is NULL-costed');
+    assert.ok(near(await fallbackOf(k.itemId) as number, 35), 'known own part counts: 70 / 2 = 35');
+    await connection.query(`UPDATE products SET cost = 5 WHERE id = 'TEST-PKGRET-CF-M'`);
+    assert.ok(near(await fallbackOf(k.itemId) as number, 37.5), 'counter part heals: (70 + 5) / 2 = 37.5');
 
     throw new Error('__TEST_ROLLBACK__');
   }).catch((e: any) => {

@@ -194,15 +194,18 @@ export async function processReturnLeg(
     costAtSale,
   ]);
 
-  // A package line puts back the components its sale recorded (with negative
-  // snapshot rows under this return line) and never touches the package's own
-  // stock — a package holds none. The return line above keeps the ORIGINAL
-  // line's per-unit cost_at_sale, like any other return. With several original
-  // lines for the same package, the oldest one is used (as for the unit above).
+  // A package line puts back what its sale recorded (with negative snapshot
+  // rows under this return line): the package's own WRAPPED part first, at
+  // the cost it left, then the counter-assembled components for the rest (see
+  // restorePackageComponents). The package's stock is touched only through
+  // that own-part row, never by the generic restore below. The return line
+  // above keeps the ORIGINAL line's per-unit cost_at_sale, like any other
+  // return. With several original lines for the same package, the oldest one
+  // is used (as for the unit above).
   const restoredComponents = packageLine
     ? await restorePackageComponents(connection, {
         originalSaleItemId: packageLine.id,
-        ratio: returnedQty / packageLine.quantity,
+        returnedQty,
         movementType: 'return',
         referenceId: posTransId,
         note: `Return for Sale: ${saleId} (Package: ${item.productName})`,

@@ -78,9 +78,10 @@ export async function POST(request: NextRequest) {
 
             if (!stockAlreadyRestored && items && items.length > 0) {
                 for (const item of items) {
-                    // A package line puts back the components its sale recorded
-                    // (sale_item_package_components), never the package itself —
-                    // a package holds no stock. The snapshot, not today's recipe,
+                    // A package line puts back what its sale recorded
+                    // (sale_item_package_components): its own wrapped part to the
+                    // package, at the cost it left, and the counter-assembled
+                    // components to each component. The snapshot, not today's recipe,
                     // so a recipe edited since the sale cannot change the restore.
                     // has_package_components (read with the items, no extra round
                     // trip for an ordinary sale) only spares the helper's lookup.

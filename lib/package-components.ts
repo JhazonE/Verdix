@@ -221,6 +221,9 @@ export function applyPackageData(product: any, components: PackageComponent[]): 
  *    negative sale_items row, so a plain SUM nets returns out.
  *  - `sold_at` is the sale's date; `line_at` is the sale_items row's own
  *    created_at, which for a return is when it was returned.
+ *  - The package's OWN (wrapped) part — a snapshot row naming the line's own
+ *    product — is skipped: selling a pre-assembled basket consumed no
+ *    component, and the package's own sale is already its sale_items line.
  *
  * `where` must be the SAME condition list the caller applies to its ordinary
  * `sale_items` rows (aliases `si` and `st`: posSaleSql('st') plus its date
@@ -237,5 +240,6 @@ export function packageComponentLinesSql(where: string): string {
             FROM sale_item_package_components pc
             JOIN sale_items si ON si.id = pc.sale_item_id
             JOIN sales_transactions st ON si.sale_id = st.id
-           WHERE ${where}`;
+           WHERE (${where})
+             AND pc.component_product_id <> si.product_id`;
 }

@@ -119,9 +119,9 @@ export async function POST(
                 }
             }
 
-            // 2b. Every other invoice row. A package product never receives
-            // stock of its own: its row is skipped (one type query for all rows),
-            // its components were restored in 2a.
+            // 2b. Every other invoice row. A package's row is skipped (one type
+            // query for all rows): 2a already restored both its wrapped part and
+            // its components from the snapshot.
             if (!saleAlreadyVoided && items && items.length > 0) {
                 const [pkgRows]: any = await connection.query(
                     "SELECT id FROM products WHERE id IN (?) AND type = 'package'",

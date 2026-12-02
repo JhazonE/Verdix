@@ -43,6 +43,11 @@ export const factorExpr = (item: string): string =>
  *    so entering the missing cost later heals the line;
  *  - a component with neither contributes 0 (SUM skips NULL) rather than
  *    voiding the known components' cost.
+ *  - EXCEPT the package's own (wrapped) part — the snapshot row naming the
+ *    line's own product: when its cost is NULL the whole term is NULL. It has
+ *    no healing path (its "current cost" would be the package's products.cost,
+ *    NULL by design), and summing only the counter part would understate the
+ *    cost and freeze the margin too high.
  *
  * Snapshot rows are line totals, signed (a return's rows are negative, like
  * its quantity), so dividing by the line quantity gives the per-selling-unit
@@ -52,8 +57,10 @@ export const factorExpr = (item: string): string =>
  * nothing, yields NULL, and the chain falls through exactly as before.
  */
 export const packageComponentUnitCostExpr = (item: string): string =>
-  `((SELECT SUM(COALESCE(pc.cost_at_sale, cp.cost * pc.quantity_base))` +
+  `((SELECT CASE WHEN MAX(pc.component_product_id = psi.product_id AND pc.cost_at_sale IS NULL) = 1` +
+  ` THEN NULL ELSE SUM(COALESCE(pc.cost_at_sale, cp.cost * pc.quantity_base)) END` +
   ` FROM sale_item_package_components pc` +
+  ` JOIN sale_items psi ON psi.id = pc.sale_item_id` +
   ` LEFT JOIN products cp ON cp.id = pc.component_product_id` +
   ` WHERE pc.sale_item_id = ${item}.id) / NULLIF(${item}.quantity, 0))`;
 
