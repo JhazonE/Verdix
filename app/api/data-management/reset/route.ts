@@ -23,6 +23,9 @@ export async function POST(request: NextRequest) {
             'payment_details',
             'payment_audit_log',
             'sale_items',
+            // Package component snapshots of sale_items (FK-less, so TRUNCATE
+            // of sale_items would otherwise leave them orphaned).
+            'sale_item_package_components',
             'sales_transactions',
             'sales_order_items',
             'sales_orders',
@@ -183,6 +186,10 @@ export async function POST(request: NextRequest) {
              'inventory_transfer_items',
              'inventory_batches',
              'repackaging_logs',
+             // Package recipes and assembly history.
+             'product_package_components',
+             'package_assembly_logs',
+             'package_assembly_log_components',
              'product_price_levels',
              'product_selling_unit_price_levels',
              'product_selling_units',

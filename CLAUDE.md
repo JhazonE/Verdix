@@ -155,6 +155,35 @@ to it, matching the convention `actions.ts` established. `purchase-actions.ts` (
 `price-list-import.ts` (bulk price-list apply) were also found writing to the dropped
 `product_price_levels` table during this plan and fixed the same way.
 
+**Packages (bundles, `products.type = 'package'`)** — a package is a recipe
+(`product_package_components`: component product + selling unit + quantity) plus its own
+WRAPPED stock. Design: `docs/superpowers/specs/2026-12-02-package-assembly-design.md`.
+- **Two kinds of stock.** *Wrapped* = packages already assembled, stored in the package's own
+  `products.stock` and backed by its `inventory_batches` (assembly writes both; keep them equal).
+  *Derived* = whole packages the components could still supply. Sellable
+  `stock = wrapped + derived` (wrapped floored at 0). A sale takes wrapped first, then
+  counter-assembles the rest from components (`lib/pos/process-sale-leg.ts`).
+- **Snapshot contract.** Every package sale line writes `sale_item_package_components` rows:
+  `${itemId}-C0` is the OWN (wrapped) part — `component_product_id` = **the package's own id**,
+  `quantity_base` = packages taken from wrapped stock, `cost_at_sale` = its LINE total (NULL when
+  unknown, never 0) — and `-C1…` are the counter-assembled components. Rows are signed line
+  totals; a return files negative rows under its own line. "Is a package line" is decided ONLY by
+  the presence of snapshot rows, never by the product's current type.
+- **Voids and returns restore from the snapshot only** (`restorePackageComponents`), never the
+  current recipe. A return puts the wrapped part back FIRST (a returned basket is a finished
+  basket), then components for the rest; voids walk sold lines before return lines.
+- **`applyPackageData` is NOT idempotent** — it overwrites `stock` with wrapped + derived, so a
+  second call adds derived stock twice. It must run exactly once per freshly built row, on BOTH
+  product read paths (`products/actions.ts` `getProducts` and `MySqlProductRepository`).
+- **A package's `products.cost` is NULL by design** — never write one (imports skip it). Its real
+  cost comes from its batches (inventory valuation, `lib/inventory-value.ts`) and sale snapshots
+  (`lib/cost-of-sale.ts`, which heals an unknown wrapped cost from the current recipe). Stock
+  increases with no typed cost are batched at the component cost sum (`packageIncreaseUnitCost`).
+- **Refusals that stay:** purchase orders, transfers, repackaging/break-pack, bad orders,
+  exchanges and back-office sales refuse packages (`PACKAGE_STOCK_REFUSAL` /
+  `PACKAGE_SALES_REFUSAL`). Adjustments and stock counts are allowed (whole numbers only).
+  Low/out-of-stock lists exclude packages.
+
 **Approvals workflow** — A multi-level queue pattern used for purchase orders, stock counts, stock transfers, bad orders, and bulk adjustments. Items are inserted with `status='pending'`, moved through approval levels, then finalized to update actual stock/accounts.
 
 **POS (Point of Sale) — `/pos` route** — Fullscreen checkout UI. The Electron window is the primary deployment target. POS uses its own terminal/shift/cash-drawer management separate from the back-office UI. Checkout hits `POST /api/pos/checkout`.

@@ -115,7 +115,7 @@ class ProductSaveError extends Error {}
 
 const PRODUCT_TYPE_LOCKED_MESSAGE = 'This product already has sales; its type can no longer be changed.';
 const PACKAGE_RETYPE_WRAPPED_MESSAGE = 'This package still has wrapped stock. Disassemble it first.';
-const PACKAGE_WAREHOUSE_REQUIRED ='Pick the warehouse this package is sold from.';
+const PACKAGE_WAREHOUSE_REQUIRED = 'Pick the warehouse this package is sold from.';
 
 /**
  * A recipe quantity rounded to the 4 dp its DECIMAL(12,4) column stores.
