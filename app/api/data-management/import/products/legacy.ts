@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/mysql';
 import Papa from 'papaparse';
 import { v4 as uuidv4 } from 'uuid';
+import { isPackage } from '@/lib/product-type';
 import { ensureCategoryExists, ensureBrandExists, ensureSubcategoryExists, ensureUnitOfMeasureExists } from '@/lib/ensure-lookup-values';
 
 // Legacy multipart CSV import, kept for backward compatibility. The wizard uses the JSON path.
@@ -45,17 +46,26 @@ export async function legacyProductCsvImport(request: NextRequest) {
         // this file's own CSV export never even names as a required column.
         let existing: any = null;
         if (barcode) {
-          [existing] = await query('SELECT id FROM products WHERE barcode = ? LIMIT 1', [barcode]);
+          [existing] = await query('SELECT id, type FROM products WHERE barcode = ? LIMIT 1', [barcode]);
         }
         if (!existing) {
-          [existing] = await query('SELECT id FROM products WHERE name = ? LIMIT 1', [p.name]);
+          [existing] = await query('SELECT id, type FROM products WHERE name = ? LIMIT 1', [p.name]);
         }
         if (existing) {
+          // A PACKAGE keeps its cost and stock. Its cost is NULL by design (its
+          // real cost comes from its batches/components), and its stock is
+          // wrapped stock backed by inventory_batches — an absolute write here,
+          // with no lock, movement or batch, would desynchronise the two. Same
+          // rule as the JSON path (route.ts); price and the rest still update.
+          const pkg = isPackage(existing);
           await query(
             `UPDATE products SET name=?, barcode=?, description=?, category=?, brand=?, subcategory=?, unit_of_measure=?,
-               cost=?, price=?, stock=?, reorder_point=?, parent_id=?, updated_at=NOW() WHERE id=?`,
+               ${pkg ? '' : 'cost=?, '}price=?, ${pkg ? '' : 'stock=?, '}reorder_point=?, parent_id=?, updated_at=NOW() WHERE id=?`,
             [p.name, barcode, p.description || '', p.category || 'General', p.brand || null, p.subcategory || null,
-              p.unit || 'pcs', parseFloat(p.cost_price) || 0, parseFloat(p.selling_price) || 0, parseFloat(p.stock_quantity) || 0,
+              p.unit || 'pcs',
+              ...(pkg ? [] : [parseFloat(p.cost_price) || 0]),
+              parseFloat(p.selling_price) || 0,
+              ...(pkg ? [] : [parseFloat(p.stock_quantity) || 0]),
               parseFloat(p.reorder_point) || 0, p.parent_id || null, existing.id],
           );
           updateCount++;
