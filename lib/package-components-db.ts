@@ -397,8 +397,19 @@ export async function restorePackageComponents(
   const badRatio = (value: unknown) =>
     new Error(`Invalid restore ratio for package line ${originalSaleItemId}: ${value}`);
 
-  // How much of each row to put back, as a multiple of its quantity_base.
-  const scale = new Map<any, number>();
+  // How much of each row to put back, as a fraction num/den of its
+  // quantity_base. Kept as a fraction and applied as (value × num) / den, so a
+  // whole result stays whole: e.g. 3 × (1 / 3) can land a hair off 1 in
+  // floating point, while (3 × 1) / 3 is exactly 1.
+  const scale = new Map<any, { num: number; den: number }>();
+  const ratioOf = (r: any) => {
+    const s = scale.get(r);
+    return s ? s.num / s.den : 0;
+  };
+  const scaled = (value: number, r: any) => {
+    const s = scale.get(r) as { num: number; den: number };
+    return (value * s.num) / s.den;
+  };
   if (returnedQty !== undefined) {
     if (!Number.isFinite(returnedQty) || returnedQty <= 0) throw badRatio(returnedQty);
     const own = rows.filter(isOwn);
@@ -409,11 +420,15 @@ export async function restorePackageComponents(
       // No wrapped part: the pure-ratio behaviour from before packages held stock.
       const pureRatio = returnedQty / lineQty;
       if (!Number.isFinite(pureRatio) || pureRatio <= 0) throw badRatio(pureRatio);
-      for (const r of rows) scale.set(r, pureRatio);
+      for (const r of rows) scale.set(r, { num: returnedQty, den: lineQty });
     } else {
       const ownSold = own.reduce((s: number, r: any) => s + Number(r.quantity_base), 0);
       // What earlier returns of this sale and product already took back from
       // the own part: their negative own rows (own = the return line's product).
+      // This plain read is only race-free because the CALLER holds
+      // `SELECT … FROM sales_transactions WHERE id = ? FOR UPDATE` on the
+      // original sale (both return routes do), which serialises concurrent
+      // returns of the same sale. A new caller must take that lock too.
       const [prior]: any = await conn.query(
         `SELECT COALESCE(SUM(-pc.quantity_base), 0) AS returned
            FROM sale_item_package_components pc
@@ -426,19 +441,19 @@ export async function restorePackageComponents(
       // With no counter part to take the rest, the whole return is the own part.
       const ownBack = counter.length === 0 ? returnedQty : Math.min(returnedQty, ownRemaining);
       const rest = returnedQty - ownBack;
-      if (ownSold > 0) for (const r of own) scale.set(r, ownBack / ownSold);
+      if (ownSold > 0) for (const r of own) scale.set(r, { num: ownBack, den: ownSold });
       if (rest > 0) {
         const counterRatio = rest / (lineQty - ownSold);
         if (!Number.isFinite(counterRatio) || counterRatio <= 0) throw badRatio(counterRatio);
-        for (const r of counter) scale.set(r, counterRatio);
+        for (const r of counter) scale.set(r, { num: rest, den: lineQty - ownSold });
       }
     }
   } else {
     if (ratio === undefined || !Number.isFinite(ratio) || ratio <= 0) throw badRatio(ratio);
-    for (const r of rows) scale.set(r, ratio);
+    for (const r of rows) scale.set(r, { num: ratio, den: 1 });
   }
 
-  const restoring = rows.filter((r: any) => (scale.get(r) ?? 0) > 0 && Number(r.quantity_base) !== 0);
+  const restoring = rows.filter((r: any) => ratioOf(r) > 0 && Number(r.quantity_base) !== 0);
 
   const productIds = Array.from(new Set(restoring.map((r: any) => String(r.component_product_id))));
   const alive = new Set<string>();
@@ -461,7 +476,7 @@ export async function restorePackageComponents(
       );
       continue;
     }
-    const qty = Number(r.quantity_base) * (scale.get(r) as number);
+    const qty = scaled(Number(r.quantity_base), r);
     if (isOwn(r)) {
       // The wrapped part re-enters stock at the per-unit cost it left at: a
       // positive 'adjustment'/'return' creates the batch at the override. An
@@ -485,7 +500,6 @@ export async function restorePackageComponents(
     // ONE multi-row insert: a return on a remote DB pays per round trip.
     let n = 0;
     const values = restoring.map((r: any) => {
-      const s = scale.get(r) as number;
       return [
         `${writeNegativeRowsFor}-C${isOwn(r) ? 0 : ++n}`,
         writeNegativeRowsFor,
@@ -494,8 +508,8 @@ export async function restorePackageComponents(
         r.selling_unit_id,
         r.selling_unit_name,
         r.selling_unit_factor,
-        -(Number(r.quantity_base) * s),
-        r.cost_at_sale === null || r.cost_at_sale === undefined ? null : -(Number(r.cost_at_sale) * s),
+        -scaled(Number(r.quantity_base), r),
+        r.cost_at_sale === null || r.cost_at_sale === undefined ? null : -scaled(Number(r.cost_at_sale), r),
         null,
       ];
     });

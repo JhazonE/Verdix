@@ -202,6 +202,12 @@ export async function processReturnLeg(
   // above keeps the ORIGINAL line's per-unit cost_at_sale, like any other
   // return. With several original lines for the same package, the oldest one
   // is used (as for the unit above).
+  //
+  // How much of the wrapped part earlier returns already took back is a plain
+  // read inside restorePackageComponents. It relies on the caller holding
+  // `SELECT … FROM sales_transactions WHERE id = ? FOR UPDATE` on this sale
+  // (app/api/sales/returns and app/api/sales/exchanges both do), so two
+  // returns of the same sale cannot both read the same "already returned".
   const restoredComponents = packageLine
     ? await restorePackageComponents(connection, {
         originalSaleItemId: packageLine.id,

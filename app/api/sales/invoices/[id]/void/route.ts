@@ -105,7 +105,11 @@ export async function POST(
                     `SELECT si.id, si.product_name FROM sale_items si
                       WHERE si.sale_id = ?
                         AND EXISTS (SELECT 1 FROM sale_item_package_components sipc
-                                     WHERE sipc.sale_item_id = si.id)`,
+                                     WHERE sipc.sale_item_id = si.id)
+                      -- Sold lines before return lines, as the POS void does: a
+                      -- returned wrapped part is taken back only after the sale's
+                      -- own restore has re-added it.
+                      ORDER BY si.quantity DESC, si.created_at, si.id`,
                     [linkedSale.id]
                 );
                 for (const line of packageLines || []) {

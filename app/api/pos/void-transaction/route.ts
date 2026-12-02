@@ -71,7 +71,12 @@ export async function POST(request: NextRequest) {
                 `SELECT id, product_id, product_name, quantity, selling_unit_factor,
                         EXISTS (SELECT 1 FROM sale_item_package_components sipc
                                  WHERE sipc.sale_item_id = sale_items.id) AS has_package_components
-                   FROM sale_items WHERE sale_id = ?`,
+                   FROM sale_items WHERE sale_id = ?
+                  -- Sold (positive) lines before return (negative) lines: a
+                  -- package sale's restore must re-add its wrapped part BEFORE a
+                  -- return row takes back what that return put in, or the
+                  -- return's decrease could hit a batch already consumed.
+                  ORDER BY quantity DESC, created_at, id`,
                 [saleId]
             );
             console.log('void-transaction: Found items:', items?.length || 0);
