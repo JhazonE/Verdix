@@ -18,14 +18,26 @@ const stamp = Date.now();
 const WH = `${P}WH`;
 const WH2 = `${P}WH2`;
 
+// Deletes by EXACT primary key, found by a plain (non-locking) read first. A
+// locking `DELETE ... WHERE x LIKE 'TEST-PKG6-%'` range-scans the index and
+// next-key-locks the rows just past the range — which belong to other unit
+// tests running concurrently in their own open transactions (TEST-PKGASM-,
+// TEST-PKGWRAP-, ...). That deadlocked the shared runner. Point deletes on
+// the primary key lock only this test's own rows.
+async function deleteByIds(table: string, where: string, params: unknown[]) {
+  const rows: any = await query(`SELECT id FROM ${table} WHERE ${where}`, params);
+  const ids = (rows || []).map((r: any) => r.id);
+  if (ids.length > 0) await query(`DELETE FROM ${table} WHERE id IN (?)`, [ids]);
+}
+
 async function cleanup() {
   // product_package_components cascades from the package; selling units
   // cascade from their product. Components first so no FK blocks anything.
-  await query(`DELETE FROM product_package_components WHERE package_product_id LIKE ? OR component_product_id LIKE ?`, [`${P}%`, `${P}%`]);
-  await query(`DELETE FROM sale_items WHERE id LIKE ?`, [`${P}%`]);
-  await query(`DELETE FROM sales_transactions WHERE id LIKE ?`, [`${P}%`]);
-  await query(`DELETE FROM products WHERE id LIKE ?`, [`${P}%`]);
-  await query(`DELETE FROM warehouses WHERE id LIKE ?`, [`${P}%`]);
+  await deleteByIds('product_package_components', 'package_product_id LIKE ? OR component_product_id LIKE ?', [`${P}%`, `${P}%`]);
+  await deleteByIds('sale_items', 'id LIKE ?', [`${P}%`]);
+  await deleteByIds('sales_transactions', 'id LIKE ?', [`${P}%`]);
+  await deleteByIds('products', 'id LIKE ?', [`${P}%`]);
+  await deleteByIds('warehouses', 'id LIKE ?', [`${P}%`]);
 }
 
 const insProduct = (id: string, name: string, type: string, wh: string, cost: number | null) =>

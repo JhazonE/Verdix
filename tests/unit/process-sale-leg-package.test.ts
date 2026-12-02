@@ -346,6 +346,249 @@ const near = (a: unknown, b: number) => Math.abs(Number(a) - b) < 1e-6;
     );
     assert.equal(await stockOf('TEST-PKG-SL-A2'), a2BeforeFrac, 'no component was deducted before the refusal');
 
+    // =======================================================================
+    // Wrapped (assembled) package stock sells FIRST; only the remainder is
+    // assembled at the counter from components. Ids: TEST-PKGWRAP-.
+    // =======================================================================
+    const insWrappedBatch = (id: string, productId: string, qty: number, unitCost: number) =>
+      connection.query(
+        `INSERT INTO inventory_batches (id, product_id, received_date, quantity_in, quantity_remaining, unit_cost, selling_price, source_type, created_at, updated_at)
+         VALUES (?, ?, CURDATE(), ?, ?, ?, 1, 'adjustment', NOW(), NOW())`,
+        [id, productId, qty, qty, unitCost],
+      );
+    /**
+     * A package `TEST-PKGWRAP-<key>` = A ×1 piece (cost 40) + B ×1 case of 12
+     * (cost 2.5/piece), i.e. 70 per package from components, with `wrapped`
+     * own stock covered by a wrapped batch of `batchQty` at `batchCost`.
+     */
+    const seedWrapped = async (
+      key: string,
+      o: {
+        wrapped: number; batchQty?: number; batchCost?: number;
+        aAvailability?: string | null; ownAvailability?: string | null; recipe?: boolean;
+      },
+    ) => {
+      const P = `TEST-PKGWRAP-${key}`;
+      const A = `TEST-PKGWRAP-${key}-A`;
+      const B = `TEST-PKGWRAP-${key}-B`;
+      await insProduct(P, `Wrap ${key}`, 'package', o.wrapped, null, o.ownAvailability ?? null);
+      await insUnit(`${P}-U`, P, 'Piece', 1, 1);
+      if ((o.batchQty ?? o.wrapped) > 0) {
+        await insWrappedBatch(`${P}-WB`, P, o.batchQty ?? o.wrapped, o.batchCost ?? 70);
+      }
+      if (o.recipe !== false) {
+        await insProduct(A, `Wrap ${key} Spaghetti`, 'standard', 10, 40, o.aAvailability ?? null);
+        await insUnit(`${A}-U`, A, 'Piece', 1, 1);
+        await insBatch(`${A}-BATCH`, A, 10, 40);
+        await insProduct(B, `Wrap ${key} Sauce`, 'standard', 48, 2.5);
+        await insUnit(`${B}-U`, B, 'Piece', 1, 1);
+        await insUnit(`${B}-UCASE`, B, 'Case', 12, 0);
+        await insBatch(`${B}-BATCH`, B, 48, 2.5);
+        await insRecipe(`${P}-R1`, P, A, `${A}-U`, 1, 1);
+        await insRecipe(`${P}-R2`, P, B, `${B}-UCASE`, 1, 2);
+      }
+      return { P, A, B, name: `Wrap ${key}` };
+    };
+    /** Sells one line through the real checkout path: lock + prefetch + leg. */
+    const checkoutLine = async (P: string, name: string, qty: number, saleId: string, oversellBlock = true) => {
+      await insSale(saleId);
+      const lockedW = await lockCartProducts(connection, [{ id: P, type: 'package', quantity: qty }]);
+      return processSaleLeg(connection, {
+        item: { id: P, name, quantity: qty, price: 999 },
+        saleId, itemIndex: 0, oversellBlock,
+        prefetched: { products: lockedW.products, baseUnits: lockedW.baseUnits, packageComponents: lockedW.packageComponents },
+      });
+    };
+    const snapshotsOf = async (itemId: string) => {
+      const [rows]: any = await connection.query(
+        `SELECT id, component_product_id, component_product_name, selling_unit_id, selling_unit_name,
+                selling_unit_factor, quantity_base, cost_at_sale, batch_source
+           FROM sale_item_package_components WHERE sale_item_id = ? ORDER BY id`,
+        [itemId],
+      );
+      return rows as any[];
+    };
+    const lineCost = async (itemId: string) => {
+      const [rows]: any = await connection.query('SELECT cost_at_sale FROM sale_items WHERE id = ?', [itemId]);
+      return rows[0].cost_at_sale;
+    };
+
+    // --- sell 2 of wrapped 3: all from the package's own stock -------------
+    {
+      const w = await seedWrapped('ALL', { wrapped: 3 });
+      const sale = 'TEST-PKGWRAP-SALE-ALL';
+      const r2 = await checkoutLine(w.P, w.name, 2, sale);
+      assert.equal(await stockOf(w.P), 1, 'wrapped: 3 - 2');
+      assert.equal(await stockOf(w.A), 10, 'A untouched when wrapped stock covers the line');
+      assert.equal(await stockOf(w.B), 48, 'B untouched when wrapped stock covers the line');
+      const snaps = await snapshotsOf(r2.itemId);
+      assert.equal(snaps.length, 1, `only the own-part snapshot row, got ${snaps.length}`);
+      const c0 = snaps[0];
+      assert.equal(c0.id, `${r2.itemId}-C0`);
+      assert.equal(c0.component_product_id, w.P, "the own part names the package itself");
+      assert.equal(c0.component_product_name, w.name);
+      assert.equal(c0.selling_unit_id, `${w.P}-U`, "the package's base unit");
+      assert.equal(c0.selling_unit_name, 'Piece');
+      assert.ok(near(c0.selling_unit_factor, 1));
+      assert.ok(near(c0.quantity_base, 2));
+      assert.ok(near(c0.cost_at_sale, 140), `own part line total 2×70 = 140, got ${c0.cost_at_sale}`);
+      assert.equal(JSON.parse(c0.batch_source)[0].batchId, `${w.P}-WB`, 'own part records its FIFO split');
+      assert.ok(near(await lineCost(r2.itemId), 70), 'cost_at_sale per unit 70');
+      assert.ok(near(r2.costAtSale, 70));
+      const [mv]: any = await connection.query(
+        `SELECT product_id, quantity_change, notes FROM stock_movements WHERE reference_id = ? AND movement_type = 'sale'`,
+        [sale],
+      );
+      assert.equal(mv.length, 1, 'one sale movement: the package');
+      assert.equal(mv[0].product_id, w.P);
+      assert.ok(near(mv[0].quantity_change, -2));
+      assert.equal(mv[0].notes, `POS Sale: ${sale} (wrapped Package: ${w.name})`);
+      const [wb]: any = await connection.query('SELECT quantity_remaining FROM inventory_batches WHERE id = ?', [`${w.P}-WB`]);
+      assert.ok(near(wb[0].quantity_remaining, 1), 'the wrapped batch is drawn down FIFO');
+    }
+
+    // --- sell 5 of wrapped 3: 3 wrapped + 2 counter-assembled --------------
+    {
+      const w = await seedWrapped('SPLIT', { wrapped: 3 });
+      const r5 = await checkoutLine(w.P, w.name, 5, 'TEST-PKGWRAP-SALE-SPLIT');
+      assert.equal(await stockOf(w.P), 0, 'wrapped: 3 - 3');
+      assert.equal(await stockOf(w.A), 8, 'A: 10 - 2×1');
+      assert.equal(await stockOf(w.B), 24, 'B: 48 - 2×12');
+      const snaps = await snapshotsOf(r5.itemId);
+      assert.deepEqual(snaps.map((s) => s.id), [`${r5.itemId}-C0`, `${r5.itemId}-C1`, `${r5.itemId}-C2`]);
+      assert.equal(snaps[0].component_product_id, w.P);
+      assert.ok(near(snaps[0].quantity_base, 3));
+      assert.ok(near(snaps[0].cost_at_sale, 210));
+      assert.equal(snaps[1].component_product_id, w.A);
+      assert.ok(near(snaps[1].quantity_base, 2));
+      assert.ok(near(snaps[1].cost_at_sale, 80));
+      assert.equal(snaps[2].component_product_id, w.B);
+      assert.ok(near(snaps[2].quantity_base, 24));
+      assert.ok(near(snaps[2].cost_at_sale, 60));
+      assert.ok(near(await lineCost(r5.itemId), (3 * 70 + 2 * 70) / 5), 'line cost averages both parts');
+    }
+
+    // --- wrapped stock 0 (or negative): today's behaviour, no C0 row -------
+    {
+      const w = await seedWrapped('NEG', { wrapped: -2, batchQty: 0 });
+      const rn = await checkoutLine(w.P, w.name, 1, 'TEST-PKGWRAP-SALE-NEG');
+      assert.equal(await stockOf(w.P), -2, 'a negative wrapped figure is not touched');
+      assert.equal(await stockOf(w.A), 9);
+      const snaps = await snapshotsOf(rn.itemId);
+      assert.deepEqual(snaps.map((s) => s.component_product_id), [w.A, w.B], 'components only, no C0');
+    }
+
+    // --- wrapped batch cost unknown (0, 'adjustment') -> line cost NULL ----
+    {
+      const w = await seedWrapped('UNK', { wrapped: 2, batchCost: 0 });
+      const ru = await checkoutLine(w.P, w.name, 1, 'TEST-PKGWRAP-SALE-UNK');
+      assert.equal(ru.costAtSale, null, 'unknown wrapped cost -> unknown line cost');
+      assert.equal(await lineCost(ru.itemId), null, 'stored NULL, never 0');
+      const snaps = await snapshotsOf(ru.itemId);
+      assert.equal(snaps.length, 1);
+      assert.equal(snaps[0].cost_at_sale, null, 'own-part snapshot NULL, never 0');
+    }
+
+    // --- guard: a component Unavailable blocks only the counter part -------
+    {
+      const w = await seedWrapped('BLK', { wrapped: 3, aAvailability: 'Unavailable' });
+      await lockCartProducts(connection, [{ id: w.P, type: 'package', quantity: 2 }]);
+      await lockCartProducts(connection, [{ id: w.P, type: 'package', quantity: 3 }]);
+      await assert.rejects(
+        () => lockCartProducts(connection, [{ id: w.P, type: 'package', quantity: 4 }]),
+        (e: any) => {
+          assert.equal(e.productUnavailable, true);
+          assert.ok(String(e.message).includes(`Wrap BLK Spaghetti`), `names the component: ${e.message}`);
+          return true;
+        },
+      );
+      // Two lines of the same package are judged on their combined quantity.
+      await assert.rejects(
+        () => lockCartProducts(connection, [
+          { id: w.P, type: 'package', quantity: 2 },
+          { id: w.P, type: 'package', quantity: 2 },
+        ]),
+        (e: any) => e.productUnavailable === true && String(e.message).includes('Wrap BLK Spaghetti'),
+      );
+      // processSaleLeg (the backstop) sells the wrapped part too.
+      const rb = await checkoutLine(w.P, w.name, 2, 'TEST-PKGWRAP-SALE-BLK');
+      assert.equal(await stockOf(w.P), 1);
+      assert.equal(await stockOf(w.A), 10, 'the unavailable component is not touched');
+      // ...but refuses a line that needs the counter part.
+      await insSale('TEST-PKGWRAP-SALE-BLK2');
+      await assert.rejects(
+        () => processSaleLeg(connection, {
+          item: { id: w.P, name: w.name, quantity: 2, price: 999 },
+          saleId: 'TEST-PKGWRAP-SALE-BLK2', itemIndex: 0, oversellBlock: true,
+        }),
+        (e: any) => e.productUnavailable === true && String(e.message).includes('Wrap BLK Spaghetti'),
+      );
+      assert.ok(rb.isPackageItem);
+
+      const own = await seedWrapped('OWN', { wrapped: 3, ownAvailability: 'Unavailable' });
+      await assert.rejects(
+        () => lockCartProducts(connection, [{ id: own.P, type: 'package', quantity: 1 }]),
+        (e: any) => e.productUnavailable === true && String(e.message).includes('Wrap OWN'),
+      );
+    }
+
+    // --- empty recipe + wrapped 5: 5 sells, 6 is refused --------------------
+    {
+      const w = await seedWrapped('EMPTY', { wrapped: 5, recipe: false });
+      await assert.rejects(
+        () => lockCartProducts(connection, [{ id: w.P, type: 'package', quantity: 6 }]),
+        (e: any) => {
+          assert.equal(e.productUnavailable, true);
+          assert.equal(e.message, 'Wrap EMPTY has no contents set up and cannot be sold.');
+          return true;
+        },
+      );
+      const re = await checkoutLine(w.P, w.name, 5, 'TEST-PKGWRAP-SALE-EMPTY');
+      assert.equal(await stockOf(w.P), 0);
+      assert.equal((await snapshotsOf(re.itemId)).length, 1, 'own part only');
+      await insSale('TEST-PKGWRAP-SALE-EMPTY2');
+      await assert.rejects(
+        () => processSaleLeg(connection, {
+          item: { id: w.P, name: w.name, quantity: 1, price: 999 },
+          saleId: 'TEST-PKGWRAP-SALE-EMPTY2', itemIndex: 0, oversellBlock: true,
+        }),
+        /Wrap EMPTY has no components/,
+      );
+    }
+
+    // --- oversell-blocked: wrapped batch exhausted mid-line ----------------
+    {
+      const w = await seedWrapped('EXH', { wrapped: 3, batchQty: 1 });
+      await assert.rejects(
+        () => checkoutLine(w.P, w.name, 2, 'TEST-PKGWRAP-SALE-EXH'),
+        (e: any) => {
+          assert.ok(String(e.message).startsWith('Batch stock exhausted'), `keeps the prefix: ${e.message}`);
+          assert.ok(String(e.message).includes('Wrap EXH'), `names the package: ${e.message}`);
+          return true;
+        },
+      );
+    }
+
+    // --- same package on two lines: the second line sees the first's deduction
+    {
+      const w = await seedWrapped('TWO', { wrapped: 3 });
+      const sale = 'TEST-PKGWRAP-SALE-TWO';
+      await insSale(sale);
+      const cartTwo = [
+        { id: w.P, name: w.name, quantity: 2, price: 999, type: 'package' },
+        { id: w.P, name: w.name, quantity: 2, price: 999, type: 'package' },
+      ];
+      const lockedTwo = await lockCartProducts(connection, cartTwo);
+      for (let i = 0; i < cartTwo.length; i++) {
+        await processSaleLeg(connection, {
+          item: cartTwo[i], saleId: sale, itemIndex: i, oversellBlock: true,
+          prefetched: { products: lockedTwo.products, baseUnits: lockedTwo.baseUnits, packageComponents: lockedTwo.packageComponents },
+        });
+      }
+      assert.equal(await stockOf(w.P), 0, 'wrapped 3: 2 on line 1, 1 on line 2 — never negative');
+      assert.equal(await stockOf(w.A), 9, 'line 2 counter-assembles exactly 1');
+    }
+
     throw new Error('__TEST_ROLLBACK__');
   }).catch((e: any) => {
     if (e.message !== '__TEST_ROLLBACK__') throw e;

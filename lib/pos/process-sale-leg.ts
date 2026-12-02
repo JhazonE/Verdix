@@ -7,7 +7,8 @@ import { isService, isPackage } from '../product-type';
 import { toCents } from '../line-allocation';
 import { productUnavailableMessage } from '../product-availability';
 import {
-  componentQtyBase, packageBlockingComponent, packageWholeQuantityMessage, type PackageComponent,
+  componentQtyBase, packageBlockingComponent, packageWholeQuantityMessage, splitPackageSale,
+  type PackageComponent,
 } from '../package-components';
 import { loadPackageComponents } from '../package-components-db';
 
@@ -114,6 +115,9 @@ export async function processSaleLeg(
   let unitId: string | null = item.sellingUnitId ?? null;
   let unitName: string | null = item.sellingUnitName ?? null;
   let factor = Number(item.sellingUnitFactor ?? 0);
+  // Set when the line's unit was resolved FROM the base unit (so a package's
+  // own-part snapshot can reuse it without another lookup).
+  let resolvedBase: SellingUnit | null = null;
 
   if (soldProd && !itemIsService) {
     if (!unitId || !Number.isFinite(factor) || factor <= 0) {
@@ -132,6 +136,7 @@ export async function processSaleLeg(
       unitId = base.id;
       unitName = base.name;
       factor = base.factor;
+      resolvedBase = base;
     }
   } else if (!Number.isFinite(factor) || factor <= 0) {
     unitId = unitId ?? null;
@@ -156,11 +161,11 @@ export async function processSaleLeg(
     costAtSale = soldProd?.cost != null ? parseFloat(soldProd.cost) : null;
     batchSource = null;
   } else if (itemIsPackage) {
-    // A package has no stock or batches of its own: its components are
-    // deducted below, AFTER the sale_items row exists (the component snapshot
-    // rows reference it), and its cost is set from theirs. batch_source stays
-    // NULL on the package line — each component row carries its own split, and
-    // a package-level split would be read by batch analysis as the package's.
+    // A package line is deducted below by sellPackage, AFTER the sale_items
+    // row exists (the snapshot rows reference it): its own wrapped stock
+    // first, the rest from its components; its cost is set from those parts.
+    // batch_source stays NULL on the package line — each snapshot row carries
+    // its own split.
   } else {
     try {
       const deduction = await deductFromBatches(item.id, qtyInBase, oversellBlock, connection as any);
@@ -214,13 +219,23 @@ export async function processSaleLeg(
   ]);
 
   if (itemIsPackage) {
-    costAtSale = await sellPackageComponents(connection, {
-      packageId: String(soldProd.id),
+    const packageId = String(soldProd.id);
+    costAtSale = await sellPackage(connection, {
+      packageId,
       packageName: item.name,
       itemId,
       saleId,
       packageQty: qtyInBase,
       lineQty: soldQty,
+      wrappedStockHint: Number(soldProd.stock) || 0,
+      ownUnit: async () => {
+        if (resolvedBase) return resolvedBase;
+        const base = prefetched?.baseUnits?.get(packageId) ?? (await getBaseUnit(packageId, connection));
+        if (!base) {
+          throw new Error(`Product ${packageId} has no base selling unit — cannot record this sale.`);
+        }
+        return base;
+      },
       oversellBlock,
       prefetched: prefetched?.packageComponents,
     });
@@ -244,16 +259,24 @@ export async function processSaleLeg(
 }
 
 /**
- * Deducts every component of a package line through the same FIFO + stock
- * movement path a standard line uses, snapshots each into
- * sale_item_package_components, and sets the package line's cost_at_sale.
+ * Sells a package line of `packageQty` packages. Wrapped (pre-assembled) stock
+ * sells first; only the remainder is assembled at the counter from components:
  *
- * Returns that cost PER SELLING UNIT (sale_items.cost_at_sale is per unit, like
- * price): the components' line totals summed, divided by the line quantity.
- * NULL when any component's cost is unknown — a partial sum would understate
- * the cost and freeze the margin too high (see the 0-vs-NULL rule above).
+ *  1. fromStock = min(Q, max(W, 0)) is deducted from the package's OWN batches
+ *     (FIFO) and stock, and snapshotted as row `-C0` naming the package itself.
+ *  2. fromComponents = Q − fromStock deducts every component through the same
+ *     FIFO + stock movement path a standard line uses, one snapshot row each
+ *     (`-C1…`, unchanged from before packages had stock).
+ *
+ * The snapshot rows are what voids and returns restore from, so both parts go
+ * back where they came from through the one mechanism.
+ *
+ * Returns the line's cost PER SELLING UNIT (sale_items.cost_at_sale is per
+ * unit, like price): both parts' line totals summed, divided by the line
+ * quantity. NULL when any part's cost is unknown — a partial sum would
+ * understate the cost and freeze the margin too high (see the 0-vs-NULL rule).
  */
-async function sellPackageComponents(
+async function sellPackage(
   connection: mysql.PoolConnection,
   p: {
     packageId: string;
@@ -264,29 +287,17 @@ async function sellPackageComponents(
     packageQty: number;
     /** The line quantity, in the selling unit the line was sold in. */
     lineQty: number;
+    /**
+     * products.stock of the package from the row processSaleLeg already has
+     * (checkout's locked prefetch). Re-checked below against a locked read.
+     */
+    wrappedStockHint: number;
+    /** The package's base selling unit, for the own-part snapshot row. */
+    ownUnit: () => Promise<SellingUnit>;
     oversellBlock: boolean;
     prefetched?: Map<string, PackageComponent[]>;
   },
 ): Promise<number | null> {
-  const components =
-    p.prefetched?.get(p.packageId) ??
-    (await loadPackageComponents([p.packageId], connection)).get(p.packageId) ??
-    [];
-
-  // Fail closed: a package with no recipe would sell while deducting nothing.
-  if (components.length === 0) {
-    throw new Error(`Package ${p.packageName} has no components — cannot record this sale.`);
-  }
-  // Checkout already refuses these inside its locks; this guards any other
-  // caller. An orphaned recipe row (deleted product or unit) is reported as
-  // Unavailable by loadPackageComponents, so it lands here too.
-  const blocking = packageBlockingComponent(components);
-  if (blocking) {
-    const err: any = new Error(productUnavailableMessage(blocking));
-    err.productUnavailable = true;
-    throw err;
-  }
-
   // Whole packages only (checkout refuses this first; this backstops any
   // other caller): a return restores whole packages.
   if (!Number.isInteger(p.packageQty)) {
@@ -294,19 +305,122 @@ async function sellPackageComponents(
     err.productUnavailable = true;
     throw err;
   }
-  // Fail closed, BEFORE anything is deducted: a component that draws nothing
-  // (a quantity that rounded to 0, a corrupt row) would sell the package
-  // while leaving that component's stock untouched.
-  const qtyBases = components.map((c) => componentQtyBase(c, p.packageQty));
-  for (let n = 0; n < components.length; n++) {
-    if (!(Number.isFinite(qtyBases[n]) && qtyBases[n] > 0)) {
-      throw new Error(
-        `Package ${p.packageName}: component ${components[n].componentName} draws no stock (quantity ${components[n].quantity}) — cannot record this sale.`,
-      );
+
+  // Wrapped stock W. The hint comes from the prefetched row, which can be
+  // STALE within one checkout: the same package on two cart lines shares one
+  // prefetched row, so line 2 would still see the stock line 1 just sold.
+  // Re-read it under the row lock (checkout already holds it, so this cannot
+  // block or deadlock). Within a sale, stock only ever goes DOWN, so a hint of
+  // 0 or less already proves fromStock = 0 and the read is skipped — a package
+  // with no wrapped stock makes exactly the queries it made before.
+  let wrapped = p.wrappedStockHint;
+  if (wrapped > 0) {
+    const [rows]: any = await connection.query(
+      'SELECT stock FROM products WHERE id = ? FOR UPDATE',
+      [p.packageId],
+    );
+    wrapped = Number(rows?.[0]?.stock) || 0;
+  }
+  const { fromStock, fromComponents } = splitPackageSale(p.packageQty, wrapped);
+
+  // The component checks apply ONLY to the counter-assembled part — a sale
+  // fully covered by wrapped stock needs no recipe and no component. All run
+  // BEFORE anything is deducted.
+  let components: PackageComponent[] = [];
+  let qtyBases: number[] = [];
+  if (fromComponents > 0) {
+    components =
+      p.prefetched?.get(p.packageId) ??
+      (await loadPackageComponents([p.packageId], connection)).get(p.packageId) ??
+      [];
+
+    // Fail closed: a package with no recipe would sell while deducting nothing.
+    if (components.length === 0) {
+      throw new Error(`Package ${p.packageName} has no components — cannot record this sale.`);
+    }
+    // Checkout already refuses these inside its locks; this guards any other
+    // caller. An orphaned recipe row (deleted product or unit) is reported as
+    // Unavailable by loadPackageComponents, so it lands here too.
+    const blocking = packageBlockingComponent(components);
+    if (blocking) {
+      const err: any = new Error(productUnavailableMessage(blocking));
+      err.productUnavailable = true;
+      throw err;
+    }
+    // Fail closed: a component that draws nothing (a quantity that rounded to
+    // 0, a corrupt row) would sell the package while leaving that component's
+    // stock untouched.
+    qtyBases = components.map((c) => componentQtyBase(c, fromComponents));
+    for (let n = 0; n < components.length; n++) {
+      if (!(Number.isFinite(qtyBases[n]) && qtyBases[n] > 0)) {
+        throw new Error(
+          `Package ${p.packageName}: component ${components[n].componentName} draws no stock (quantity ${components[n].quantity}) — cannot record this sale.`,
+        );
+      }
     }
   }
 
   let totalCost: number | null = 0;
+
+  // --- 1. the package's own (wrapped) stock -----------------------------------
+  if (fromStock > 0) {
+    const unit = await p.ownUnit();
+    let ownCost: number | null = null;
+    let ownBatchSource: string | null = null;
+    try {
+      const deduction = await deductFromBatches(p.packageId, fromStock, p.oversellBlock, connection as any);
+      // Per BASE unit (a package is sold at factor 1), × packages drawn = the line total.
+      const perBase = await resolveCostAtSale(deduction, 1, null, connection);
+      ownCost = perBase == null ? null : perBase * fromStock;
+      ownBatchSource = JSON.stringify(deduction.splits);
+    } catch (batchErr: any) {
+      if (batchErr.message && batchErr.message.startsWith('Batch stock exhausted')) {
+        throw new Error(
+          `Batch stock exhausted for ${p.packageName} (wrapped package stock): ${batchErr.message}`
+        );
+      }
+      console.warn('[BatchCosting] Could not deduct batch (migration pending?):', batchErr.message);
+    }
+
+    // The batches were drawn above; skipBatchSync keeps any future batch sync
+    // on 'sale' movements from deducting them a second time.
+    await updateStockAndRecordMovement(
+      p.packageId,
+      -fromStock,
+      'sale',
+      p.saleId,
+      'sale',
+      `POS Sale: ${p.saleId} (wrapped Package: ${p.packageName})`,
+      connection,
+      undefined,
+      undefined,
+      { skipBatchSync: true },
+    );
+
+    await connection.query(
+      `INSERT INTO sale_item_package_components (
+         id, sale_item_id, component_product_id, component_product_name,
+         selling_unit_id, selling_unit_name, selling_unit_factor,
+         quantity_base, cost_at_sale, batch_source
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        `${p.itemId}-C0`,
+        p.itemId,
+        p.packageId,
+        p.packageName,
+        unit.id,
+        unit.name,
+        1,
+        fromStock,
+        ownCost,
+        ownBatchSource,
+      ]
+    );
+
+    totalCost = ownCost;
+  }
+
+  // --- 2. the counter-assembled remainder, from components ---------------------
   for (let n = 0; n < components.length; n++) {
     const c = components[n];
     const qtyBase = qtyBases[n];

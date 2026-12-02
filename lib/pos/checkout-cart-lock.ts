@@ -1,7 +1,10 @@
 import mysql from 'mysql2/promise';
 import { getBaseUnitsForProducts, type SellingUnit } from '../selling-units';
 import { isProductUnavailable, productUnavailableMessage } from '../product-availability';
-import { packageBlockingComponent, packageWholeQuantityMessage, type PackageComponent } from '../package-components';
+import {
+  packageBlockingComponent, packageSaleBlockedBy, packageWholeQuantityMessage, splitPackageSale,
+  type PackageComponent,
+} from '../package-components';
 import { loadPackageComponents } from '../package-components-db';
 import { isPackage } from '../product-type';
 
@@ -106,10 +109,18 @@ export async function lockCartProducts(
   // same rollback, same 409 as the check above:
   //  - a package with no loaded recipe was not hinted, so its components are
   //    not in the lock set: refuse rather than deduct them unlocked;
-  //  - a package with an empty recipe would sell while deducting nothing;
-  //  - a package is blocked when any component is marked Unavailable (or its
-  //    recipe row is orphaned, which loadPackageComponents reports as
-  //    Unavailable).
+  //  - a package is sold in whole packages only: a return restores whole
+  //    packages, so 1.5 of a bundle could never be returned cleanly;
+  //  - wrapped (pre-assembled) stock sells first, so the recipe checks below
+  //    apply only when the cart needs MORE than the wrapped stock, i.e. some
+  //    packages are assembled at the counter. The wrapped figure is the locked
+  //    row's own stock, never the client's. Every line of the same package is
+  //    judged on their combined quantity, since they share that stock;
+  //  - an empty recipe then would sell while deducting nothing;
+  //  - a component marked Unavailable (or an orphaned recipe row, which
+  //    loadPackageComponents reports as Unavailable) blocks that counter part.
+  // A line with no quantity cannot be split, so it is judged as needing the
+  // components (fail closed, the checks as they were before wrapped stock).
   for (const row of productRowsForItems || []) {
     if (!isPackage(row)) continue;
     const components = packageComponents.get(String(row.id));
@@ -118,19 +129,29 @@ export async function lockCartProducts(
         `${row.name} changed since it was added to the cart. Remove it and scan it again.`,
       );
     }
-    if (components.length === 0) {
-      throw unavailableError(`${row.name} has no contents set up and cannot be sold.`);
-    }
-    const blocking = packageBlockingComponent(components);
-    if (blocking) throw unavailableError(productUnavailableMessage(blocking));
-    //  - a package is sold in whole packages only: a return restores whole
-    //    packages, so 1.5 of a bundle could never be returned cleanly.
+    let cartQty = 0;
+    let qtyUnknown = false;
     for (const it of items) {
-      if (String(it.id) !== String(row.id) || it.quantity == null) continue;
+      if (String(it.id) !== String(row.id)) continue;
+      if (it.quantity == null) {
+        qtyUnknown = true;
+        continue;
+      }
       if (!Number.isInteger(Number(it.quantity))) {
         throw unavailableError(packageWholeQuantityMessage(row.name));
       }
+      cartQty += Number(it.quantity);
     }
+    const wrapped = Number(row.stock) || 0;
+    const needsComponents = qtyUnknown || splitPackageSale(cartQty, wrapped).fromComponents > 0;
+    if (needsComponents && components.length === 0) {
+      throw unavailableError(`${row.name} has no contents set up and cannot be sold.`);
+    }
+    const blockedBy = packageBlockingComponent(components);
+    const blocking = qtyUnknown
+      ? blockedBy
+      : packageSaleBlockedBy({ packageWrappedStock: wrapped, packageBlockedBy: blockedBy }, cartQty);
+    if (blocking) throw unavailableError(productUnavailableMessage(blocking));
   }
 
   const fetchedUnits = await getBaseUnitsForProducts(uniqueItemIds, connection);
