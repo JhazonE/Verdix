@@ -29,6 +29,21 @@ export const factorExpr = (item: string): string =>
   `COALESCE(${item}.selling_unit_factor, 1)`;
 
 /**
+ * Derived table: one row per package with the CURRENT cost of ONE package built
+ * from its recipe — Σ component products.cost × recipe quantity × unit factor —
+ * or `unit_cost` NULL when any recipe row's component cost is unknown (or its
+ * product/unit was deleted). Uncorrelated, so MySQL materialises it once.
+ */
+export const packageRecipeUnitCostTable =
+  `(SELECT ppc.package_product_id,` +
+  ` CASE WHEN MAX(rc.id IS NULL OR rc.cost IS NULL OR su.id IS NULL) = 1 THEN NULL` +
+  ` ELSE SUM(rc.cost * ppc.quantity * su.factor) END AS unit_cost` +
+  ` FROM product_package_components ppc` +
+  ` LEFT JOIN products rc ON rc.id = ppc.component_product_id` +
+  ` LEFT JOIN product_selling_units su ON su.id = ppc.component_selling_unit_id` +
+  ` GROUP BY ppc.package_product_id)`;
+
+/**
  * Cost of ONE selling unit of a PACKAGE line, rebuilt from its component
  * snapshots (`sale_item_package_components`), or NULL when the line has none.
  *
@@ -44,10 +59,12 @@ export const factorExpr = (item: string): string =>
  *  - a component with neither contributes 0 (SUM skips NULL) rather than
  *    voiding the known components' cost.
  *  - EXCEPT the package's own (wrapped) part — the snapshot row naming the
- *    line's own product: when its cost is NULL the whole term is NULL. It has
- *    no healing path (its "current cost" would be the package's products.cost,
- *    NULL by design), and summing only the counter part would understate the
- *    cost and freeze the margin too high.
+ *    line's own product. Its "current cost" cannot be products.cost (NULL for a
+ *    package by design), so a NULL own snapshot heals from the package's
+ *    CURRENT recipe instead: Σ component cost × recipe quantity × unit factor,
+ *    × the packages taken from wrapped stock. If any component that recipe
+ *    needs has no cost, the whole term is NULL — summing only what is known
+ *    would understate the cost and freeze the margin too high.
  *
  * Snapshot rows are line totals, signed (a return's rows are negative, like
  * its quantity), so dividing by the line quantity gives the per-selling-unit
@@ -57,11 +74,15 @@ export const factorExpr = (item: string): string =>
  * nothing, yields NULL, and the chain falls through exactly as before.
  */
 export const packageComponentUnitCostExpr = (item: string): string =>
-  `((SELECT CASE WHEN MAX(pc.component_product_id = psi.product_id AND pc.cost_at_sale IS NULL) = 1` +
-  ` THEN NULL ELSE SUM(COALESCE(pc.cost_at_sale, cp.cost * pc.quantity_base)) END` +
+  `((SELECT CASE WHEN MAX(pc.component_product_id = psi.product_id` +
+  ` AND pc.cost_at_sale IS NULL AND prc.unit_cost IS NULL) = 1` +
+  ` THEN NULL ELSE SUM(CASE WHEN pc.component_product_id = psi.product_id` +
+  ` THEN COALESCE(pc.cost_at_sale, prc.unit_cost * pc.quantity_base)` +
+  ` ELSE COALESCE(pc.cost_at_sale, cp.cost * pc.quantity_base) END) END` +
   ` FROM sale_item_package_components pc` +
   ` JOIN sale_items psi ON psi.id = pc.sale_item_id` +
   ` LEFT JOIN products cp ON cp.id = pc.component_product_id` +
+  ` LEFT JOIN ${packageRecipeUnitCostTable} prc ON prc.package_product_id = pc.component_product_id` +
   ` WHERE pc.sale_item_id = ${item}.id) / NULLIF(${item}.quantity, 0))`;
 
 /**

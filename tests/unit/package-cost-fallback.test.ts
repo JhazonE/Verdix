@@ -142,10 +142,10 @@ const near = (a: unknown, b: number) => Math.abs(Number(a) - b) < 1e-6;
     await insUnit('TEST-PKGRET-CF-U-M', 'TEST-PKGRET-CF-M', 1, 1);
 
     // (a) Own part at UNKNOWN cost: a wrapped batch entered at 0 by an
-    //     adjustment (read as "cost unknown"). The fallback stays NULL — the own
-    //     part has no healing path (a package's products.cost is NULL) and a sum
-    //     of only the counter part would understate the cost — even after the
-    //     counter component's cost becomes known.
+    //     adjustment (read as "cost unknown"). The own part HEALS from the
+    //     CURRENT recipe: Σ component cost × recipe quantity × unit factor, ×
+    //     the packages taken from wrapped stock. While a component it needs has
+    //     no cost the fallback is NULL (never a partial sum).
     await insProduct('TEST-PKGRET-CF-W', 'PKGRET CF Unknown Basket', 'package', 1, null);
     await insUnit('TEST-PKGRET-CF-U-W', 'TEST-PKGRET-CF-W', 1, 1);
     await connection.query(
@@ -161,10 +161,36 @@ const near = (a: unknown, b: number) => Math.abs(Number(a) - b) < 1e-6;
     );
     assert.equal(ownW.length, 1, 'the own part was snapshotted');
     assert.equal(ownW[0].cost_at_sale, null, 'at unknown cost');
-    assert.equal(await fallbackOf(w.itemId), null, 'own part unknown -> the fallback is NULL, not a partial sum');
+    assert.equal(await fallbackOf(w.itemId), null, 'a needed component cost is unknown -> NULL, not a partial sum');
     await connection.query(`UPDATE products SET cost = 5 WHERE id = 'TEST-PKGRET-CF-M'`);
-    assert.equal(await fallbackOf(w.itemId), null,
-      'still NULL once the counter part is known: the own part never heals');
+    assert.ok(near(await fallbackOf(w.itemId) as number, 5),
+      'own part heals from the recipe (1 × ₱5) and the counter part from M (₱5): (5 + 5) / 2 = 5');
+    await connection.query(`UPDATE products SET cost = 8 WHERE id = 'TEST-PKGRET-CF-M'`);
+    assert.ok(near(await fallbackOf(w.itemId) as number, 8), 'both unknown parts track the current cost: 8');
+
+    // (a2) Entirely from wrapped stock at unknown cost, the component KNOWN all
+    //      along (₱4, sold in a ×3 unit, 2 per package): the line reports the
+    //      component-derived figure through unitCostExpr, never ₱0.
+    await insProduct('TEST-PKGRET-CF-E', 'PKGRET CF Known Item', 'standard', 10, 4);
+    await insUnit('TEST-PKGRET-CF-U-E3', 'TEST-PKGRET-CF-E', 3, 0);
+    await insProduct('TEST-PKGRET-CF-Y', 'PKGRET CF Wrapped Basket', 'package', 2, null);
+    await insUnit('TEST-PKGRET-CF-U-Y', 'TEST-PKGRET-CF-Y', 1, 1);
+    await connection.query(
+      `INSERT INTO inventory_batches (id, product_id, received_date, quantity_in, quantity_remaining, unit_cost, selling_price, source_type, created_at, updated_at)
+       VALUES ('TEST-PKGRET-CF-BATCH-Y', 'TEST-PKGRET-CF-Y', CURDATE(), 2, 2, 0, 1, 'adjustment', NOW(), NOW())`,
+    );
+    await insRecipe('TEST-PKGRET-CF-R3', 'TEST-PKGRET-CF-Y', 'TEST-PKGRET-CF-E', 'TEST-PKGRET-CF-U-E3', 2, 1);
+    const y = await sellTwo('TEST-PKGRET-CF-Y', 'TEST-PKGRET-CF-SALE-Y');
+    const [yRows]: any = await connection.query(
+      `SELECT ${unitCostExpr('si', 'p', { hasCostAtSale: true })} AS unit_cost,
+              ${lineCostExpr('si', 'p', { hasCostAtSale: true })} AS line_cost
+         FROM sale_items si LEFT JOIN products p ON p.id = si.product_id WHERE si.id = ?`,
+      [y.itemId],
+    );
+    assert.ok(near(yRows[0].unit_cost, 24), `4 × 2 × 3 = ₱24 per package, got ${yRows[0].unit_cost}`);
+    assert.ok(near(yRows[0].line_cost, 48), `line 2 × 24 = 48, got ${yRows[0].line_cost}`);
+    await connection.query(`UPDATE products SET cost = 5 WHERE id = 'TEST-PKGRET-CF-E'`);
+    assert.ok(near(await fallbackOf(y.itemId) as number, 30), 'a later component cost moves it: 5 × 2 × 3 = 30');
 
     // (b) Own part at a KNOWN cost (₱70), counter part unknown at sale time: the
     //     counter part heals through its product's current cost as before.
