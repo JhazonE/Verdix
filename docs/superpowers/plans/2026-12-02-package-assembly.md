@@ -164,13 +164,12 @@ export async function getPackageAssemblyHistoryAction(packageId: string): Promis
 **Interfaces:**
 - `restorePackageComponents`: a snapshot row whose `component_product_id` equals the package (own part) restores with `updateStockAndRecordMovement(packageId, +qty×ratio, movementType, referenceId, movementType, note, conn, undefined, unitCostOverride, { skipBatchSync: false })` where `unitCostOverride = cost_at_sale / quantity_base` when `cost_at_sale` is not NULL, else undefined. (The positive 'adjustment'/'return' path auto-creates the batch at that cost, so a returned wrapped package re-enters stock at the cost it left.) The package's own row is identified as `component_product_id === the product_id of the snapshot's parent sale_items row`; do not rely on the product's current type. Negative return rows copy the own row like any other (already generic).
 - `packageComponentLinesSql(where)`: add `AND pc.component_product_id <> si.product_id` so the four stock-planning reports never count the package's own part as component consumption.
-- `lib/cost-of-sale.ts` fallback subquery (added in the final-fix wave): the own row's `cost_at_sale` participates like any other row's; confirm it does not double count (own row `cp.cost` is NULL, so `COALESCE(pc.cost_at_sale, cp.cost*qty)` contributes NULL→ignored when the cost is unknown, which understates). Make an UNKNOWN own-part cost make the whole fallback sum NULL-aware the same way the write side does, or exclude the own row from the fallback and leave the line NULL; pick the one that keeps "unknown stays unknown, a later cost heals it" true, and say which in the report.
+- `lib/cost-of-sale.ts` fallback subquery (added in the final-fix wave): when ANY snapshot row of the line is the package's own part with `cost_at_sale IS NULL`, the fallback returns NULL (the own part has no healing path because a package's `products.cost` is NULL, and a partial sum would understate cost). Counter-part rows keep healing through `cp.cost` as before.
 
 - [ ] **Step 1: Failing tests:**
 ```ts
 // void of a part-wrapped sale (sold 5 = 3 wrapped + 2 counter): P +3 (batch at 70), A +2, B +24; movement type 'adjustment'
-// return 1 of the 5: restore ratio 0.2 of EACH snapshot row (P +0.6?) — packages are whole: a return of quantity 1 of 5 must restore whole units:
-//   the own part restores floor-allocated first? RULE: returns restore the OWN part first up to its remaining quantity, then the counter part. Return 1 → P +1, components untouched; return 4 more → P +2 (own total 3), A +2, B +24.
+// return 1 of the 5: the own (wrapped) part goes back first → P +1 at cost 70, components untouched; return 4 more → P +2 (own total 3), A +2, B +24
 // then void after return 1: restores only what is still out (P +2, A +2, B +24)
 // a restored own part creates a package batch at the original per-unit cost (70), not 0
 // the four reports do not count the package's own snapshot row (package-report-consumption: velocity/stock-sales/out-of-stock/sales-history for component A unchanged by the own row)
