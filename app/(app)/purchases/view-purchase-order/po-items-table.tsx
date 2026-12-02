@@ -29,13 +29,13 @@ export function PoItemsTable({ order, products }: PoItemsTableProps) {
         <TableHeader className="bg-zinc-100">
           <TableRow>
             <TableHead className="font-bold text-zinc-900">Product Description</TableHead>
-            <TableHead className="text-center font-bold text-zinc-900 w-[100px]">Remaining QTY</TableHead>
-            <TableHead className="text-right font-bold text-zinc-900 w-[120px]">Base Cost</TableHead>
-            <TableHead className="text-right font-bold text-zinc-900 w-[100px]">Qty</TableHead>
-            <TableHead className="text-right font-bold text-zinc-800 w-[120px] italic">Landed Cost</TableHead>
-            <TableHead className="text-right font-bold text-zinc-900 w-[120px]">Total</TableHead>
-            <TableHead className="text-right font-bold text-zinc-900 w-[120px]">Selling Price</TableHead>
-            <TableHead className="text-right font-bold text-zinc-900 w-[120px] bg-primary/10">Qty Recv</TableHead>
+            <TableHead className="text-center font-bold text-zinc-900 w-[80px]">Remaining QTY</TableHead>
+            <TableHead className="text-right font-bold text-zinc-900 w-[90px]">Base Cost</TableHead>
+            <TableHead className="text-right font-bold text-zinc-900 w-[80px]">Qty</TableHead>
+            <TableHead className="text-right font-bold text-zinc-800 w-[95px] italic">Landed Cost</TableHead>
+            <TableHead className="text-right font-bold text-zinc-900 w-[95px]">Total</TableHead>
+            <TableHead className="text-right font-bold text-zinc-900 w-[95px]">Selling Price</TableHead>
+            <TableHead className="text-right font-bold text-zinc-900 w-[75px] bg-primary/10">Qty Recv</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
