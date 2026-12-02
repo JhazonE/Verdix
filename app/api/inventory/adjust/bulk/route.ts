@@ -6,7 +6,7 @@ import { MySqlInventoryTransferRepository } from '@/src/infrastructure/repositor
 import { TransferStockService } from '@/src/infrastructure/services/TransferStockService';
 import { TransferStockUseCase } from '@/src/core/inventory/application/TransferStockUseCase';
 import { toLocalDateTime } from '@/lib/fiscal-utils';
-import { assertNoPackages, assertWholePackageQuantities } from '@/lib/package-components-db';
+import { assertNoPackages, assertWholePackageQuantities, packageIncreaseUnitCost } from '@/lib/package-components-db';
 import { PACKAGE_STOCK_REFUSAL, isPackageRefusal } from '@/lib/package-components';
 
 /**
@@ -211,7 +211,7 @@ export async function POST(request: NextRequest) {
         // it from this SELECT the way the approvalData.productSku display field
         // below it was dropped; base_unit_barcode is for display only.
         const [productResult]: any = await connection.query(
-          `SELECT p.stock, p.name, p.sku, p.barcode, p.unit_of_measure, su.barcode as base_unit_barcode
+          `SELECT p.stock, p.name, p.sku, p.barcode, p.unit_of_measure, p.type, su.barcode as base_unit_barcode
            FROM products p
            LEFT JOIN product_selling_units su ON su.product_id = p.id AND su.is_base = 1
            WHERE p.id = ?`,
@@ -368,6 +368,12 @@ export async function POST(request: NextRequest) {
           throw new Error(`Invalid adjustment quantity for product ${productId}: ${finalQuantity}`);
         }
         if (adjustQty !== 0) {
+          // A typed cost wins; with none, a package increase is batched at its
+          // live component cost sum, not its NULL products.cost (= 0, unknown).
+          // A non-package (or a decrease) makes no extra query.
+          const batchCost = adjustQty > 0
+            ? await packageIncreaseUnitCost({ id: productId, type: product.type }, adjustQty, unitCost, connection)
+            : null;
           await updateStockAndRecordMovement(
             productId,
             adjustQty,
@@ -379,7 +385,7 @@ export async function POST(request: NextRequest) {
             adjustQty > 0 ? expirationDate : null,
             // Only an increase creates a batch to cost; a removal deducts FIFO
             // from the batches already there, at the cost they were received at.
-            adjustQty > 0 ? unitCost : null
+            batchCost
           );
         }
 

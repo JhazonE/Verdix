@@ -211,7 +211,7 @@ export async function migrateAdjustmentsToMovements() {
 import { checkApprovalRequired, submitToApprovalQueue } from '@/lib/approvals';
 import { withTransaction } from '@/lib/mysql';
 import { updateStockAndRecordMovement } from '@/lib/stock-movements';
-import { assertWholePackageQuantities } from '@/lib/package-components-db';
+import { assertWholePackageQuantities, packageIncreaseUnitCost } from '@/lib/package-components-db';
 import { isPackageRefusal } from '@/lib/package-components';
 
 /**
@@ -288,7 +288,7 @@ export async function adjustStock(productId: string, quantity: number, reason: s
     }
 
     // Get current stock and product info
-    const productResult = await query('SELECT stock, name, parent_id, warehouse_id FROM products WHERE id = ?', [productId]);
+    const productResult = await query('SELECT stock, name, parent_id, warehouse_id, type FROM products WHERE id = ?', [productId]);
 
     if (productResult.length === 0) {
       return { success: false, error: 'Product not found' };
@@ -360,6 +360,13 @@ export async function adjustStock(productId: string, quantity: number, reason: s
     // update, its movement row and its batch commit together.
     const result = await withTransaction(async (connection) => {
       if (quantity !== 0) {
+        // A package increase with no typed cost is batched at its live
+        // component cost sum, not at its NULL products.cost (= 0, "unknown").
+        const batchCost = quantity > 0
+          ? await packageIncreaseUnitCost(
+              { id: productId, type: productResult[0].type }, quantity, normalizedUnitCost, connection,
+            )
+          : null;
         await updateStockAndRecordMovement(
           productId,
           quantity,
@@ -369,7 +376,7 @@ export async function adjustStock(productId: string, quantity: number, reason: s
           reason,
           connection,
           quantity > 0 ? expirationDate : null,
-          quantity > 0 ? normalizedUnitCost : null
+          batchCost
         );
       }
       return { success: true, adjustmentId, newStock };

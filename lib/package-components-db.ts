@@ -279,6 +279,49 @@ export async function assertWholePackageQuantities(
 }
 
 /**
+ * The CURRENT cost of one package built from its recipe: Σ component
+ * products.cost × recipe quantity × selling-unit factor. NULL when the package
+ * has no recipe, or any recipe row's component cost is unknown (or its product
+ * or unit is gone) — a partial sum would understate the cost.
+ */
+export async function packageUnitCostOverride(packageId: string, conn?: any): Promise<number | null> {
+  const rows = await run(
+    `SELECT COUNT(*) AS n,
+            MAX(rc.id IS NULL OR rc.cost IS NULL OR su.id IS NULL) AS unknown,
+            SUM(rc.cost * ppc.quantity * su.factor) AS total
+       FROM product_package_components ppc
+       LEFT JOIN products rc ON rc.id = ppc.component_product_id
+       LEFT JOIN product_selling_units su ON su.id = ppc.component_selling_unit_id
+      WHERE ppc.package_product_id = ?`,
+    [packageId],
+    conn,
+  );
+  const r = rows[0];
+  if (!r || Number(r.n) === 0 || Number(r.unknown) === 1 || r.total === null) return null;
+  return Number(r.total);
+}
+
+/**
+ * The unit cost to batch a stock INCREASE at (adjustment, bulk adjustment,
+ * stock-count gain). A package's products.cost is NULL by design, so with no
+ * typed cost its new wrapped batch would land at 0 ("cost unknown" to FIFO);
+ * it is seeded from {@link packageUnitCostOverride} instead.
+ *
+ * A typed cost (0 included) always wins, a decrease creates no batch, and a
+ * non-package returns `typedCost` untouched WITHOUT a query.
+ */
+export async function packageIncreaseUnitCost(
+  product: { id: string; type?: string | null },
+  quantity: number,
+  typedCost: number | null | undefined,
+  conn?: any,
+): Promise<number | null> {
+  const typed = typedCost === undefined ? null : typedCost;
+  if (typed !== null || product?.type !== 'package' || !(Number(quantity) > 0)) return typed;
+  return packageUnitCostOverride(product.id, conn);
+}
+
+/**
  * Puts back the stock a package sale line took, read from its
  * sale_item_package_components snapshot — NEVER from the current recipe, so a
  * recipe edited since the sale cannot change what a void or return gives back.

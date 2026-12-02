@@ -4,6 +4,7 @@ import { withTransaction, query } from '@/lib/mysql';
 import { updateStockAndRecordMovement } from '@/lib/stock-movements';
 import { isService } from '@/lib/product-type';
 import { PACKAGE_WHOLE_STOCK_MESSAGE, isPackageRefusal } from '@/lib/package-components';
+import { packageIncreaseUnitCost } from '@/lib/package-components-db';
 
 // GET endpoint to fetch stock adjustments
 export async function GET(request: NextRequest) {
@@ -113,6 +114,10 @@ export async function POST(request: NextRequest) {
       // is already in base units. One product, one stock figure — nothing
       // cascades to another product any more.
       if (adjustQty !== 0) {
+        // This route takes no cost, so a package increase is batched at its
+        // live component cost sum rather than its NULL products.cost (= 0).
+        // A non-package (or a decrease) gets null without a query.
+        const batchCost = await packageIncreaseUnitCost(product, adjustQty, null, connection);
         await updateStockAndRecordMovement(
           productId,
           adjustQty,
@@ -120,7 +125,9 @@ export async function POST(request: NextRequest) {
           adjustmentId,
           'adjustment',
           reason,
-          connection as any
+          connection as any,
+          undefined,
+          batchCost
         );
       } else {
         // If qty is 0, still update the product to refresh its timestamp

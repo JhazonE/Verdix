@@ -2,7 +2,7 @@ import { StockCountRepository } from '../domain/IStockCountRepository';
 import { PoolConnection } from 'mysql2/promise';
 import { updateStockAndRecordMovement } from '../../../../lib/stock-movements';
 import { computeTrueVariance, getNetMovementSince } from '../../../../lib/stock-count-baseline';
-import { assertWholePackageQuantities } from '../../../../lib/package-components-db';
+import { assertWholePackageQuantities, packageIncreaseUnitCost } from '../../../../lib/package-components-db';
 
 export class CompleteStockCountUseCase {
   constructor(private stockCountRepository: StockCountRepository) {}
@@ -42,6 +42,7 @@ export class CompleteStockCountUseCase {
       // id) — inventing a phantom variance on a correctly counted line.
       const measured = new Map<string, {
         liveStock: number;
+        type: string | null;
         netMovementToCount: number;
         netMovementToNow: number;
         hasWindow: boolean;
@@ -49,10 +50,11 @@ export class CompleteStockCountUseCase {
 
       for (const item of counted) {
         const [stockRows]: any = await connection.query(
-          'SELECT stock FROM products WHERE id = ?',
+          'SELECT stock, type FROM products WHERE id = ?',
           [item.productId]
         );
         const liveStock = Number(stockRows?.[0]?.stock ?? 0);
+        const type: string | null = stockRows?.[0]?.type ?? null;
 
         const hasWindow = Boolean(snapshotAt && item.countedAt);
         let netMovementToCount = 0;
@@ -67,7 +69,7 @@ export class CompleteStockCountUseCase {
           );
         }
 
-        measured.set(item.id, { liveStock, netMovementToCount, netMovementToNow, hasWindow });
+        measured.set(item.id, { liveStock, type, netMovementToCount, netMovementToNow, hasWindow });
       }
 
       // 1. Update each product's stock and record movement
@@ -117,6 +119,12 @@ export class CompleteStockCountUseCase {
         // The variance was computed against this product's OWN live stock, which
         // is already in base units, so it applies directly and signed. One
         // product, one stock figure — nothing cascades to another product.
+        // A count takes no cost, so a package GAIN is batched at its live
+        // component cost sum rather than its NULL products.cost (= 0, "cost
+        // unknown"); a non-package or a loss gets null without a query.
+        const batchCost = await packageIncreaseUnitCost(
+          { id: item.productId, type: m.type }, variance, null, connection,
+        );
         await updateStockAndRecordMovement(
           item.productId,
           variance,
@@ -124,7 +132,9 @@ export class CompleteStockCountUseCase {
           stockCountId,
           'adjustment',
           item.adjustmentReason || 'System Adjustment from Stock Count',
-          connection
+          connection,
+          undefined,
+          batchCost
         );
       }
 

@@ -111,6 +111,7 @@ import './package-report-consumption.test';
 import './package-cost-fallback.test';
 import './package-inventory-value.test';
 import './package-legacy-import.test';
+import './package-adjustment-cost.test';
 import './package-import-cost.test';
 import './exchange-balance.test';
 import './exchange-slip-generator.test';
