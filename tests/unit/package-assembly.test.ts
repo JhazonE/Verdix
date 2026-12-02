@@ -264,27 +264,115 @@ function seeders(connection: any) {
       /no contents|no components/i,
     );
 
-    // --- batch records short mid-way: rolled back to nothing ----------------
-    // products.stock says enough, but the second component's batches do not
-    // cover it, so the FIFO deduction throws AFTER the first component moved.
+    // --- batch records short of products.stock: still assembles -----------
+    // products.stock is the refusal; the 2 units of M2 its one-unit batch does
+    // not cover are costed at products.cost (4), like a sale's fallback.
     const M = 'TEST-PKGASM-M', M1 = 'TEST-PKGASM-M1', M2 = 'TEST-PKGASM-M2';
     await insProduct(M, 'Asm Midway Pack', 'package', 0, null);
     await insUnit('TEST-PKGASM-U-M', M, 'Piece', 1, 1);
     await insProduct(M1, 'Asm Midway One', 'standard', 5, 1);
     await insUnit('TEST-PKGASM-U-M1', M1, 'Piece', 1, 1);
     await insBatch('TEST-PKGASM-BATCH-M1', M1, 5, 1);
-    await insProduct(M2, 'Asm Midway Two', 'standard', 5, 1);
+    await insProduct(M2, 'Asm Midway Two', 'standard', 5, 4);
     await insUnit('TEST-PKGASM-U-M2', M2, 'Piece', 1, 1);
     await insBatch('TEST-PKGASM-BATCH-M2', M2, 1, 1);
     await insRecipe('TEST-PKGASM-R5', M, M1, 'TEST-PKGASM-U-M1', 1, 1);
     await insRecipe('TEST-PKGASM-R6', M, M2, 'TEST-PKGASM-U-M2', 1, 2);
     {
+      // --- a write failing mid-way is rolled back to nothing (savepoint) ---
+      // The stock write for M2 (the SECOND component, after M1 already moved)
+      // is made to fail through a connection wrapper.
       const before = await footprint([M, M1, M2]);
+      const failing: any = Object.create(connection);
+      failing.query = (...args: any[]) => {
+        const sql = String(args[0]);
+        if (/^UPDATE products SET stock/.test(sql.trim()) && Array.isArray(args[1]) && args[1][1] === M2) {
+          return Promise.reject(new Error('injected mid-way failure'));
+        }
+        return (connection.query as any)(...args);
+      };
       await assert.rejects(
-        () => assemblePackage(connection, { packageId: M, quantity: 3, userId: 'u1' }),
-        /Asm Midway Two/,
+        () => assemblePackage(failing, { packageId: M, quantity: 3, userId: 'u1' }),
+        /injected mid-way failure/,
       );
       assert.equal(await footprint([M, M1, M2]), before, 'a mid-way failure leaves nothing behind');
+    }
+    {
+      const rm = await assemblePackage(connection, { packageId: M, quantity: 3, userId: 'u1' });
+      assert.equal(await stockOf(M1), 2);
+      assert.equal(await stockOf(M2), 2);
+      assert.equal(await stockOf(M), 3);
+      // M1: 3 × 1 = 3. M2: 1 × 1 (batch) + 2 × 4 (products.cost fallback) = 9.
+      assert.ok(near(rm.unitCost, 4), `(3 + 9) / 3 = 4, got ${rm.unitCost}`);
+      const [mLc]: any = await connection.query(
+        'SELECT component_product_id, cost FROM package_assembly_log_components WHERE log_id = ? ORDER BY component_product_id',
+        [rm.logId]);
+      assert.deepEqual(mLc.map((x: any) => [x.component_product_id, Number(x.cost)]), [[M1, 3], [M2, 9]]);
+    }
+
+    // --- a component with stock but NO batch rows at all --------------------
+    const NB = 'TEST-PKGASM-NB', NB1 = 'TEST-PKGASM-NB1';
+    await insProduct(NB, 'Asm No Batch Pack', 'package', 0, null);
+    await insUnit('TEST-PKGASM-U-NB', NB, 'Piece', 1, 1);
+    await insProduct(NB1, 'Asm No Batch Part', 'standard', 6, 2.75);
+    await insUnit('TEST-PKGASM-U-NB1', NB1, 'Piece', 1, 1);
+    await insRecipe('TEST-PKGASM-R10', NB, NB1, 'TEST-PKGASM-U-NB1', 2, 1);
+    {
+      const rnb = await assemblePackage(connection, { packageId: NB, quantity: 3, userId: 'u1' });
+      assert.equal(await stockOf(NB1), 0, 'all 6 drawn');
+      assert.equal(await stockOf(NB), 3);
+      assert.ok(near(rnb.unitCost, 5.5), `2 × 2.75 from products.cost, got ${rnb.unitCost}`);
+      const [nbB]: any = await connection.query('SELECT unit_cost FROM inventory_batches WHERE product_id = ?', [NB]);
+      assert.equal(nbB.length, 1);
+      assert.ok(near(nbB[0].unit_cost, 5.5));
+      // Still refused when products.stock itself is short.
+      await assert.rejects(
+        () => assemblePackage(connection, { packageId: NB, quantity: 1, userId: 'u1' }),
+        /Asm No Batch Part/,
+      );
+    }
+
+    // --- exact scaling: disassemble 1 of a 49-unit assembly -----------------
+    // 49 × (1/49) is 0.9999999999999999 in floating point; the returned
+    // quantities must be exactly the recipe's.
+    const F = 'TEST-PKGASM-F', F1 = 'TEST-PKGASM-F1', F2 = 'TEST-PKGASM-F2';
+    await insProduct(F, 'Asm Fortynine Pack', 'package', 0, null);
+    await insUnit('TEST-PKGASM-U-F', F, 'Piece', 1, 1);
+    await insProduct(F1, 'Asm Fortynine One', 'standard', 49, 1);
+    await insUnit('TEST-PKGASM-U-F1', F1, 'Piece', 1, 1);
+    await insBatch('TEST-PKGASM-BATCH-F1', F1, 49, 1);
+    await insProduct(F2, 'Asm Fortynine Three', 'standard', 147, 1);
+    await insUnit('TEST-PKGASM-U-F2', F2, 'Piece', 1, 1);
+    await insBatch('TEST-PKGASM-BATCH-F2', F2, 147, 1);
+    await insRecipe('TEST-PKGASM-R11', F, F1, 'TEST-PKGASM-U-F1', 1, 1);
+    await insRecipe('TEST-PKGASM-R12', F, F2, 'TEST-PKGASM-U-F2', 3, 2);
+    {
+      await assemblePackage(connection, { packageId: F, quantity: 49, userId: 'u1' });
+      // DECIMAL(15,4) columns would round 0.9999999999999999 back to 1, hiding
+      // the error, so capture the raw numbers sent for the movement rows.
+      const sentChanges: Array<[string, number]> = [];
+      const capturing: any = Object.create(connection);
+      capturing.query = (...args: any[]) => {
+        if (/INSERT INTO stock_movements/.test(String(args[0]))) {
+          sentChanges.push([args[1][1], args[1][4]]);
+        }
+        return (connection.query as any)(...args);
+      };
+      const df = await disassemblePackage(capturing, { packageId: F, quantity: 1, userId: 'u1' });
+      sentChanges.sort((a, b) => a[0].localeCompare(b[0]));
+      assert.deepEqual(sentChanges, [[F, -1], [F1, 1], [F2, 3]],
+        `exact JS quantities, not 0.9999999999999999: ${JSON.stringify(sentChanges)}`);
+      const [fMoves]: any = await connection.query(
+        'SELECT product_id, quantity_change FROM stock_movements WHERE reference_id = ? ORDER BY product_id', [df.logId]);
+      assert.deepEqual(fMoves.map((m: any) => [m.product_id, Number(m.quantity_change)]), [[F, -1], [F1, 1], [F2, 3]],
+        'exactly the recipe quantities come back');
+      assert.equal(await stockOf(F1), 1);
+      assert.equal(await stockOf(F2), 3);
+      const [fB]: any = await connection.query(
+        `SELECT product_id, quantity_in FROM inventory_batches
+          WHERE product_id IN (?) AND id NOT IN ('TEST-PKGASM-BATCH-F1','TEST-PKGASM-BATCH-F2') ORDER BY product_id`,
+        [[F1, F2]]);
+      assert.deepEqual(fB.map((b: any) => [b.product_id, Number(b.quantity_in)]), [[F1, 1], [F2, 3]]);
     }
 
     // --- unknown component cost ---------------------------------------------

@@ -14,8 +14,8 @@
  * lock they need in ONE id-ordered `SELECT ... ORDER BY id FOR UPDATE` before
  * any write — the same order checkout locks in, so an assembly and a sale of
  * one of its components queue rather than deadlock. Both also run inside a
- * SAVEPOINT: a refusal or failure part-way (a component's batch records turn
- * out short after another component already moved) is undone back to exactly
+ * SAVEPOINT: a refusal or failure part-way (a write failing for the second
+ * component after the first one already moved) is undone back to exactly
  * where the caller was, so "refused" always means "nothing written", whether
  * or not the caller then rolls its own transaction back.
  */
@@ -191,8 +191,9 @@ const plusOrNull = (a: number | null, b: number | null) => (a == null || b == nu
  * Assembles `quantity` whole packages from their components. Must run inside
  * the caller's transaction. Throws PackageAssemblyError (nothing written) when
  * the product is not a package, its recipe is empty, a component is
- * Unavailable or orphaned, a component is short, or a component's batch
- * records cannot cover the deduction.
+ * Unavailable or orphaned, or a component's products.stock is short. Batch
+ * records that fall short of products.stock do NOT refuse: the uncovered part
+ * is costed at products.cost (deductFromBatches' fallback), as a sale is.
  */
 export async function assemblePackage(
   conn: mysql.PoolConnection,
@@ -247,17 +248,12 @@ export async function assemblePackage(
     for (let n = 0; n < components.length; n++) {
       const c = components[n];
       const qtyBase = qtyBases[n];
-      let deduction;
-      try {
-        deduction = await deductFromBatches(c.componentProductId, qtyBase, true, conn);
-      } catch (e: any) {
-        if (String(e?.message ?? '').startsWith('Batch stock exhausted')) {
-          throw new PackageAssemblyError(
-            `Batch stock exhausted for ${c.componentName}: its batch records do not cover the ${qtyBase} needed to assemble ${quantity} ${pkg.name}.`,
-          );
-        }
-        throw e;
-      }
+      // oversellBlock = false: the products.stock check above is the refusal.
+      // Stock whose batch records fall short (legacy / imported stock with no
+      // batch rows) is costed at the products.cost fallback, exactly as a sale
+      // with the default setting is — blocking here would make assembly
+      // impossible for any store whose component stock predates batches.
+      const deduction = await deductFromBatches(c.componentProductId, qtyBase, false, conn);
       // Per BASE unit (factor 1, no unit) × base units drawn = the line total.
       const perBase = await resolveCostAtSale(deduction, 1, null, conn);
       const lineCost = perBase == null ? null : perBase * qtyBase;
@@ -347,17 +343,10 @@ export async function disassemblePackage(
       );
     }
 
-    let deduction;
-    try {
-      deduction = await deductFromBatches(packageId, quantity, true, conn);
-    } catch (e: any) {
-      if (String(e?.message ?? '').startsWith('Batch stock exhausted')) {
-        throw new PackageAssemblyError(
-          `Batch stock exhausted for ${pkg.name}: its batch records do not cover the ${quantity} to disassemble.`,
-        );
-      }
-      throw e;
-    }
+    // oversellBlock = false: the wrapped-stock check above is the refusal. Any
+    // part not covered by a package batch comes back as a 'fallback' split and
+    // is returned from the current recipe at products.cost (see below).
+    const deduction = await deductFromBatches(packageId, quantity, false, conn);
 
     const batchIds = deduction.splits.filter((s) => s.batchId !== 'fallback').map((s) => s.batchId);
     const logsByBatch = new Map<string, { quantity: number; components: any[] }>();
@@ -408,14 +397,15 @@ export async function disassemblePackage(
     for (const split of deduction.splits) {
       const log = split.batchId === 'fallback' ? undefined : logsByBatch.get(split.batchId);
       if (log && log.quantity > 0) {
-        const ratio = split.qty / log.quantity;
         for (const lc of log.components) {
           const qtyBase = Number(lc.quantity_base);
-          const qty = qtyBase * ratio;
+          // Multiply before dividing: qtyBase × (split / logQty) is inexact
+          // (49 × (1/49) = 0.9999999999999999), qtyBase × split / logQty is not.
+          const qty = (qtyBase * split.qty) / log.quantity;
           const recorded = lc.cost == null ? null : Number(lc.cost);
           const perUnit = recorded == null || !(qtyBase > 0) ? null : recorded / qtyBase;
           add(String(lc.component_product_id), String(lc.component_name), qty, perUnit,
-            perUnit == null ? null : perUnit * qty);
+            recorded == null ? null : (recorded * split.qty) / log.quantity);
         }
       } else {
         if (recipe.length === 0) {
