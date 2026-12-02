@@ -70,11 +70,19 @@ export function printPurchaseOrder(
   // Same font as the app; deliberately NOT the `dark` class — paper is light.
   doc.body.className = document.body.className;
 
+  // globals.css (copied above) hides EVERYTHING when printing except
+  // `.printable-area` — without this wrapper the printout comes out blank.
+  // It's a wrapper rather than the container itself because that rule also
+  // forces `width: 100%`, which would undo the fixed paper width.
+  const printableArea = doc.createElement('div');
+  printableArea.className = 'printable-area';
+  doc.body.appendChild(printableArea);
+
   const container = doc.createElement('div');
   container.id = 'po-print';
   // Same paper classes as the dialog's preview sheet, minus its scrolling.
   container.className = 'p-8 space-y-8 bg-white text-slate-900 text-sm';
-  doc.body.appendChild(container);
+  printableArea.appendChild(container);
 
   const root = createRoot(container);
   flushSync(() => {
@@ -85,9 +93,14 @@ export function printPurchaseOrder(
     .then(() => doc.fonts?.ready)
     .catch(() => undefined)
     .then(() => {
+      // Tear down only once the print dialog is done. print() does not block in
+      // every browser, and unmounting straight after it blanks the page while
+      // the dialog is still rendering its preview.
+      printWindow.addEventListener('afterprint', () => {
+        root.unmount();
+        printWindow.close();
+      });
       printWindow.focus();
       printWindow.print();
-      root.unmount();
-      printWindow.close();
     });
 }
