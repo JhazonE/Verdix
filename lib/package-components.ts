@@ -74,6 +74,43 @@ export function packageAvailableQty(components: PackageComponent[]): number {
   return Number.isFinite(min) ? Math.max(0, min) : 0;
 }
 
+/**
+ * How a sale of `qty` packages divides between assembled (wrapped) stock and
+ * the components. Wrapped stock sells first; only the remainder is drawn from
+ * the components. A zero or negative wrapped figure simply contributes nothing:
+ * the whole `qty` comes from components.
+ */
+export function splitPackageSale(
+  qty: number,
+  wrappedStock: number,
+): { fromStock: number; fromComponents: number } {
+  const fromStock = Math.min(qty, Math.max(Number(wrappedStock) || 0, 0));
+  return { fromStock, fromComponents: qty - fromStock };
+}
+
+/**
+ * Whole packages that can be sold right now: the assembled (wrapped) stock plus
+ * what the components could still supply. A negative wrapped figure is floored
+ * at 0 so it never reduces what the components can supply.
+ */
+export function packageSellableQty(wrappedStock: number, components: PackageComponent[]): number {
+  return Math.max(Number(wrappedStock) || 0, 0) + packageAvailableQty(components);
+}
+
+/**
+ * The component blocking a sale of `qty` packages, or null. A blocking
+ * (Unavailable) component only matters for the part drawn from components, so a
+ * sale fully covered by wrapped stock is never blocked by one.
+ */
+export function packageSaleBlockedBy(
+  product: { packageWrappedStock: number; packageBlockedBy: string | null },
+  qty: number,
+): string | null {
+  return splitPackageSale(qty, product.packageWrappedStock).fromComponents > 0
+    ? product.packageBlockedBy
+    : null;
+}
+
 /** Name of the first component marked Unavailable, or null when none is. */
 export function packageBlockingComponent(components: PackageComponent[]): string | null {
   const hit = components.find((c) => isProductUnavailable(c.availability));
@@ -140,15 +177,18 @@ export interface PackageComponentView {
 }
 
 /**
- * Stamps a package product with what its components say: the recipe, a derived
- * `stock` (whole packages the components can supply), `packageBlockedBy` (the
- * first Unavailable component's name, or null) and `packageCost`.
+ * Stamps a package product with what its components say: the recipe,
+ * `packageWrappedStock` (the stored products.stock: packages already assembled),
+ * `packageDerivedStock` (whole packages the components can supply), `stock`
+ * (the sum of the two, floored so a negative wrapped figure never subtracts),
+ * `packageBlockedBy` (the first Unavailable component's name, or null) and
+ * `packageCost`.
  *
  * `availability` is deliberately left alone. It is the package's OWN field, and
  * the Edit Product form saves back whatever it loaded — overwriting it with a
  * derived value would turn a transient component shortage into a permanent
- * "Unavailable" on the package. An empty recipe yields stock 0 and no blocking
- * name: there is no component to blame, and inventing one would lie.
+ * "Unavailable" on the package. An empty recipe contributes 0 derived stock and no
+ * blocking name: there is no component to blame, and inventing one would lie.
  *
  * Mutates `product` in place; both product read paths call it on freshly built
  * row objects. Pure — no database access (see loadPackageComponents).
@@ -164,7 +204,10 @@ export function applyPackageData(product: any, components: PackageComponent[]): 
       quantity: c.quantity,
     }),
   );
-  product.stock = packageAvailableQty(components);
+  const wrapped = Number(product.stock) || 0;
+  product.packageWrappedStock = wrapped;
+  product.packageDerivedStock = packageAvailableQty(components);
+  product.stock = packageSellableQty(wrapped, components);
   product.packageBlockedBy = packageBlockingComponent(components);
   product.packageCost = packageComponentCostSum(components);
 }

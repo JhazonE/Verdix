@@ -332,6 +332,12 @@ export async function getStockMovements(filters?: {
  *   line entered at zero cost (a free case, a sample) is a real figure and not
  *   a missing one. Ignored on a decrease, which deducts from existing batches
  *   at the cost they were received at.
+ * @param options.skipBatchSync When true, the automatic inventory_batches sync
+ *   (a new batch on an increase, a FIFO deduction on a decrease) is skipped for
+ *   BOTH signs. For callers that manage the batches themselves — package
+ *   assembly deducts via deductFromBatches or creates its own wrapped batch — and
+ *   would otherwise be double-counted. The movement row, the product stock write
+ *   and the shelf sync still happen. Default behaviour is unchanged.
  * @returns The recorded stock movement
  */
 export async function updateStockAndRecordMovement(
@@ -343,7 +349,8 @@ export async function updateStockAndRecordMovement(
   notes?: string,
   connection?: mysql.PoolConnection | mysql.Pool,
   expirationDate?: string | null,
-  unitCostOverride?: number | null
+  unitCostOverride?: number | null,
+  options?: { skipBatchSync?: boolean }
 ): Promise<StockMovement> {
   // Get current product info.
   // The read takes a row lock (FOR UPDATE) when it runs inside a caller's
@@ -446,7 +453,7 @@ export async function updateStockAndRecordMovement(
   }
 
   // --- BATCH COSTING: Sync Batch quantities with stock movements ---
-  if (['adjustment', 'transfer', 'return'].includes(movementType)) {
+  if (!options?.skipBatchSync && ['adjustment', 'transfer', 'return'].includes(movementType)) {
     try {
       if (numericChange > 0) {
         // INCREASE: Create a new batch

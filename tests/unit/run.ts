@@ -138,6 +138,7 @@ import './credit-limit.test';
 import './product-availability.test';
 import './package-components.test';
 import './package-components-db.test';
+import './package-assembly-schema.test';
 import './package-product-actions.test';
 import './package-refusals.test';
 import './package-stock-status-lists.test';

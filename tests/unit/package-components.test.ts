@@ -8,6 +8,9 @@ import {
   packageComponentCostSum,
   validatePackageRecipe,
   applyPackageData,
+  splitPackageSale,
+  packageSellableQty,
+  packageSaleBlockedBy,
   PACKAGE_SALES_REFUSAL,
   PACKAGE_STOCK_REFUSAL,
   type PackageComponent,
@@ -80,7 +83,9 @@ assert.equal(validatePackageRecipe({ warehouseId: 'W1' }, [c()]), null);
     c({ componentName: 'Spaghetti', stock: 10, cost: 4, sellingUnitId: 'U1', sellingUnitName: 'Pack', factor: 2, quantity: 1 }),
     c({ componentName: 'Cheese', stock: 5, availability: 'Unavailable', cost: 6 }),
   ]);
-  assert.equal(product.stock, 5, 'stock is the derived availability');
+  assert.equal(product.stock, 5, 'wrapped 0 + derived 5');
+  assert.equal(product.packageWrappedStock, 0);
+  assert.equal(product.packageDerivedStock, 5);
   assert.equal(product.packageBlockedBy, 'Cheese');
   assert.equal(product.availability, 'Available', 'availability is never overwritten (the edit form would save it back)');
   assert.equal(product.packageCost, 4 * 1 * 2 + 6);
@@ -97,12 +102,41 @@ assert.equal(validatePackageRecipe({ warehouseId: 'W1' }, [c()]), null);
   const healthy: any = { type: 'package', stock: 99 };
   applyPackageData(healthy, [c({ stock: 7 })]);
   assert.equal(healthy.packageBlockedBy, null, 'no blocking component is null, not undefined');
+  assert.equal(healthy.packageWrappedStock, 99, 'the stored stock is the wrapped stock');
+  assert.equal(healthy.packageDerivedStock, 7);
+  assert.equal(healthy.stock, 106, 'sellable = wrapped + derived');
 
-  const empty: any = { type: 'package', stock: 99 };
+  const empty: any = { type: 'package', stock: 0 };
   applyPackageData(empty, []);
-  assert.equal(empty.stock, 0, 'an empty recipe sells nothing');
+  assert.equal(empty.stock, 0, 'an empty recipe with no wrapped stock sells nothing');
+
+  const wrappedOnly: any = { type: 'package', stock: '4.0000', availability: 'Available' };
+  applyPackageData(wrappedOnly, []);
+  assert.equal(wrappedOnly.stock, 4, 'wrapped stock sells even with an empty recipe (a DECIMAL string is coerced)');
+  assert.equal(wrappedOnly.availability, 'Available');
+
+  const negative: any = { type: 'package', stock: -3 };
+  applyPackageData(negative, [c({ stock: 7 })]);
+  assert.equal(negative.packageWrappedStock, -3, 'wrapped keeps its real (negative) value');
+  assert.equal(negative.stock, 7, 'a negative wrapped figure never subtracts from sellable');
   assert.equal(empty.packageBlockedBy, null, 'no blocking name is invented for an empty recipe');
   assert.deepEqual(empty.packageComponents, []);
+}
+
+// ─── wrapped-stock selling ───────────────────────────────────────────────
+{
+  const cheese5 = c({ componentName: 'Cheese', stock: 5 });
+  const spaghetti10 = c({ componentName: 'Spaghetti', stock: 10 });
+  assert.deepEqual(splitPackageSale(5, 3), { fromStock: 3, fromComponents: 2 });
+  assert.deepEqual(splitPackageSale(2, 10), { fromStock: 2, fromComponents: 0 });
+  assert.deepEqual(splitPackageSale(4, 0), { fromStock: 0, fromComponents: 4 });
+  assert.deepEqual(splitPackageSale(4, -2), { fromStock: 0, fromComponents: 4 }); // negative wrapped never adds
+  assert.equal(packageSellableQty(18, [cheese5, spaghetti10]), 23);
+  assert.equal(packageSellableQty(-3, [cheese5]), 5);
+  assert.equal(packageSaleBlockedBy({ packageWrappedStock: 18, packageBlockedBy: 'Cheese' }, 2), null);
+  assert.equal(packageSaleBlockedBy({ packageWrappedStock: 1, packageBlockedBy: 'Cheese' }, 2), 'Cheese');
+  assert.equal(packageSaleBlockedBy({ packageWrappedStock: 2, packageBlockedBy: 'Cheese' }, 2), null, 'exactly covered by wrapped stock');
+  assert.equal(packageSaleBlockedBy({ packageWrappedStock: 0, packageBlockedBy: null }, 2), null, 'nothing blocking');
 }
 
 // ─── constants ───────────────────────────────────────────────────────────
