@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { query, withTransaction } from '../../lib/mysql';
+import { query } from '../../lib/mysql';
 import { updateStockAndRecordMovement } from '../../lib/stock-movements';
 
 // Migration 162: the two assembly-log tables, and the skipBatchSync option that
@@ -65,60 +65,82 @@ import { updateStockAndRecordMovement } from '../../lib/stock-movements';
   assert.equal(fks[0].dr, 'CASCADE');
 
   // ─── skipBatchSync ─────────────────────────────────────────────────────
-  class Rollback extends Error {}
-  await withTransaction(async (connection) => {
-    await connection.query(
-      `INSERT INTO products (id, name, sku, stock, cost, price, type, unit_of_measure, created_at, updated_at)
-       VALUES ('TEST-SBS-1', 'Skip Batch Sync', 'SKU-TEST-SBS-1', 10, 3, 10, 'standard', 'Piece', NOW(), NOW())`,
-    );
-    const batchCount = async (): Promise<number> => {
-      const [rows]: any = await connection.query(
-        `SELECT COUNT(*) AS n FROM inventory_batches WHERE product_id = 'TEST-SBS-1'`,
-      );
-      return Number(rows[0].n);
+  // Proven against a recording fake connection, NOT the live DB. A real run has
+  // to INSERT stock_movements rows, and other test files bulk-delete from that
+  // table by LIKE 'TEST-PKG...%' (range scans that take gap locks) while the
+  // runner executes async tests concurrently: even a short, rolled-back
+  // transaction here deadlocked them. The fake takes no locks at all, and the
+  // property under test (which statements the function does or does not issue)
+  // is exactly what it records.
+  const makeFake = (startStock: number) => {
+    const sqls: string[] = [];
+    let stock = startStock;
+    const connection: any = {
+      async query(sql: string, params: any[] = []) {
+        sqls.push(sql);
+        if (/SELECT name, stock FROM products/.test(sql)) return [[{ name: 'Fake', stock }], undefined];
+        if (/UPDATE products SET stock/.test(sql)) { stock = Number(params[0]); return [{ affectedRows: 1 }, undefined]; }
+        if (/SELECT cost, price FROM products/.test(sql)) return [[{ cost: 3, price: 10 }], undefined];
+        return [[], undefined];
+      },
     };
-    const remaining = async (): Promise<number> => {
-      const [rows]: any = await connection.query(
-        `SELECT COALESCE(SUM(quantity_remaining), 0) AS q FROM inventory_batches WHERE product_id = 'TEST-SBS-1'`,
-      );
-      return Number(rows[0].q);
-    };
-    const stock = async (): Promise<number> => {
-      const [rows]: any = await connection.query(`SELECT stock FROM products WHERE id = 'TEST-SBS-1'`);
-      return Number(rows[0].stock);
-    };
+    const count = (re: RegExp) => sqls.filter((q) => re.test(q)).length;
+    return { connection, count, stock: () => stock };
+  };
+  const BATCHES = /inventory_batches/;
+  const MOVEMENT = /INSERT INTO stock_movements/;
+  const SHELVES = /product_shelves/;
 
-    // Baseline: without the option an adjustment +N DOES create a batch.
-    await updateStockAndRecordMovement('TEST-SBS-1', 4, 'adjustment', 'T', 'adjustment', 'default', connection);
-    assert.equal(await batchCount(), 1, 'default behaviour still auto-creates a batch');
-    assert.equal(await stock(), 14);
+  // Baseline: without the option an adjustment +N DOES create a batch.
+  {
+    const f = makeFake(10);
+    await updateStockAndRecordMovement('P', 4, 'adjustment', 'T', 'adjustment', 'default', f.connection);
+    assert.equal(f.count(/INSERT INTO inventory_batches/), 1, 'default +N still auto-creates a batch');
+    assert.equal(f.count(MOVEMENT), 1);
+    assert.equal(f.stock(), 14);
+  }
+  // Baseline: a default -N still goes through the FIFO batch deduction.
+  {
+    const f = makeFake(10);
+    await updateStockAndRecordMovement('P', -3, 'adjustment', 'T', 'adjustment', 'default', f.connection);
+    assert.ok(f.count(BATCHES) > 0, 'default -N still syncs batches');
+  }
 
-    // skipBatchSync +N: stock and movement written, no new batch.
-    const before = await batchCount();
-    const inc = await updateStockAndRecordMovement(
-      'TEST-SBS-1', 5, 'adjustment', 'T', 'adjustment', 'skip +', connection, null, null, { skipBatchSync: true },
+  // skipBatchSync +N: stock, movement and shelf sync happen; no batch statement at all.
+  {
+    const f = makeFake(14);
+    const mv = await updateStockAndRecordMovement(
+      'P', 5, 'adjustment', 'T', 'adjustment', 'skip +', f.connection, null, null, { skipBatchSync: true },
     );
-    assert.equal(await batchCount(), before, 'skipBatchSync +N creates NO inventory_batches row');
-    assert.equal(await stock(), 19, 'the product stock is still written');
-    assert.equal(Number((inc as any).newStock ?? (inc as any).new_stock ?? 19), 19);
-
-    // skipBatchSync -N: no batch consumed.
-    const remBefore = await remaining();
-    await updateStockAndRecordMovement(
-      'TEST-SBS-1', -6, 'adjustment', 'T', 'adjustment', 'skip -', connection, null, null, { skipBatchSync: true },
+    assert.equal(f.count(BATCHES), 0, 'skipBatchSync +N touches inventory_batches not at all');
+    assert.equal(f.count(/UPDATE products SET stock/), 1, 'the product stock is still written');
+    assert.equal(f.stock(), 19);
+    assert.equal(f.count(MOVEMENT), 1, 'the movement row is still written, once');
+    assert.ok(f.count(SHELVES) > 0, 'shelf sync still runs');
+    assert.equal(mv.productId, 'P');
+    assert.equal(mv.quantityChange, 5);
+    assert.equal(mv.previousStock, 14);
+    assert.equal(mv.newStock, 19);
+  }
+  // skipBatchSync -N: no FIFO deduction.
+  {
+    const f = makeFake(19);
+    const mv = await updateStockAndRecordMovement(
+      'P', -6, 'adjustment', 'T', 'adjustment', 'skip -', f.connection, null, null, { skipBatchSync: true },
     );
-    assert.equal(await remaining(), remBefore, 'skipBatchSync -N consumes no batch quantity');
-    assert.equal(await stock(), 13);
-
-    const [mv]: any = await connection.query(
-      `SELECT COUNT(*) AS n FROM stock_movements WHERE product_id = 'TEST-SBS-1'`,
-    );
-    assert.equal(Number(mv[0].n), 3, 'every call still records a movement');
-
-    throw new Rollback();
-  }).catch((e) => {
-    if (!(e instanceof Rollback)) throw e;
-  });
+    assert.equal(f.count(BATCHES), 0, 'skipBatchSync -N consumes no batch');
+    assert.equal(f.stock(), 13);
+    assert.equal(f.count(MOVEMENT), 1);
+    assert.equal(mv.quantityChange, -6);
+    assert.equal(mv.previousStock, 19);
+    assert.equal(mv.newStock, 13);
+  }
+  // The option applies to every batch-syncing movement type, not just 'adjustment'.
+  for (const t of ['transfer', 'return'] as const) {
+    const f = makeFake(5);
+    await updateStockAndRecordMovement('P', 2, t, 'T', t, 'x', f.connection, null, null, { skipBatchSync: true });
+    assert.equal(f.count(BATCHES), 0, `skipBatchSync skips the ${t} batch sync too`);
+  }
 
   console.log('✓ package-assembly-schema');
 })().catch((e) => {
