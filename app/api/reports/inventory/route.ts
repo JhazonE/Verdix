@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/mysql';
+import { stockCostValueExpr, valuedProductCondition } from '@/lib/inventory-value';
 
 // Stock value = stock × cost, the same basis as /api/reports/cost-vs-retail
 // (which the Inventory report page now reads). This used to take the
 // remaining-batch value when a product had batches, so the two reports put a
 // different value on the same stock.
-const COST_VALUE_EXPR = `(p.stock * COALESCE(p.cost, 0))`;
+// A package (products.cost NULL by design) is valued from its batches instead;
+// see lib/inventory-value.ts.
+const COST_VALUE_EXPR = stockCostValueExpr('p');
 
 export async function GET(request: NextRequest) {
   try {
@@ -27,7 +30,9 @@ export async function GET(request: NextRequest) {
 
     // Services are excluded: they have no stock, so they would otherwise appear
     // permanently out-of-stock and drag inventory valuation totals to zero.
-    conditions.push("p.type = 'standard'");
+    // Packages holding wrapped stock are listed too (valued from their batches),
+    // but never in the low-stock view: stock-status lists exclude packages.
+    conditions.push(lowStock === 'true' ? "p.type = 'standard'" : valuedProductCondition('p'));
 
     if (category && category !== 'all') {
       conditions.push('p.category = ?');

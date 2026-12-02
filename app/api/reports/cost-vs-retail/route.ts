@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/mysql';
+import { stockCostValueExpr, valuedProductCondition } from '@/lib/inventory-value';
 
 import { profitOf, marginPct as marginPctOf } from '@/lib/profit';
 
@@ -9,7 +10,9 @@ import { profitOf, marginPct as marginPctOf } from '@/lib/profit';
 // different bases (₱2,695 apart on the live data, and a batch's remaining qty
 // can disagree with products.stock, e.g. after a return). Profit here is simply
 // retail − cost.
-const COST_VALUE_EXPR = `(p.stock * COALESCE(p.cost, 0))`;
+// A package (products.cost NULL by design) is valued from its batches instead,
+// or assembling baskets would make their value vanish; see lib/inventory-value.ts.
+const COST_VALUE_EXPR = stockCostValueExpr('p');
 
 export async function GET(request: NextRequest) {
   try {
@@ -36,7 +39,8 @@ export async function GET(request: NextRequest) {
 
     // Services are excluded: they carry no stock, so they would otherwise pad
     // this valuation report with zero-value rows and inflate totalItems.
-    conditions.push("p.type = 'standard'");
+    // Packages holding wrapped stock are listed too, valued from their batches.
+    conditions.push(valuedProductCondition('p'));
 
     if (category && category !== 'all') {
       conditions.push('p.category = ?');
