@@ -30,8 +30,10 @@ export async function POST(request: NextRequest) {
     
     // 1. Fetch products to include in the snapshot based on filters
     // Services are excluded: they have no stock, so a physical count of them
-    // is meaningless.
-    let productsSql = `SELECT id, name, stock, sku, barcode FROM products WHERE availability = 'available' AND type = 'standard'`;
+    // is meaningless. A package IS counted: its stored stock is its wrapped
+    // (assembled) packages, which can drift like any other shelf stock. The
+    // raw column is snapshotted, never the derived figure the product list shows.
+    let productsSql = `SELECT id, name, stock, sku, barcode FROM products WHERE availability = 'available' AND type IN ('standard', 'package')`;
     const params: any[] = [];
     
     if (warehouseId) {

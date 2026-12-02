@@ -131,6 +131,10 @@ assert.equal(validatePackageRecipe({ warehouseId: 'W1' }, [c()]), null);
   assert.deepEqual(splitPackageSale(2, 10), { fromStock: 2, fromComponents: 0 });
   assert.deepEqual(splitPackageSale(4, 0), { fromStock: 0, fromComponents: 4 });
   assert.deepEqual(splitPackageSale(4, -2), { fromStock: 0, fromComponents: 4 }); // negative wrapped never adds
+  // Wrapped stock counts whole packages: a stray fraction is floored, never sold.
+  assert.deepEqual(splitPackageSale(3, 2.5), { fromStock: 2, fromComponents: 1 });
+  assert.deepEqual(splitPackageSale(3, 0.9), { fromStock: 0, fromComponents: 3 });
+  assert.deepEqual(splitPackageSale(1, 1.999), { fromStock: 1, fromComponents: 0 });
   assert.equal(packageSellableQty(18, [cheese5, spaghetti10]), 23);
   assert.equal(packageSellableQty(-3, [cheese5]), 5);
   assert.equal(packageSaleBlockedBy({ packageWrappedStock: 18, packageBlockedBy: 'Cheese' }, 2), null);

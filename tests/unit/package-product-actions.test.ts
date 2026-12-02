@@ -274,6 +274,49 @@ const rowsFor = async (pkgId: string) =>
     const movements: any = await query(`SELECT COUNT(*) AS n FROM stock_movements WHERE product_id = ?`, [pkgId]);
     assert.equal(Number(movements[0].n), 0, 'saving a package never writes a stock movement for it');
 
+    // ─── wrapped stock survives an edit ──────────────────────────────────
+    // The Edit dialog loads a DERIVED stock (wrapped + what components supply)
+    // and saves it back, so the form's figure (31 here) must never reach
+    // products.stock: the assembled packages are whatever is stored, untouched.
+    await query(`UPDATE products SET stock = 7 WHERE id = ?`, [pkgId]);
+    const keepStock: any = await updateProduct(pkgId, pkgForm({
+      name: `${P}Noche Buena Deluxe`,
+      packageComponents: [{ componentProductId: SPAG, sellingUnitId: U_SPAG, quantity: 3 }],
+      price: 880,
+      stock: 31,
+      sellingUnits: [],
+    }));
+    assert.equal(keepStock.success, true, `editing a package with wrapped stock saves: ${keepStock.message}`);
+    const [kept]: any = await query(`SELECT name, price, stock, cost, reorder_point, is_perishable FROM products WHERE id = ?`, [pkgId]);
+    assert.equal(kept.name, `${P}Noche Buena Deluxe`, 'the rename saved');
+    assert.equal(Number(kept.price), 880, 'the price change saved');
+    assert.equal(Number(kept.stock), 7, 'wrapped stock is kept, never the form\'s figure and never 0');
+    assert.equal(kept.cost, null, 'cost stays NULL');
+    assert.equal(Number(kept.reorder_point), 0, 'reorder point stays 0');
+    assert.equal(Number(kept.is_perishable), 0);
+    const keptMovements: any = await query(`SELECT COUNT(*) AS n FROM stock_movements WHERE product_id = ?`, [pkgId]);
+    assert.equal(Number(keptMovements[0].n), 0, 'editing a package writes no stock movement');
+
+    // A package that still holds wrapped packages cannot be retyped: they would be orphaned.
+    const retypeWrapped: any = await updateProduct(pkgId, { ...pkgForm(), itemType: 'standard', packageComponents: undefined });
+    assert.equal(retypeWrapped.success, false, 'retyping a package with wrapped stock is refused');
+    assert.equal(retypeWrapped.message, 'This package still has wrapped stock. Disassemble it first.');
+    const retypeService: any = await updateProduct(pkgId, { ...pkgForm(), itemType: 'service', packageComponents: undefined });
+    assert.equal(retypeService.success, false, 'so is turning it into a service');
+    assert.equal(retypeService.message, 'This package still has wrapped stock. Disassemble it first.');
+    const [stillPkg]: any = await query(`SELECT type, stock FROM products WHERE id = ?`, [pkgId]);
+    assert.deepEqual([stillPkg.type, Number(stillPkg.stock)], ['package', 7], 'nothing changed');
+    // Rename back (later assertions name the package) — still keeps the stock.
+    const renameBack: any = await updateProduct(pkgId, pkgForm({
+      packageComponents: [{ componentProductId: SPAG, sellingUnitId: U_SPAG, quantity: 3 }],
+      price: 899,
+      stock: 0,
+      sellingUnits: [],
+    }));
+    assert.equal(renameBack.success, true, `rename back: ${renameBack.message}`);
+    assert.equal(Number(((await query(`SELECT stock FROM products WHERE id = ?`, [pkgId])) as any[])[0].stock), 7, 'a form stock of 0 does not wipe it either');
+    await query(`UPDATE products SET stock = 0 WHERE id = ?`, [pkgId]);
+
     // A bad edit is refused and leaves the stored recipe alone.
     const badUpd: any = await updateProduct(pkgId, pkgForm({
       packageComponents: [{ componentProductId: FAR, sellingUnitId: U_FAR, quantity: 1 }],

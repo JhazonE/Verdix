@@ -114,7 +114,8 @@ class SellingUnitError extends Error {}
 class ProductSaveError extends Error {}
 
 const PRODUCT_TYPE_LOCKED_MESSAGE = 'This product already has sales; its type can no longer be changed.';
-const PACKAGE_WAREHOUSE_REQUIRED = 'Pick the warehouse this package is sold from.';
+const PACKAGE_RETYPE_WRAPPED_MESSAGE = 'This package still has wrapped stock. Disassemble it first.';
+const PACKAGE_WAREHOUSE_REQUIRED ='Pick the warehouse this package is sold from.';
 
 /**
  * A recipe quantity rounded to the 4 dp its DECIMAL(12,4) column stores.
@@ -997,7 +998,9 @@ export async function addProduct(
         subcategory: formData.subcategory || null,
         supplier_id: null,
         warehouse_id: resolvedWarehouseId,
-        // A package holds no stock of its own and is never reordered; its
+        // A new package starts with no wrapped stock whatever the form carried
+        // (the figure shown on the form is derived); wrapped stock only arrives
+        // through assembly or an adjustment. It is never reordered, and its
         // availability is derived from its components on every read.
         stock: isPackageProduct ? 0 : (formData.stock || 0),
         reorder_point: isPackageProduct ? 0 : formData.reorderPoint || formData.supplierMappings?.find(m => m.isPrimary)?.rop || 0,
@@ -1226,6 +1229,13 @@ export async function updateProduct(id: string, formData: ProductFormData) {
         throw new ProductSaveError(`Unknown product type "${targetType}".`);
       }
       if (targetType !== storedType) {
+        // A package's stock is its assembled (wrapped) packages. Retyping it
+        // would orphan them: a standard product's stock has no component
+        // snapshot behind it. Checked first so this is the message the user
+        // sees, whether or not the package has also sold.
+        if (storedType === 'package' && Number(existing.stock || 0) !== 0) {
+          throw new ProductSaveError(PACKAGE_RETYPE_WRAPPED_MESSAGE);
+        }
         if (await productHasSales(id, connection)) {
           throw new ProductSaveError(PRODUCT_TYPE_LOCKED_MESSAGE);
         }
@@ -1321,11 +1331,15 @@ export async function updateProduct(id: string, formData: ProductFormData) {
         is_perishable: formData.isPerishable !== undefined ? (formData.isPerishable ? 1 : 0) : existing.is_perishable,
       };
 
-      // A package keeps stock 0 and cost NULL whatever the form carried (the
-      // Edit dialog loads a DERIVED stock for display); it is never reordered
-      // and is not itself perishable.
+      // A package keeps its WRAPPED stock (assembled packages) untouched and
+      // cost NULL whatever the form carried: the Edit dialog loads a DERIVED
+      // stock (wrapped + what the components supply) for display, so writing
+      // the form's figure back would turn derived stock into wrapped stock.
+      // Wrapped stock changes only through assembly, sales and adjustments,
+      // never through this form. It is never reordered and is not itself
+      // perishable.
       if (isPackageTarget) {
-        productData.stock = 0;
+        productData.stock = existing.stock;
         productData.reorder_point = 0;
         productData.cost = null;
         productData.is_perishable = 0;

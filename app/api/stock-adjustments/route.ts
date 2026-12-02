@@ -3,8 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { withTransaction, query } from '@/lib/mysql';
 import { updateStockAndRecordMovement } from '@/lib/stock-movements';
 import { isService } from '@/lib/product-type';
-import { assertNoPackages } from '@/lib/package-components-db';
-import { PACKAGE_STOCK_REFUSAL, isPackageRefusal } from '@/lib/package-components';
+import { PACKAGE_WHOLE_STOCK_MESSAGE, isPackageRefusal } from '@/lib/package-components';
 
 // GET endpoint to fetch stock adjustments
 export async function GET(request: NextRequest) {
@@ -96,11 +95,15 @@ export async function POST(request: NextRequest) {
       if (isService(product)) {
         throw new Error('Services do not carry stock and cannot be adjusted');
       }
-      await assertNoPackages([productId], PACKAGE_STOCK_REFUSAL, connection);
       const currentStock = Number(product.stock || 0);
       const adjustQty = Number(quantity);
       if (!Number.isFinite(adjustQty)) {
         throw new Error(`Invalid adjustment quantity for product ${productId}: ${quantity}`);
+      }
+      // A package's stock is its wrapped packages, counted whole. This SELECT
+      // already read the type, so no further query is needed.
+      if (product.type === 'package' && !Number.isInteger(adjustQty)) {
+        throw new Error(PACKAGE_WHOLE_STOCK_MESSAGE);
       }
       const newStock = currentStock + adjustQty;
 

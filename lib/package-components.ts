@@ -29,6 +29,8 @@ export interface PackageComponent {
 
 export const PACKAGE_SALES_REFUSAL = 'Package products can only be sold from the POS.';
 export const PACKAGE_STOCK_REFUSAL = 'Package products have no stock of their own.';
+/** Wrapped stock counts whole packages; an adjustment or count may not leave a fraction. */
+export const PACKAGE_WHOLE_STOCK_MESSAGE = 'Package stock must be a whole number.';
 
 /** Checkout's refusal for a fractional package line (returns need whole packages). */
 export function packageWholeQuantityMessage(packageName: string): string {
@@ -36,15 +38,17 @@ export function packageWholeQuantityMessage(packageName: string): string {
 }
 
 /**
- * True when `e` is the error assertNoPackages throws. Routes use it to answer a
- * refusal with HTTP 400 while a genuine failure (a dropped DB connection) still
- * falls through to their usual 500 — both are plain Errors, so the message is
- * the only thing that tells them apart.
+ * True when `e` is an error assertNoPackages or assertWholePackageQuantities
+ * throws. Routes use it to answer a refusal with HTTP 400 while a genuine
+ * failure (a dropped DB connection) still falls through to their usual 500 —
+ * both are plain Errors, so the message is the only thing that tells them apart.
  */
 export function isPackageRefusal(e: unknown): boolean {
   return (
     e instanceof Error &&
-    (e.message === PACKAGE_SALES_REFUSAL || e.message === PACKAGE_STOCK_REFUSAL)
+    (e.message === PACKAGE_SALES_REFUSAL ||
+      e.message === PACKAGE_STOCK_REFUSAL ||
+      e.message === PACKAGE_WHOLE_STOCK_MESSAGE)
   );
 }
 
@@ -78,13 +82,14 @@ export function packageAvailableQty(components: PackageComponent[]): number {
  * How a sale of `qty` packages divides between assembled (wrapped) stock and
  * the components. Wrapped stock sells first; only the remainder is drawn from
  * the components. A zero or negative wrapped figure simply contributes nothing:
- * the whole `qty` comes from components.
+ * the whole `qty` comes from components. Wrapped stock counts whole packages,
+ * so a stray fraction (2.5) is floored (2) rather than sold as half a basket.
  */
 export function splitPackageSale(
   qty: number,
   wrappedStock: number,
 ): { fromStock: number; fromComponents: number } {
-  const fromStock = Math.min(qty, Math.max(Number(wrappedStock) || 0, 0));
+  const fromStock = Math.min(qty, Math.floor(Math.max(Number(wrappedStock) || 0, 0)));
   return { fromStock, fromComponents: qty - fromStock };
 }
 

@@ -4,7 +4,7 @@
  */
 import { v4 as uuidv4 } from 'uuid';
 import { query } from './mysql';
-import type { PackageComponent } from './package-components';
+import { PACKAGE_WHOLE_STOCK_MESSAGE, type PackageComponent } from './package-components';
 import { updateStockAndRecordMovement } from './stock-movements';
 
 /** A recipe row as the product form submits it. */
@@ -249,6 +249,33 @@ export async function assertNoPackages(
     conn,
   );
   if (rows.length > 0) throw new Error(message);
+}
+
+/**
+ * Throws Error(PACKAGE_WHOLE_STOCK_MESSAGE) when a PACKAGE is given a fractional
+ * quantity. Wrapped stock counts whole packages, so an adjustment or a counted
+ * figure with a fraction on one is refused; ordinary products (stock is
+ * DECIMAL) keep accepting fractions.
+ *
+ * Entries with a whole (or non-finite — other checks own that) quantity can
+ * never trip it, so the products lookup is skipped entirely unless at least
+ * one entry is fractional: an ordinary integer adjustment pays no extra query.
+ */
+export async function assertWholePackageQuantities(
+  entries: Array<{ productId: string; quantity: number }>,
+  conn?: any,
+): Promise<void> {
+  const fractional = entries.filter(
+    (e) => e.productId && Number.isFinite(Number(e.quantity)) && !Number.isInteger(Number(e.quantity)),
+  );
+  if (fractional.length === 0) return;
+  const ids = Array.from(new Set(fractional.map((e) => e.productId)));
+  const rows = await run(
+    `SELECT id FROM products WHERE id IN (?) AND type = 'package' LIMIT 1`,
+    [ids],
+    conn,
+  );
+  if (rows.length > 0) throw new Error(PACKAGE_WHOLE_STOCK_MESSAGE);
 }
 
 /**

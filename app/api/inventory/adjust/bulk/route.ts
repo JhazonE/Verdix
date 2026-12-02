@@ -6,7 +6,7 @@ import { MySqlInventoryTransferRepository } from '@/src/infrastructure/repositor
 import { TransferStockService } from '@/src/infrastructure/services/TransferStockService';
 import { TransferStockUseCase } from '@/src/core/inventory/application/TransferStockUseCase';
 import { toLocalDateTime } from '@/lib/fiscal-utils';
-import { assertNoPackages } from '@/lib/package-components-db';
+import { assertNoPackages, assertWholePackageQuantities } from '@/lib/package-components-db';
 import { PACKAGE_STOCK_REFUSAL, isPackageRefusal } from '@/lib/package-components';
 
 /**
@@ -32,12 +32,23 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'No adjustments provided' }, { status: 400 });
     }
 
-    // A package has no stock of its own. Refused up front, before any approval-queue
-    // entry, transfer or adjustment row is written (covers the transfer branch too).
-    await assertNoPackages(
-      adjustments.flatMap((adj: any) => [adj.productId, adj.targetProductId]).filter(Boolean),
-      PACKAGE_STOCK_REFUSAL,
-    );
+    // Refused up front, before any approval-queue entry, transfer or adjustment
+    // row is written.
+    if (adjustmentType === 'transfer') {
+      // A package cannot be transferred between warehouses (its wrapped stock
+      // is per warehouse and no transfer path moves it).
+      await assertNoPackages(
+        adjustments.flatMap((adj: any) => [adj.productId, adj.targetProductId]).filter(Boolean),
+        PACKAGE_STOCK_REFUSAL,
+      );
+    } else {
+      // Adding to or removing from a package adjusts its wrapped stock, which
+      // counts whole packages. A fraction is refused; the lookup only runs when
+      // some line actually carries one.
+      await assertWholePackageQuantities(
+        adjustments.map((adj: any) => ({ productId: adj.productId, quantity: Number(adj.quantity) })),
+      );
+    }
 
     const results: any[] = [];
     const queuedItems: any[] = [];

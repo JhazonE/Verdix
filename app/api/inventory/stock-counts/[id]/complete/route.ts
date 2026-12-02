@@ -3,8 +3,8 @@ import { MySqlStockCountRepository } from '../../../../../../src/infrastructure/
 import { CompleteStockCountUseCase } from '../../../../../../src/core/inventory/application/CompleteStockCountUseCase';
 import { checkApprovalRequired, submitToApprovalQueue } from '../../../../../../lib/approvals';
 import { query } from '../../../../../../lib/mysql';
-import { assertNoPackages } from '../../../../../../lib/package-components-db';
-import { PACKAGE_STOCK_REFUSAL, isPackageRefusal } from '../../../../../../lib/package-components';
+import { assertWholePackageQuantities } from '../../../../../../lib/package-components-db';
+import { isPackageRefusal } from '../../../../../../lib/package-components';
 
 // Initialize dependencies
 const stockCountRepository = new MySqlStockCountRepository();
@@ -19,13 +19,15 @@ export async function POST(
     const body = await request.json();
     const { completedBy } = body;
 
-    // A counted package is refused here, before it can be queued for approval
-    // (the use case refuses it again at completion).
+    // A fractional counted figure for a package is refused here, before it can
+    // be queued for approval (the use case refuses it again at completion).
     const countedRows: any = await query(
-      'SELECT product_id FROM stock_count_items WHERE stock_count_id = ? AND counted_quantity IS NOT NULL',
+      'SELECT product_id, counted_quantity FROM stock_count_items WHERE stock_count_id = ? AND counted_quantity IS NOT NULL',
       [id]
     );
-    await assertNoPackages(countedRows.map((r: any) => r.product_id), PACKAGE_STOCK_REFUSAL);
+    await assertWholePackageQuantities(
+      countedRows.map((r: any) => ({ productId: r.product_id, quantity: Number(r.counted_quantity) }))
+    );
 
     // Check if multi-level approval is required
     const isApprovalRequired = await checkApprovalRequired('STOCK_COUNT');

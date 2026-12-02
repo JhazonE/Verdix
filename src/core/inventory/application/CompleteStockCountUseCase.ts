@@ -2,8 +2,7 @@ import { StockCountRepository } from '../domain/IStockCountRepository';
 import { PoolConnection } from 'mysql2/promise';
 import { updateStockAndRecordMovement } from '../../../../lib/stock-movements';
 import { computeTrueVariance, getNetMovementSince } from '../../../../lib/stock-count-baseline';
-import { assertNoPackages } from '../../../../lib/package-components-db';
-import { PACKAGE_STOCK_REFUSAL } from '../../../../lib/package-components';
+import { assertWholePackageQuantities } from '../../../../lib/package-components-db';
 
 export class CompleteStockCountUseCase {
   constructor(private stockCountRepository: StockCountRepository) {}
@@ -21,9 +20,13 @@ export class CompleteStockCountUseCase {
         (i) => i.countedQuantity !== undefined && i.countedQuantity !== null
       );
 
-      // A counted package would apply a variance to a stock figure it does not
-      // have. Refused before any adjustment is written; the count stays open.
-      await assertNoPackages(counted.map((i) => i.productId), PACKAGE_STOCK_REFUSAL, connection);
+      // A package's stock is its wrapped packages, counted whole: a fractional
+      // counted figure is refused before any adjustment is written, and the
+      // count stays open.
+      await assertWholePackageQuantities(
+        counted.map((i) => ({ productId: i.productId, quantity: Number(i.countedQuantity) })),
+        connection,
+      );
 
       // Read every baseline input BEFORE applying any adjustment.
       //

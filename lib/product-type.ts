@@ -35,12 +35,24 @@ export function isPackage(product: { type?: string | null }): boolean {
 }
 
 /**
- * True when the product carries stock of its own: anything that is neither a
- * service nor a package. Purchase, bad-order and stock-adjustment pickers use
- * it — a package's stock lives in its components, so it can never be received,
- * written off or adjusted directly. Deliberately NOT `type === 'standard'`: an
- * absent or unknown type must still behave as an ordinary stocked product.
+ * True when the product can be received or written off like ordinary goods:
+ * anything that is neither a service nor a package. The purchase-order and
+ * bad-order pickers use it — a package is assembled from components, never
+ * received from a supplier or written off. Deliberately NOT
+ * `type === 'standard'`: an absent or unknown type must still behave as an
+ * ordinary stocked product.
  */
 export function holdsOwnStock(product: { type?: string | null }): boolean {
   return !isService(product) && !isPackage(product);
+}
+
+/**
+ * True when a manual stock adjustment (the bulk-adjustment picker) may target the
+ * product: everything except a service. A package qualifies because it carries
+ * real wrapped stock (assembled baskets) that can drift from reality like any
+ * shelf stock. Like holdsOwnStock, an absent or unknown type is a stocked
+ * product, never `=== 'standard'`.
+ */
+export function holdsAdjustableStock(product: { type?: string | null }): boolean {
+  return !isService(product);
 }

@@ -9,7 +9,7 @@ import { useToast } from '@/hooks/use-toast';
 import { matchesNormalizedSearch, normalizeSearchTerm } from '@/lib/product-search';
 import { printStockAdjustment, type AdjustmentSlipData } from '@/lib/print-stock-adjustment';
 import type { Product, Supplier, Warehouse } from '@/lib/types';
-import { holdsOwnStock } from '@/lib/product-type';
+import { holdsAdjustableStock, isPackage } from '@/lib/product-type';
 
 import { getProducts } from '../../products/actions';
 import { parseQuantity, parseUnitCost, type AdjustmentItem, type AdjustmentType } from './constants';
@@ -112,7 +112,20 @@ export function useBulkAdjustment() {
       // Services are excluded: they have no stock, so they can't be added,
       // removed, or transferred. getProducts() is shared with the general
       // inventory list, so filter here rather than in the action itself.
-      setAllProducts(data.filter((p: Product) => holdsOwnStock(p)));
+      //
+      // A package IS offered: its wrapped (assembled) stock can be added to or
+      // removed. getProducts() hands back its DERIVED stock (wrapped + what the
+      // components could still supply); an adjustment moves the wrapped figure
+      // only, so that is what the screen must start from for the new-stock
+      // preview and the printed slip. (Transfers never take a package; see
+      // `filteredProducts`.)
+      setAllProducts(
+        data
+          .filter((p: Product) => holdsAdjustableStock(p))
+          .map((p: Product) =>
+            isPackage(p) ? { ...p, stock: Number((p as any).packageWrappedStock) || 0 } : p
+          )
+      );
     } catch (error) {
       console.error('Failed to load products:', error);
     } finally {
@@ -136,6 +149,11 @@ export function useBulkAdjustment() {
   const filteredProducts = useMemo(() => {
     if (!search.trim()) return [];
     let filtered = allProducts;
+    // A package can be added to or removed, but never transferred between
+    // warehouses: its wrapped stock is per warehouse and no transfer path moves it.
+    if (adjustmentType === 'transfer') {
+      filtered = filtered.filter(p => !isPackage(p));
+    }
     if (warehouseId && warehouseId !== 'none') {
       filtered = filtered.filter(p => p.warehouseId === warehouseId || p.warehouse === warehouseId);
     }
@@ -144,7 +162,7 @@ export function useBulkAdjustment() {
     // unit's barcode and name — see lib/product-search.ts.
     const term = normalizeSearchTerm(search);
     return filtered.filter(p => matchesNormalizedSearch(p, term)).slice(0, 40);
-  }, [allProducts, search, warehouseId]);
+  }, [allProducts, search, warehouseId, adjustmentType]);
 
   const addProduct = (product: Product) => {
     if (adjustments.some(a => a.product.id === product.id)) {
@@ -175,7 +193,19 @@ export function useBulkAdjustment() {
   /** Switch the batch mode and re-stamp every existing item with the new type. */
   const changeAdjustmentType = (type: AdjustmentType) => {
     setAdjustmentType(type);
-    setAdjustments(prev => prev.map(a => ({ ...a, type })));
+    // Packages cannot be transferred: drop them from the batch rather than let
+    // the whole transfer be refused at submit.
+    if (type === 'transfer' && adjustments.some(a => isPackage(a.product))) {
+      toast({
+        title: 'Packages removed',
+        description: 'Packages cannot be transferred between warehouses, so they were taken off this batch.',
+      });
+    }
+    setAdjustments(prev =>
+      prev
+        .filter(a => type !== 'transfer' || !isPackage(a.product))
+        .map(a => ({ ...a, type }))
+    );
   };
 
   const handleProcessAdjustments = async () => {
