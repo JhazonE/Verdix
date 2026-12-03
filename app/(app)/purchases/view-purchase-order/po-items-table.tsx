@@ -23,19 +23,20 @@ export function PoItemsTable({ order, products }: PoItemsTableProps) {
   return (
     // Borders and the sticky header background come from theme tokens in the
     // shared Table primitive, which go dark-on-dark against this white paper
-    // sheet. Pin them to fixed zinc values for both themes.
-    <div className="border border-zinc-300 rounded-md overflow-hidden [&_th]:bg-zinc-100 [&_tr]:border-zinc-200">
+    // sheet. Pin them to fixed zinc values for both themes. Cell padding is
+    // tightened here (not in the shared primitive) so only the PO is compact.
+    <div className="border border-zinc-300 rounded-md overflow-hidden [&_th]:bg-zinc-100 [&_tr]:border-zinc-200 [&_th]:h-auto [&_th]:px-2 [&_th]:py-1.5 [&_td]:px-2 [&_td]:py-1.5">
       <Table>
         <TableHeader className="bg-zinc-100">
           <TableRow>
             <TableHead className="font-bold text-zinc-900">Product Description</TableHead>
-            <TableHead className="text-center font-bold text-zinc-900 w-[100px]">Remaining QTY</TableHead>
-            <TableHead className="text-right font-bold text-zinc-900 w-[120px]">Base Cost</TableHead>
-            <TableHead className="text-right font-bold text-zinc-900 w-[100px]">Qty</TableHead>
-            <TableHead className="text-right font-bold text-zinc-800 w-[120px] italic">Landed Cost</TableHead>
-            <TableHead className="text-right font-bold text-zinc-900 w-[120px]">Total</TableHead>
-            <TableHead className="text-right font-bold text-zinc-900 w-[120px]">Selling Price</TableHead>
-            <TableHead className="text-right font-bold text-zinc-900 w-[120px] bg-primary/10">Qty Recv</TableHead>
+            <TableHead className="text-center font-bold text-zinc-900 w-[80px]">Remaining QTY</TableHead>
+            <TableHead className="text-right font-bold text-zinc-900 w-[90px]">Base Cost</TableHead>
+            <TableHead className="text-right font-bold text-zinc-900 w-[80px]">Qty</TableHead>
+            <TableHead className="text-right font-bold text-zinc-800 w-[95px] italic">Landed Cost</TableHead>
+            <TableHead className="text-right font-bold text-zinc-900 w-[95px]">Total</TableHead>
+            <TableHead className="text-right font-bold text-zinc-900 w-[95px]">Selling Price</TableHead>
+            <TableHead className="text-right font-bold text-zinc-900 w-[75px] bg-primary/10">Qty Recv</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -97,7 +98,7 @@ export function PoItemsTable({ order, products }: PoItemsTableProps) {
           {/* Minimum Rows Filler */}
           {Array.from({ length: Math.max(0, 5 - order.items.length) }).map((_, i) => (
             <TableRow key={`empty-${i}`} className="hover:bg-transparent">
-              <TableCell colSpan={8} className="h-12" />
+              <TableCell colSpan={8} className="h-8" />
             </TableRow>
           ))}
         </TableBody>

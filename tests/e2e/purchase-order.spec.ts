@@ -64,6 +64,50 @@ test.describe('Purchase order', () => {
     }).toPass({ timeout: 10_000 });
   });
 
+  test('Type "Receive" created from the UI (status Pending) is received immediately', async ({ request }) => {
+    // The Add Purchase Order form ALWAYS sends status 'Pending' for a new order,
+    // whatever Type is picked. The server used to treat a Pending Receive as the
+    // pre-approval placeholder, so with approvals off the order stayed Pending
+    // and its stock never arrived.
+    const productId = `rcv-ui-prod-${Date.now()}`;
+    const sku = `RCV-UI-${Date.now()}`;
+    const createRes = await request.post('/api/products', {
+      data: { id: productId, name: `Receive UI Item ${Date.now()}`, sku, price: 20, cost: 10, stock: 0, supplierId: TEST_SUPPLIER.id },
+    });
+    expect(createRes.ok(), 'product created').toBeTruthy();
+
+    const reference = `PO-RCV-UI-${Date.now()}`;
+    const res = await request.post('/api/purchase-orders', {
+      data: {
+        supplierId: TEST_SUPPLIER.id,
+        supplierName: TEST_SUPPLIER.name,
+        date: new Date().toISOString(),
+        paymentMethod: TEST_PAYMENT_METHOD.name,
+        purchaseType: 'Receive',
+        status: 'Pending', // exactly what the UI sends
+        reference,
+        receiveToWarehouse: TEST_WAREHOUSE.id,
+        receiveToWarehouseName: TEST_WAREHOUSE.name,
+        shipping: 0,
+        orderedBy: DEFAULT_ADMIN.displayName,
+        items: [
+          { productId, productName: 'Receive UI Item', quantity: 4, cost: 10, sellingPrice: 20, discount: 0, discountType: 'amount', vatSubject: false },
+        ],
+      },
+    });
+    expect(res.ok()).toBeTruthy();
+    expect((await res.json()).success).toBeTruthy();
+
+    const listRes = await request.get(`/api/purchase-orders?search=${reference}&limit=50`);
+    const match = ((await listRes.json()).data ?? []).find((po: any) => po.referenceNumber === reference);
+    expect(match, 'PO in list').toBeTruthy();
+    expect(match.status).toBe('Received');
+
+    const prodRes = await request.get(`/api/products?search=${sku}&limit=5`);
+    const prod = ((await prodRes.json()).data ?? []).find((p: any) => p.id === productId);
+    expect(Number(prod.stock)).toBe(4);
+  });
+
   test('Receive PO: cost "highest wins", selling price sa PO mo-update sa product', async ({ request }) => {
     // Dedicated product para dili ma-coupled sa laing test nga mo-mutate sa PO_PRODUCT.
     const productId = `hw-prod-${Date.now()}`;

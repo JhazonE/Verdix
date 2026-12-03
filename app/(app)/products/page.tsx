@@ -214,7 +214,11 @@ function ProductRow({ product, onProductDeleted, onProductUpdated, products, pro
           </span>
         </TableCell>
         <TableCell className="hidden md:table-cell text-right">
-          {product.cost && typeof product.cost === 'number' ? `₱${product.cost.toFixed(2)}` : '—'}
+          {/* A package's products.cost is NULL by design; its cost is the sum of its
+              components' current costs (packageCost, stamped by applyPackageData). */}
+          {product.type === 'package' && typeof product.packageCost === 'number' ? (
+            <span title="Estimated from current component costs">₱{product.packageCost.toFixed(2)}</span>
+          ) : product.cost && typeof product.cost === 'number' ? `₱${product.cost.toFixed(2)}` : '—'}
         </TableCell>
         <TableCell className="hidden md:table-cell text-right">
           {baseUnitDisplayLevels.length > 0 ? (

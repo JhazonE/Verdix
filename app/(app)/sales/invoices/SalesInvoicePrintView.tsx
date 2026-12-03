@@ -129,20 +129,20 @@ export function SalesInvoicePrintView({ order, title, settings, onBack }: Props)
                   <th className="text-center py-2 uppercase font-bold tracking-wider w-14">VAT</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 leading-tight">
                 {(order.items || []).map((item, index) => (
                   <tr key={index}>
-                    <td className="py-2.5 font-medium uppercase">
+                    <td className="py-1 font-medium uppercase">
                       {item.product?.name || (item as any).productName || 'Unknown Product'}
                       {itemUnitLabel(item) && (
                         <span className="ml-1.5 font-normal normal-case text-slate-400">({itemUnitLabel(item)})</span>
                       )}
                     </td>
-                    <td className="py-2.5 text-center">{formatQuantity(item.quantity)}</td>
-                    {showCost && <td className="py-2.5 text-right">{itemCostLabel(item)}</td>}
-                    <td className="py-2.5 text-right">{Number(item.price || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                    <td className="py-2.5 text-right font-bold">{(Number(item.price || 0) * Number(item.quantity || 0)).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                    <td className="py-2.5 text-center">
+                    <td className="py-1 text-center">{formatQuantity(item.quantity)}</td>
+                    {showCost && <td className="py-1 text-right">{itemCostLabel(item)}</td>}
+                    <td className="py-1 text-right">{Number(item.price || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td className="py-1 text-right font-bold">{(Number(item.price || 0) * Number(item.quantity || 0)).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td className="py-1 text-center">
                       <span
                         className="inline-block w-3.5 h-3.5 border border-slate-500 leading-none align-middle"
                         aria-label={(item as any).vatable ? 'Subject to VAT' : 'VAT-exempt'}

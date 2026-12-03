@@ -14,9 +14,7 @@ import { Printer, Package2 } from 'lucide-react';
 
 import { type ViewPurchaseOrderDialogProps } from './view-purchase-order-types';
 import { useViewPurchaseOrder } from './use-view-purchase-order';
-import { PoHeaderInfo } from './po-header-info';
-import { PoItemsTable } from './po-items-table';
-import { PoSummary } from './po-summary';
+import { PoDocument } from './po-document';
 
 export function ViewPurchaseOrderDialog(props: ViewPurchaseOrderDialogProps) {
   const { open, onOpenChange, order } = props;
@@ -63,9 +61,7 @@ export function ViewPurchaseOrderDialog(props: ViewPurchaseOrderDialogProps) {
           className="p-8 space-y-8 bg-white text-slate-900 text-sm overflow-y-auto flex-1"
           id="printable-order-content"
         >
-          <PoHeaderInfo order={order} profile={profile} />
-          <PoItemsTable order={order} products={products} />
-          <PoSummary order={order} />
+          <PoDocument order={order} profile={profile} products={products} />
         </div>
 
         <DialogFooter className="px-6 py-4 border-t bg-muted/20 non-printable flex-row justify-between items-center shrink-0">

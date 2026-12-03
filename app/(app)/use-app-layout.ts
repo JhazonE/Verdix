@@ -10,6 +10,8 @@ import {
 } from './layout-nav-config';
 import { pageKeyForHref } from '@/lib/page-registry';
 import { isDesktopApp } from '@/lib/is-desktop-app';
+import { firstAccessibleHref } from '@/lib/landing-page';
+import { canViewPage } from '@/lib/page-permissions';
 
 type AppUser = { email: string; permissions?: string[]; userType?: string };
 
@@ -125,8 +127,29 @@ export function useAppLayout() {
   const filteredSuppliersNavItems = suppliersNavItems.filter(i => isEnabled(i.href));
   const filteredPurchasesNavItems = purchasesNavItems.filter(i => isEnabled(i.href));
 
+  // Hiding the sidebar link is not enough: a typed URL, an in-page link, or the
+  // login / "/" / disabled-page redirects to /dashboard all bypass the sidebar.
+  const pageDenied = !!user && !canViewPage(pathname, hasPermission);
+  const fallbackHref = pageDenied
+    ? firstAccessibleHref([
+        { items: filteredNavItems },
+        { permission: 'manage_inventory', items: filteredInventoryNavItems },
+        { permission: 'view_sales', items: filteredSalesNavItems },
+        { permission: 'manage_customers', items: filteredCustomerNavItems },
+        { permission: 'manage_purchases', items: filteredPurchasesNavItems },
+        { permission: 'manage_suppliers', items: filteredSuppliersNavItems },
+        { items: filteredOtherNavItems },
+      ], hasPermission)
+    : null;
+
+  // Waits for the disabled set so we never redirect onto a switched-off page.
+  useEffect(() => {
+    if (disabledLoaded && fallbackHref) router.replace(fallbackHref);
+  }, [disabledLoaded, fallbackHref, router]);
+
   return {
     user, isUserLoading, isPOSPage, isChromelessPage,
+    pageDenied, fallbackHref,
     businessName,
     browserPosBlocked,
     hasPermission, getInitials,

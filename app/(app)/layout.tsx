@@ -15,6 +15,7 @@ import { queryClient } from './layout-nav-config';
 import { useAppLayout } from './use-app-layout';
 import { AppSidebar } from './AppSidebar';
 import { NotificationsBell } from './NotificationsBell';
+import { NoPageAccess } from './NoPageAccess';
 import { useLicenseHeartbeat } from './use-license-heartbeat';
 import { useIdleLogout } from '@/hooks/use-idle-logout';
 import { IdleLogoutWarning } from '@/components/idle-logout-warning';
@@ -28,6 +29,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     filteredCustomerNavItems, filteredSuppliersNavItems,
     filteredPurchasesNavItems,
     disabledKeys, disabledLoaded,
+    pageDenied, fallbackHref,
     pathname,
   } = useAppLayout();
 
@@ -133,7 +135,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             </div>
           </header>
           <main className="flex-1 flex flex-col overflow-auto p-4 sm:p-6 min-h-0">
-            {children}
+            {/* A denied page is never mounted, so it neither flashes nor fetches. */}
+            {!pageDenied ? children
+              : !disabledLoaded || fallbackHref ? null
+              : <NoPageAccess canUsePos={hasPermission('access_pos') || hasPermission('pos_frontliner')} />}
           </main>
         </SidebarInset>
       </SidebarProvider>

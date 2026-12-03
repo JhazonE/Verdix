@@ -25,7 +25,14 @@ export const DEFAULT_ADMIN: SessionUser = {
   roleId: 1,
   displayName: 'Test Admin',
   photoURL: null,
-  permissions: ['*'],
+  // Every back-office permission: pages are gated on these, and there is no
+  // wildcard.
+  permissions: [
+    'access_pos', 'view_dashboard', 'manage_products', 'manage_inventory',
+    'view_sales', 'manage_purchases', 'manage_customers', 'manage_suppliers',
+    'view_reports', 'view_approvals', 'manage_approval_settings', 'manage_users',
+    'manage_settings',
+  ],
 };
 
 /**
