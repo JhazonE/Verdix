@@ -14,6 +14,7 @@ const PRESERVED_KEYS = [
   'mock-user-session',
   'pos_current_user',
   'pos_current_cart',
+  'pos_payment_pending',
   'pos_current_shift_id',
   'pos_terminal_id',
   'server_ip',

@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { getApiUrl } from '@/lib/api-config';
+import { markPaymentPending, clearPaymentPending } from '@/lib/pos/cart-persistence';
 import { TERMINAL_LOCKED_MESSAGE } from '@/app/api/pos/checkout/terminal-lock-check';
 import { PRODUCT_UNAVAILABLE_TITLE } from '@/lib/product-availability';
 import type { SaleItem } from '../pos-content/pos-types';
@@ -270,6 +271,7 @@ export function useTender({
     setIsProcessing(true);
 
     try {
+      markPaymentPending(localStorage);
       const response = await fetch(getApiUrl('/pos/checkout'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -324,6 +326,9 @@ export function useTender({
       });
 
       const result = await response.json();
+      // The server answered, so the outcome is known. A request that dies
+      // without an answer leaves the mark for the next restore to report.
+      clearPaymentPending(localStorage);
 
       if (!response.ok) {
         // A credit-limit refusal is a business rule, not a failure: the route
