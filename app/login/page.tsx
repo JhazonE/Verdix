@@ -13,6 +13,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { AlertCircle, Loader2, Eye, EyeOff, XCircle, Clock } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Logo } from '@/components/logo';
+import { DbModeBadge } from '@/components/db-mode-badge';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -220,13 +221,14 @@ export default function LoginPage() {
             </Button>
           </form>
 
-          {process.env.NEXT_PUBLIC_APP_VERSION && (
-            <div className="flex justify-center">
+          <div className="flex items-center justify-center gap-2">
+            <DbModeBadge />
+            {process.env.NEXT_PUBLIC_APP_VERSION && (
               <Badge variant="secondary" className="text-xs font-medium text-muted-foreground">
                 v{process.env.NEXT_PUBLIC_APP_VERSION}
               </Badge>
-            </div>
-          )}
+            )}
+          </div>
 
         </div>
       </div>
