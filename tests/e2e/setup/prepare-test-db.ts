@@ -121,7 +121,13 @@ async function seedFixtures(): Promise<void> {
   // per-user user_permissions — see
   // docs/superpowers/specs/2026-09-28-user-type-permission-live-sync-design.md) ---
   const typePerms: Record<string, string[]> = {
-    Admin: ['access_pos', 'view_dashboard', 'view_sales', 'view_reports', 'manage_products'],
+    // Pages are gated on these, so the test admin needs every back-office one.
+    Admin: [
+      'access_pos', 'view_dashboard', 'manage_products', 'manage_inventory',
+      'view_sales', 'manage_purchases', 'manage_customers', 'manage_suppliers',
+      'view_reports', 'view_approvals', 'manage_approval_settings', 'manage_users',
+      'manage_settings',
+    ],
     Cashier: ['access_pos'],
   };
   for (const name of ['Admin', 'Cashier']) {
