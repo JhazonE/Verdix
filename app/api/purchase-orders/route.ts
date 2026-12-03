@@ -256,6 +256,12 @@ export async function POST(request: NextRequest) {
     }
 
     // Use helper for creation (or finalization if approval was skipped or not required)
+    // A 'Receive'-type order with no approval to wait for is received right now.
+    // The client always sends status 'Pending' for a new order, and the helper
+    // treats a 'Pending' Receive as the pre-approval placeholder insert above
+    // (no stock, stays Pending) — so without this override a Receive order
+    // created with approvals off was saved as Pending and never received.
+    if (purchaseType === 'Receive') txData.status = 'Received';
     const result = await processPurchaseOrderCreation(txData);
     const finalOrderId = (result as any).orderId;
 
