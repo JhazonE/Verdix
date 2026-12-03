@@ -1,5 +1,8 @@
 'use client';
 
+import { useAppName } from '@/hooks/use-app-name';
+import { useAppLogoSrc } from '@/hooks/use-app-logo';
+import { withPosSuffix } from '@/lib/app-name';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -20,6 +23,9 @@ export function PosLoginForm({ onLoginSuccess }: PosLoginFormProps) {
     onSubmit,
   } = useLoginForm({ onLoginSuccess });
 
+  const appName = useAppName();
+  const logoSrc = useAppLogoSrc();
+
   return (
     <>
       <Card className="mx-auto w-full max-w-md overflow-hidden border-0 shadow-2xl animate-in fade-in zoom-in-95 duration-300">
@@ -35,9 +41,9 @@ export function PosLoginForm({ onLoginSuccess }: PosLoginFormProps) {
             <Settings className="h-4 w-4" />
           </Button>
           <div className="mx-auto mb-3 h-16 w-16 overflow-hidden rounded-2xl shadow-lg ring-1 ring-white/25">
-            <Image src="/verdix-icon.svg" alt="Vendix" width={64} height={64} className="h-full w-full object-contain" priority />
+            <Image src={logoSrc ?? '/verdix-icon.svg'} unoptimized={logoSrc !== null} alt={appName} width={64} height={64} className="h-full w-full object-contain" priority />
           </div>
-          <h1 className="text-2xl font-black tracking-tight drop-shadow-sm">VENDIX POS</h1>
+          <h1 className="break-words text-2xl font-black uppercase tracking-tight drop-shadow-sm">{withPosSuffix(appName)}</h1>
           <p className="mt-1 text-sm text-white/70">Point of Sale Terminal</p>
         </div>
 

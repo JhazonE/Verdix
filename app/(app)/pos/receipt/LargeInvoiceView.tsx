@@ -1,5 +1,6 @@
 'use client';
 
+import { getAppName } from '@/lib/app-name';
 import { forwardRef } from 'react';
 import { format, isValid, parseISO } from 'date-fns';
 import { formatQuantity } from '@/lib/utils';
@@ -59,7 +60,7 @@ export const LargeInvoiceView = forwardRef<HTMLDivElement, ReceiptViewProps>(({ 
         >
             <div className="text-center" style={{ marginBottom: '8px' }}>
                 {showBusinessName && (
-                    <div className="font-bold uppercase" style={{ fontSize: '13px' }}>{settings?.businessName || 'VENDIX'}</div>
+                    <div className="font-bold uppercase" style={{ fontSize: '13px' }}>{settings?.businessName || getAppName().toUpperCase()}</div>
                 )}
                 {settings?.address && <div style={{ fontSize: '13px' }}>{settings.address}</div>}
                 {settings?.contactNumber && <div style={{ fontSize: '13px' }}>{settings.contactNumber}</div>}

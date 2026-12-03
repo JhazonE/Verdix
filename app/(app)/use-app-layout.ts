@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { getApiUrl } from '@/lib/api-config';
+import { useAppName } from '@/hooks/use-app-name';
 import {
   navItems, otherNavItems,
   inventoryNavItems, salesNavItems, customerNavItems,
@@ -21,7 +22,10 @@ export function useAppLayout() {
 
   const [user, setUser] = useState<AppUser | null>(null);
   const [isUserLoading, setIsUserLoading] = useState(true);
-  const [businessName, setBusinessName] = useState('VENDIX');
+  const appName = useAppName();
+  const [storedBusinessName, setBusinessName] = useState('');
+  // The header falls back to the system name while no business name is set.
+  const businessName = storedBusinessName || appName;
   const [disabledKeys, setDisabledKeys] = useState<Set<string>>(new Set());
   const [disabledLoaded, setDisabledLoaded] = useState(false);
   const [browserPosBlocked, setBrowserPosBlocked] = useState(false);
@@ -85,7 +89,7 @@ export function useAppLayout() {
   }, [isChromelessPage]);
 
   // Document title
-  useEffect(() => { document.title = businessName; }, [businessName]);
+  useEffect(() => { if (storedBusinessName) document.title = storedBusinessName; }, [storedBusinessName]);
 
   // Force Cashiers to POS, and Price Inquiry accounts to the kiosk.
   //

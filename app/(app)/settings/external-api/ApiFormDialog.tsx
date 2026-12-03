@@ -1,5 +1,6 @@
 'use client';
 
+import { useAppName } from '@/hooks/use-app-name';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -22,6 +23,7 @@ interface Props {
 }
 
 export function ApiFormDialog({ open, onOpenChange, editingApi, form, setForm, isSaving, onSave }: Props) {
+  const appName = useAppName();
   const set = <K extends keyof ApiForm>(key: K, value: ApiForm[K]) => setForm(f => ({ ...f, [key]: value }));
 
   return (
@@ -132,7 +134,7 @@ export function ApiFormDialog({ open, onOpenChange, editingApi, form, setForm, i
                 <Label className="text-base">Sta. Lucia Tenant Account</Label>
                 <p className="text-sm text-muted-foreground">
                   Credentials issued by the Sta. Lucia mall for the Tenant Management System —
-                  <span className="font-medium text-foreground"> not your Vendix login.</span>
+                  <span className="font-medium text-foreground"> not your {appName} login.</span>
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

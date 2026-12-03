@@ -1,3 +1,4 @@
+import { getAppNameHtml } from '@/lib/app-name';
 import { format } from 'date-fns';
 
 export interface ApprovalItem {
@@ -82,7 +83,7 @@ export const printApproval = (data: ApprovalItem) => {
     <div class="document-container">
       <div class="doc-header">
         <div class="company-info">
-          <h1 class="company-title">VENDIX</h1>
+          <h1 class="company-title">${getAppNameHtml({ upper: true })}</h1>
         </div>
         <div class="report-title">
           <h2 class="doc-type">TRANSACTION AUTHORIZATION</h2>

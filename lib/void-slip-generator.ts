@@ -1,3 +1,4 @@
+import { getAppName } from '@/lib/app-name';
 import ReceiptPrinterEncoder from '@point-of-sale/receipt-printer-encoder';
 import { format } from 'date-fns';
 import { SystemSettings } from './types';
@@ -36,7 +37,7 @@ export class VoidSlipGenerator {
 
         const enc = this.encoder.initialize().codepage('cp437');
 
-        const bizName = settings?.businessName?.trim() || 'VENDIX';
+        const bizName = settings?.businessName?.trim() || getAppName().toUpperCase();
         const address = settings?.address?.trim() || 'General Merchandise';
         const minNumber = sale.terminalMin || settings?.minNumber || '1234567890';
         const serialNumber = sale.terminalSerialNumber || settings?.serialNumber || '0987654321-11';

@@ -1,5 +1,6 @@
 'use client';
 
+import { useAppName } from '@/hooks/use-app-name';
 import Link from 'next/link';
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel,
@@ -77,6 +78,7 @@ export function AppSidebar({
   suppliersNavItems, purchasesNavItems,
   pathname, getInitials,
 }: Props) {
+  const appName = useAppName();
   const isSalesPage = pathname.startsWith('/sales');
   const isInventoryPage = pathname.startsWith('/inventory');
   const isCustomerPage = pathname.startsWith('/customer');
@@ -123,7 +125,7 @@ export function AppSidebar({
         <div className="flex items-center gap-3 transition-all duration-300 group-data-[collapsible=icon]:justify-center">
           <Logo variant="icon" size={36} />
           <div className="flex flex-col group-data-[collapsible=icon]:hidden">
-            <h1 className="text-xl font-extrabold font-headline tracking-tight text-sidebar-foreground">VENDIX</h1>
+            <h1 className="max-w-[10rem] truncate text-xl font-extrabold font-headline uppercase tracking-tight text-sidebar-foreground" title={appName}>{appName}</h1>
             <span className="text-[10px] uppercase font-bold text-primary tracking-[0.2em] mt-0.5 opacity-90">Enterprise</span>
           </div>
         </div>

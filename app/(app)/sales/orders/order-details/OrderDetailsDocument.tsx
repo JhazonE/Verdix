@@ -1,5 +1,6 @@
 'use client';
 
+import { getAppName } from '@/lib/app-name';
 import { RefObject } from 'react';
 import { Separator } from '@/components/ui/separator';
 import { FileText } from 'lucide-react';
@@ -60,7 +61,7 @@ export function OrderDetailsDocument({
               )}
             </div>
             <h2 className="text-xl font-bold uppercase tracking-tight">
-              {settings.businessName || 'VENDIX'}
+              {settings.businessName || getAppName().toUpperCase()}
             </h2>
           </div>
 

@@ -11,6 +11,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Percent, Save, ShieldAlert } from 'lucide-react';
 import { PosModeCard } from './PosModeCard';
 import { ColorThemeCard } from './ColorThemeCard';
+import { AppNameCard } from './AppNameCard';
 
 export default function DeveloperOptionsPage() {
   const router = useRouter();
@@ -96,6 +97,8 @@ export default function DeveloperOptionsPage() {
       </div>
 
       <PosModeCard />
+
+      <AppNameCard />
 
       <ColorThemeCard />
 

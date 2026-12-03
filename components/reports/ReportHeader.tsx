@@ -1,3 +1,6 @@
+'use client';
+
+import { useAppName } from '@/hooks/use-app-name';
 import { format } from 'date-fns';
 
 interface ReportHeaderProps {
@@ -14,16 +17,18 @@ export function ReportHeader({
   title, 
   subtitle, 
   period,
-  businessName = 'Vendix',
+  businessName,
   address,
   contactNumber,
   tin
 }: ReportHeaderProps) {
+  const appName = useAppName();
+
   return (
     <div className="hidden print:block mb-10">
       <div className="flex justify-between items-start border-b-2 border-primary/20 pb-6 mb-6">
         <div className="space-y-1">
-          <h1 className="text-3xl font-extrabold uppercase tracking-tighter text-primary">{businessName}</h1>
+          <h1 className="text-3xl font-extrabold uppercase tracking-tighter text-primary">{businessName || appName}</h1>
           {address && <p className="text-sm font-medium">{address}</p>}
           <div className="flex gap-4 text-xs text-muted-foreground font-medium">
             {contactNumber && <span>Tel: {contactNumber}</span>}

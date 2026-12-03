@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, ipcMain, screen, session } = require('electron');
+const { app, BrowserWindow, shell, ipcMain, screen, session, nativeImage } = require('electron');
 const path = require('path');
 const printerSdk = require('./printer-sdk');
 const epsonSdk = require('./epson-sdk');
@@ -34,6 +34,79 @@ let splashWindow;
 let logStream;
 let customerDisplayWindow = null;
 
+// The system name set in Developer Options lives in the database, which is not
+// reachable before the server starts. The renderer hands it over once loaded and
+// it is kept in userData for the next launch's splash screen.
+function appNamePath() {
+  return path.join(app.getPath('userData'), 'app-name.json');
+}
+
+function cleanAppName(value) {
+  return typeof value === 'string' ? value.trim().slice(0, 40) : '';
+}
+
+function loadAppName() {
+  try {
+    const saved = JSON.parse(require('fs').readFileSync(appNamePath(), 'utf8'));
+    return cleanAppName(saved.name) || 'Vendix';
+  } catch (_) {
+    return 'Vendix';
+  }
+}
+
+function escapeHtml(text) {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+ipcMain.handle('app-name:set', (event, name) => {
+  try {
+    require('fs').writeFileSync(appNamePath(), JSON.stringify({ name: cleanAppName(name) }), 'utf8');
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: String(err && err.message || err) };
+  }
+});
+
+// The custom logo from Developer Options, kept the same way as the name.
+function appLogoPath() {
+  return path.join(app.getPath('userData'), 'app-logo.png');
+}
+
+function appIconPath() {
+  return require('fs').existsSync(appLogoPath())
+    ? appLogoPath()
+    : path.join(__dirname, 'public', 'verdix_logo.png');
+}
+
+function splashLogoHtml() {
+  try {
+    const base64 = require('fs').readFileSync(appLogoPath()).toString('base64');
+    return `<img class="logo" src="data:image/png;base64,${base64}">`;
+  } catch (_) {
+    return '';
+  }
+}
+
+ipcMain.handle('app-logo:set', (event, dataUrl) => {
+  const fs = require('fs');
+  try {
+    if (dataUrl === null) {
+      fs.rmSync(appLogoPath(), { force: true });
+    } else {
+      if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/png;base64,')) {
+        return { success: false, error: 'Not a PNG image' };
+      }
+      const image = nativeImage.createFromDataURL(dataUrl);
+      if (image.isEmpty()) return { success: false, error: 'Unreadable image' };
+      fs.writeFileSync(appLogoPath(), image.toPNG());
+    }
+    for (const win of BrowserWindow.getAllWindows()) win.setIcon(appIconPath());
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: String(err && err.message || err) };
+  }
+});
+
 function createSplashScreen() {
   const { BrowserWindow } = require('electron');
   splashWindow = new BrowserWindow({
@@ -66,6 +139,11 @@ function createSplashScreen() {
           overflow: hidden;
           border: 1px solid #313244;
         }
+        .logo {
+          width: 64px;
+          height: 64px;
+          margin-bottom: 12px;
+        }
         .title {
           font-size: 28px;
           font-weight: bold;
@@ -93,7 +171,8 @@ function createSplashScreen() {
       </style>
     </head>
     <body>
-      <div class="title">Vendix</div>
+      ${splashLogoHtml()}
+      <div class="title">${escapeHtml(loadAppName())}</div>
       <div class="subtitle">Starting background services...</div>
       <div class="spinner"></div>
     </body>
@@ -156,9 +235,9 @@ function createWindow() {
       backgroundThrottling: false,
       spellcheck: false,
     },
-    title: `Vendix - ${roleName}`,
+    title: `${loadAppName()} - ${roleName}`,
     autoHideMenuBar: true,
-    icon: path.join(__dirname, 'public', 'verdix_logo.png'),
+    icon: appIconPath(),
     fullscreen: !isAdmin,
     frame: isAdmin,
     resizable: true,
@@ -172,7 +251,7 @@ function createWindow() {
     win.on('close', () => saveWindowState(win, stateKey));
   }
 
-  win.setIcon(path.join(__dirname, 'public', 'verdix_logo.png'));
+  win.setIcon(appIconPath());
 
   const startUrl = `${SERVER_ORIGIN}${startRoute}`;
   win.loadURL(startUrl);
@@ -361,7 +440,7 @@ ipcMain.handle('window:open-customer-display', () => {
     height,
     frame: false,
     fullscreen: true,
-    icon: path.join(__dirname, 'public', 'verdix_logo.png'),
+    icon: appIconPath(),
     title: 'Customer Display',
     skipTaskbar: false,
     webPreferences: {
@@ -373,7 +452,7 @@ ipcMain.handle('window:open-customer-display', () => {
     show: false,
   });
 
-  customerDisplayWindow.setIcon(path.join(__dirname, 'public', 'verdix_logo.png'));
+  customerDisplayWindow.setIcon(appIconPath());
   customerDisplayWindow.loadURL(`${SERVER_ORIGIN}/pos/customer-display`);
   customerDisplayWindow.once('ready-to-show', () => customerDisplayWindow.show());
   customerDisplayWindow.on('closed', () => { customerDisplayWindow = null; });

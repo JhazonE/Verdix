@@ -1,5 +1,6 @@
 'use client';
 
+import { getAppName } from '@/lib/app-name';
 import { Button } from '@/components/ui/button';
 import { ShoppingCart, User, X, ChevronRight, SendToBack } from 'lucide-react';
 import { WALK_IN_CUSTOMER } from '../customer-account/CustomerAccountDialog';
@@ -59,7 +60,7 @@ export function PosTotalsPanel({
             </div>
           )}
           <div className="min-w-0">
-            <p className="text-xl font-black uppercase tracking-wide leading-none truncate drop-shadow-sm">{businessSettings?.businessName || 'Vendix'}</p>
+            <p className="text-xl font-black uppercase tracking-wide leading-none truncate drop-shadow-sm">{businessSettings?.businessName || getAppName()}</p>
             <p className="text-[11px] text-white/70 mt-1 font-mono truncate">{currentTerminalName}</p>
           </div>
         </div>

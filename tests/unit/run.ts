@@ -1,6 +1,8 @@
 // Runs every unit test file. Each test self-executes its assertions on import
 // and throws (non-zero exit) on failure.
 import './sidebar-search.test';
+import './app-name.test';
+import './app-logo.test';
 import './sku.test';
 import './import-schemas.test';
 import './import-coerce.test';

@@ -1,5 +1,6 @@
 'use client';
 
+import { useAppName } from '@/hooks/use-app-name';
 import { useCallback, useEffect, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
@@ -21,6 +22,7 @@ type StartupState = { supported: boolean; enabled: boolean; reason?: string; err
  */
 export function StartupCard() {
   const { toast } = useToast();
+  const appName = useAppName();
   const [state, setState] = useState<StartupState | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -104,7 +106,7 @@ export function StartupCard() {
         {!state.supported && (
           <p className="text-xs text-muted-foreground mt-3 pt-3 border-t">
             This setting changes Windows itself, which a web page cannot do. Open
-            this page inside the Vendix desktop app on the terminal you want to
+            this page inside the {appName} desktop app on the terminal you want to
             change, and the switch becomes available there.
           </p>
         )}

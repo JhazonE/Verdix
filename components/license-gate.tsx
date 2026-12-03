@@ -1,5 +1,7 @@
 'use client';
 
+import { useAppName } from '@/hooks/use-app-name';
+import { withPosSuffix } from '@/lib/app-name';
 /**
  * LicenseGate — app-wide activation wall.
  * ----------------------------------------------------------------------------
@@ -128,6 +130,7 @@ function ActivationScreen({
 }) {
   const [mode, setMode] = useState<'online' | 'offline'>('online');
   const [key, setKey] = useState('');
+  const appName = useAppName();
   const [productKey, setProductKey] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -222,7 +225,7 @@ function ActivationScreen({
               )}
             </div>
             <div>
-              <CardTitle className="text-xl">Vendix POS — License Activation</CardTitle>
+              <CardTitle className="text-xl">{withPosSuffix(appName)} — License Activation</CardTitle>
               <CardDescription>{lockMessage || meta.title}</CardDescription>
             </div>
           </div>
@@ -333,7 +336,7 @@ function ActivationScreen({
             </Button>
           )}
           <p className="text-center text-[11px] text-muted-foreground">
-            Vendix POS is protected by per-machine licensing. Keys are cryptographically signed and
+            {withPosSuffix(appName)} is protected by per-machine licensing. Keys are cryptographically signed and
             cannot be transferred between computers.
           </p>
         </CardFooter>

@@ -20,6 +20,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getStartup: () => ipcRenderer.invoke('startup:get'),
   setStartup: (enabled) => ipcRenderer.invoke('startup:set', enabled),
 
+  // The system name chosen in Developer Options, remembered for the splash screen
+  setAppName: (name) => ipcRenderer.invoke('app-name:set', name),
+  // A PNG data URL, or null for the original logo (window icon and splash)
+  setAppLogo: (dataUrl) => ipcRenderer.invoke('app-logo:set', dataUrl),
+
   // Clears the Chromium HTTP/asset cache (does NOT touch the database)
   clearCache: () => ipcRenderer.invoke('cache:clear'),
 
