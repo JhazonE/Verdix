@@ -12,6 +12,7 @@ import { calculateEffectivePriceForUnit, resolvePriceForLevel } from '@/lib/pric
 import { resolveSellingUnitForAdd, baseSellingUnitOf, findCartLineForUnit, promoteToLargestUnit } from '@/lib/pos-cart-units';
 import { resolveEffectiveTaxType } from '@/lib/tax-utils';
 import { resolveTerminalIdentity } from '@/lib/pos/resolve-terminal-identity';
+import { readSavedCart, writeSavedCart, dropSoldLines, clearSavedCart, isPaymentPending, clearPaymentPending } from '@/lib/pos/cart-persistence';
 import { getApiUrl } from '@/lib/api-config';
 import { formatStockQuantity } from '@/lib/utils';
 import { isProductUnavailable, PRODUCT_UNAVAILABLE_TITLE, productUnavailableMessage } from '@/lib/product-availability';
@@ -280,6 +281,45 @@ export function usePOS() {
     showEndShiftReport, isPosLoggedIn, shiftActive,
   ]);
 
+  // Lines already paid for but still on screen behind the receipt prompt.
+  const soldLineIdsRef = useRef<Set<string>>(new Set());
+
+  /** Puts the saved cart back on screen — after a refresh and after a login. */
+  const restoreSavedCart = () => {
+    const saved = readSavedCart(localStorage);
+    if (isPaymentPending(localStorage)) {
+      clearPaymentPending(localStorage);
+      toast({
+        variant: 'destructive',
+        title: 'Check the last payment',
+        description: 'A payment was interrupted before it was confirmed. Check Recent Sales (Ctrl+5) before charging again.',
+        duration: 15000,
+      });
+    }
+    if (!saved) return;
+    const savedCustomer = saved.selectedCustomer || WALK_IN_CUSTOMER;
+    setItems(withLineIds(saved.items));
+    setSelectedCustomer(savedCustomer);
+    setHeldTransactions(saved.heldTransactions);
+    setEditingQueueOrder(saved.editingQueueOrder);
+    // The saved customer is a snapshot: if their price level was changed
+    // (or deleted) since, the cart would keep pricing at the old level.
+    if (savedCustomer?.id && savedCustomer.id !== WALK_IN_CUSTOMER?.id) {
+      fetch(getApiUrl(`/customers/${savedCustomer.id}`))
+        .then(r => (r.ok ? r.json() : null))
+        .then(res => {
+          if (!res?.success || !res.data) return;
+          const freshLevel = res.data.price_level_id ?? undefined;
+          setSelectedCustomer(cur =>
+            cur && cur.id === savedCustomer.id && cur.priceLevelId !== freshLevel
+              ? { ...cur, priceLevelId: freshLevel }
+              : cur,
+          );
+        })
+        .catch(() => {});
+    }
+  };
+
   // Restore session on mount
   useEffect(() => {
     const storedUser = localStorage.getItem('pos_current_user');
@@ -296,6 +336,9 @@ export function usePOS() {
         }
         setCurrentUser(parsedUser);
         setIsPosLoggedIn(true);
+        // A refresh keeps the user logged in and skips the login handler, so
+        // what was punched has to be restored here too.
+        restoreSavedCart();
       } catch {}
     }
 
@@ -635,12 +678,13 @@ export function usePOS() {
   useEffect(() => {
     if (!isPosLoggedInSyncRef.current) return;
     if (isCheckingShiftRef.current) return;
-    if (items.length > 0 || selectedCustomer?.id !== 'walk-in' || heldTransactions.length > 0) {
-      localStorage.setItem('pos_current_cart', JSON.stringify({ items, selectedCustomer, heldTransactions }));
-    } else if (shiftActiveRef.current) {
-      localStorage.removeItem('pos_current_cart');
-    }
-  }, [items, selectedCustomer, heldTransactions]);
+    writeSavedCart(
+      localStorage,
+      { items, selectedCustomer, heldTransactions, editingQueueOrder },
+      soldLineIdsRef.current,
+      shiftActiveRef.current,
+    );
+  }, [items, selectedCustomer, heldTransactions, editingQueueOrder]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -1437,11 +1481,17 @@ export function usePOS() {
     setHeldTransactions(prev => prev.filter((_, i) => i !== index));
   };
 
+  // The dialog stays open until the server answers, and Enter or a second
+  // click would send the start again. A ref, because state updates too late.
+  const isStartingShiftRef = useRef(false);
+
   const handleStartShift = async (cash: number, explicitUserId?: string) => {
+    if (isStartingShiftRef.current) return;
     const userId = explicitUserId || (currentUser?.uid || currentUser?.id);
     if (!userId) { toast({ title: 'Error', description: 'User not identified for shift start', variant: 'destructive' }); return; }
+    if (!selectedTerminalId) { toast({ title: 'Error', description: 'No POS Terminal selected. Please configure a terminal.', variant: 'destructive' }); return; }
+    isStartingShiftRef.current = true;
     try {
-      if (!selectedTerminalId) { toast({ title: 'Error', description: 'No POS Terminal selected. Please configure a terminal.', variant: 'destructive' }); return; }
       const response = await fetch(getApiUrl('/pos/shifts'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1449,13 +1499,19 @@ export function usePOS() {
       });
       const result = await response.json();
       if (result.success) {
-        setStartingCash(cash);
-        setCashSales(0);
-        setMembershipCash(0);
+        const resumed = !!result.data.alreadyActive;
+        // A resumed shift keeps its own opening fund and sales so far.
+        if (!resumed) {
+          setStartingCash(cash);
+          setCashSales(0);
+          setMembershipCash(0);
+        }
         setShiftActive(true);
         setCurrentShiftId(result.data.shiftId);
         localStorage.setItem('pos_current_shift_id', result.data.shiftId);
-        toast({ title: 'Shift Started', description: 'You are now ready to make sales.' });
+        toast(resumed
+          ? { title: 'Shift Resumed', description: 'A shift was already open on this terminal. Its opening fund was kept.' }
+          : { title: 'Shift Started', description: 'You are now ready to make sales.' });
       } else throw new Error(result.error || `HTTP ${response.status}`);
     } catch (error: any) {
       const isBusinessDayClosed = error.message?.includes('business day is still closed');
@@ -1464,6 +1520,8 @@ export function usePOS() {
         description: isBusinessDayClosed ? error.message : 'Failed to start shift: ' + error.message,
         variant: 'destructive',
       });
+    } finally {
+      isStartingShiftRef.current = false;
     }
   };
 
@@ -1503,6 +1561,9 @@ export function usePOS() {
         setLastEndedShiftId(currentShiftId);
         localStorage.removeItem('pos_current_shift_id');
         localStorage.removeItem('pos_current_user');
+        // The save effect skips a logged-out POS, so clearing the state below
+        // would leave the saved copy to reappear at the next login.
+        clearSavedCart(localStorage);
         setCurrentShiftId(null);
         setIsEndShiftOpen(false);
         setShiftActive(false);
@@ -1570,6 +1631,7 @@ export function usePOS() {
     setIsCheckingShift(true);
     setIsPosLoggedIn(true);
     setCurrentUser(user);
+    restoreSavedCart();
 
     // Frontliner skips shift — mark active immediately
     if (userIsFrontliner) {
@@ -1581,33 +1643,6 @@ export function usePOS() {
     }
 
     localStorage.setItem('pos_current_user', JSON.stringify(user));
-
-    const savedCart = localStorage.getItem('pos_current_cart');
-    if (savedCart) {
-      try {
-        const parsed = JSON.parse(savedCart);
-        setItems(withLineIds(parsed.items || []));
-        const savedCustomer = parsed.selectedCustomer || WALK_IN_CUSTOMER;
-        setSelectedCustomer(savedCustomer);
-        setHeldTransactions(parsed.heldTransactions || []);
-        // The saved customer is a snapshot: if their price level was changed
-        // (or deleted) since, the cart would keep pricing at the old level.
-        if (savedCustomer?.id && savedCustomer.id !== WALK_IN_CUSTOMER?.id) {
-          fetch(getApiUrl(`/customers/${savedCustomer.id}`))
-            .then(r => (r.ok ? r.json() : null))
-            .then(res => {
-              if (!res?.success || !res.data) return;
-              const freshLevel = res.data.price_level_id ?? undefined;
-              setSelectedCustomer(cur =>
-                cur && cur.id === savedCustomer.id && cur.priceLevelId !== freshLevel
-                  ? { ...cur, priceLevelId: freshLevel }
-                  : cur,
-              );
-            })
-            .catch(() => {});
-        }
-      } catch {}
-    }
 
     const loginUserId = user.id || user.uid;
     const terminalId = selectedTerminalId;
@@ -1920,6 +1955,10 @@ export function usePOS() {
   const showOverlay = !isPosLoggedIn || !shiftActive;
 
   const handleCheckoutComplete = (change: number, orNumber: string) => {
+    // The sale is filed. The lines stay on screen until the prompts close, but
+    // a refresh from here on must not bring them back.
+    items.forEach(item => soldLineIdsRef.current.add(item.lineId));
+    dropSoldLines(localStorage, soldLineIdsRef.current);
     if (enableCustomerDisplay) {
       cdSend({ type: 'PAYMENT_COMPLETE', change, orNumber, currency: businessSettings?.currencySymbol || '₱' });
     }

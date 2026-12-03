@@ -210,8 +210,14 @@ export async function POST(request: NextRequest) {
     const resolvedTerminalId = terminalId || 'Counter 1';
 
     return await withTransaction(async (connection) => {
-      // Check if user already has an active shift? Optional but good practice.
-      // For now, let's just create.
+      // Locking the terminal row serialises shift starts on this terminal. It
+      // must stay the FIRST read: a plain SELECT before it would fix this
+      // transaction's snapshot and hide the shift a concurrent request just
+      // committed.
+      const [terminalRows]: any = await connection.query(
+        'SELECT business_date_locked_at FROM pos_terminals WHERE id = ? FOR UPDATE',
+        [resolvedTerminalId]
+      );
 
       // BIR Annex F checklist item #29: a Z-reading closes out this
       // terminal's business day for the rest of that calendar day — Start
@@ -227,16 +233,28 @@ export async function POST(request: NextRequest) {
         'SELECT enforce_z_reading_lockout FROM pos_settings LIMIT 1'
       );
       const lockoutEnforced = settingsRows?.[0]?.enforce_z_reading_lockout ?? true;
-      const [terminalRows]: any = await connection.query(
-        'SELECT business_date_locked_at FROM pos_terminals WHERE id = ? FOR UPDATE',
-        [resolvedTerminalId]
-      );
       const lockedAt = terminalRows?.[0]?.business_date_locked_at;
       if (lockoutEnforced && isTerminalLockedSameDay(lockedAt)) {
         return NextResponse.json(
           { success: false, error: SHIFT_START_BLOCKED_MESSAGE },
           { status: 400 }
         );
+      }
+
+      // A repeated start (double Enter, retried request, a second tab) gets the
+      // shift that is already open, never a second one.
+      const [openRows]: any = await connection.query(
+        `SELECT id FROM shifts
+          WHERE terminal_id = ? AND user_id = ? AND status = 'active'
+          ORDER BY created_at DESC LIMIT 1`,
+        [resolvedTerminalId, userId]
+      );
+      if (openRows?.[0]) {
+        return NextResponse.json({
+          success: true,
+          data: { shiftId: openRows[0].id, alreadyActive: true },
+          message: 'Shift is already open'
+        });
       }
 
       await connection.query(

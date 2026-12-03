@@ -93,6 +93,7 @@ import './selling-unit-rows.test';
 import './selling-unit-autopricing-clear.test';
 import './warehouse-sibling-barcode.test';
 import './pos-cart-units.test';
+import './pos-cart-persistence.test';
 import './cart-quantity-format.test';
 import './idle-session.test';
 import './decimal-quantity-read.test';
