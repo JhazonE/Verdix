@@ -22,6 +22,10 @@ export const IDLE_WARNING_MS = 60_000;
 export const LAST_ACTIVITY_KEY = 'session-last-activity';
 /** localStorage key holding the signed-in back-office user. */
 export const SESSION_KEY = 'mock-user-session';
+/** Window event fired in this tab after POS settings are saved. */
+export const POS_SETTINGS_SAVED_EVENT = 'pos-settings-saved';
+/** localStorage key bumped on every save, so other tabs hear about it too. */
+export const POS_SETTINGS_VERSION_KEY = 'pos_settings_version';
 /** Query flag the login page reads to explain why the user is there. */
 export const EXPIRED_QUERY = 'expired';
 
@@ -40,6 +44,15 @@ export function idleState(
   if (remainingMs === 0) return { phase: 'expired', remainingMs: 0 };
   if (remainingMs <= warningMs) return { phase: 'warning', remainingMs };
   return { phase: 'active', remainingMs };
+}
+
+/**
+ * The store-wide on/off switch (`pos_settings.enable_idle_logout`, POS Setup →
+ * Security). On unless explicitly turned off: a missing or NULL value must not
+ * silently leave back-office sessions open.
+ */
+export function isIdleLogoutOn(value: unknown): boolean {
+  return value === undefined || value === null ? true : Number(value) !== 0;
 }
 
 export function parseLastActivity(raw: string | null): number | null {

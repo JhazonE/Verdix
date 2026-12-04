@@ -164,6 +164,7 @@ import './163_add_vat_exemption_to_pos_items';
 import './164_add_invoice_buyer_details';
 import './165_add_supplier_accreditation_footer';
 import './166_add_ejournal_and_audit_columns';
+import './167_add_enable_idle_logout';
 
 // Import runner functions
 import { migrateUp, migrateDown } from './runner';

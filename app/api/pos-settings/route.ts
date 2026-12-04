@@ -82,6 +82,7 @@ export async function GET(request: NextRequest) {
       { name: 'large_invoice_show_payment', type: 'TINYINT(1) DEFAULT 1' },
       { name: 'large_invoice_show_cashier', type: 'TINYINT(1) DEFAULT 1' },
       { name: 'large_invoice_show_terminal', type: 'TINYINT(1) DEFAULT 1' },
+      { name: 'enable_idle_logout', type: 'TINYINT(1) NOT NULL DEFAULT 1' },
       ...SUPPLIER_FIELDS.map((f) => ({ name: f.column, type: `${f.type} NULL` }))
     ];
 
@@ -208,6 +209,7 @@ export async function GET(request: NextRequest) {
         membership_duration_months AS membershipDurationMonths,
         enable_quick_add_customer AS enableQuickAddCustomer,
         enable_browser_pos AS enableBrowserPos,
+        enable_idle_logout AS enableIdleLogout,
         show_cost_on_sales_invoice AS showCostOnSalesInvoice,
         large_invoice_show_business_name AS largeInvoiceShowBusinessName,
         large_invoice_show_counted_items AS largeInvoiceShowCountedItems,
@@ -479,6 +481,7 @@ export async function POST(request: NextRequest) {
         membershipDurationMonths: 'membership_duration_months',
         enableQuickAddCustomer: 'enable_quick_add_customer',
         enableBrowserPos: 'enable_browser_pos',
+        enableIdleLogout: 'enable_idle_logout',
         showCostOnSalesInvoice: 'show_cost_on_sales_invoice',
         largeInvoiceShowBusinessName: 'large_invoice_show_business_name',
         largeInvoiceShowCountedItems: 'large_invoice_show_counted_items',
