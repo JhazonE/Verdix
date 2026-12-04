@@ -1,3 +1,5 @@
+import { diffChanges } from '@/lib/audit-changes';
+import { actorFrom, writeAudit } from '@/lib/audit-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '../../../lib/mysql';
 import { countActiveTerminals, isSeatOverage } from '../../../lib/licensing/terminal-count';
@@ -251,6 +253,11 @@ export async function POST(request: NextRequest) {
       resetCounter
     ]);
 
+    await writeAudit({
+      action: 'CREATE', module: 'SETTINGS', actorId: actorFrom(request), referenceId: id,
+      description: `POS terminal added: ${terminalDescription || id} (MIN ${min || '-'}, S/N ${serialNumber || '-'})`,
+    });
+
     return NextResponse.json({
       success: true,
       message: 'POS terminal created successfully',
@@ -339,7 +346,24 @@ export async function PUT(request: NextRequest) {
     params.push(id);
     const sql = `UPDATE pos_terminals SET ${updates.join(', ')} WHERE id = ?`;
 
+    const [row] = await query('SELECT * FROM pos_terminals WHERE id = ?', [id]) as any[];
     await query(sql, params);
+
+    const sent = Object.fromEntries(
+      Object.keys(fieldMap)
+        .filter((key) => body[key] !== undefined)
+        .map((key) => [key, typeof body[key] === 'string' ? (body[key].trim() || null) : body[key]])
+    );
+    const changes = row && diffChanges(
+      Object.fromEntries(Object.keys(sent).map((key) => [key, row[fieldMap[key]]])),
+      sent,
+    );
+    if (changes) {
+      await writeAudit({
+        action: 'UPDATE', module: 'SETTINGS', actorId: actorFrom(request), referenceId: id, changes,
+        description: `POS terminal changed: ${row.name || id} (${Object.keys(changes).join(', ')})`,
+      });
+    }
 
     return NextResponse.json({
       success: true,
@@ -369,8 +393,15 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
+    const [row] = await query('SELECT name, min_number, serial_number FROM pos_terminals WHERE id = ?', [id]) as any[];
     const sql = 'DELETE FROM pos_terminals WHERE id = ?';
     await query(sql, [id]);
+    if (row) {
+      await writeAudit({
+        action: 'DELETE', module: 'SETTINGS', actorId: actorFrom(request), referenceId: id,
+        description: `POS terminal deleted: ${row.name || id} (MIN ${row.min_number || '-'}, S/N ${row.serial_number || '-'})`,
+      });
+    }
 
     return NextResponse.json({
       success: true,

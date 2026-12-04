@@ -1,11 +1,13 @@
+import { slipHeaderLines, type TerminalBirFields } from './slip-header';
 import ReceiptPrinterEncoder from '@point-of-sale/receipt-printer-encoder';
+import { supplierFooterLines } from './supplier-footer';
 import { format } from 'date-fns';
 import { SystemSettings } from './types';
 import { formatSINumber } from './si-number';
 
 const DEFAULT_COLS = 32;
 
-export interface CreditSlipData {
+export interface CreditSlipData extends TerminalBirFields {
     creditSlipId: string;
     /** SI number of the ORIGINAL sale being returned — what the customer's receipt shows. */
     originalSiNumber?: string | number | null;
@@ -72,19 +74,9 @@ export class CreditSlipGenerator {
 
         const enc = this.encoder.initialize().codepage('cp437');
 
-        const bizName = settings?.businessName?.trim() || 'verdix';
-        const address = settings?.address?.trim() || 'General Merchandise';
-        const minNumber = settings?.minNumber || '1234567890';
-        const serialNumber = settings?.serialNumber || '0987654321-11';
-        
         // ─── HEADER (centered) ───────────────────────────────────────────
         enc.raw([0x1b, 0x61, 0x31]); // Native Center
-        enc.line(bizName);
-        enc.line(address);
-        if (settings?.contactNumber) enc.line(settings.contactNumber);
-        if (settings?.tin)           enc.line(`VAT REG TIN: ${settings.tin}`);
-        enc.line(`MIN: ${minNumber}`);
-        enc.line(`S/N: ${serialNumber}`);
+        slipHeaderLines(settings, data).forEach((line) => enc.line(line));
         enc.line(dateStr);
         enc.raw([0x1b, 0x61, 0x30]); // Native Left
         enc.newline();
@@ -159,7 +151,9 @@ export class CreditSlipGenerator {
         enc.line('Merchandise Credit');
         enc.line('Transaction Record');
         enc.line('Printed: ' + format(new Date(), 'MM/dd/yy h:mm a'));
-        enc.line('Pos System by Bhagoh');
+        const supplierLines = supplierFooterLines(data.businessSettings, COLS);
+        if (supplierLines.length) supplierLines.forEach((line) => enc.line(line));
+        else enc.line('Pos System by Bhagoh');
 
         enc.newline().newline().newline();
         enc.cut();

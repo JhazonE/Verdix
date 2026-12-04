@@ -1,3 +1,4 @@
+import type { SupplierSettings } from '@/lib/supplier-footer';
 export type OverallReadingData = {
   terminalId: string;
   terminalName: string;
@@ -46,7 +47,7 @@ export type OverallReadingData = {
     tin: string;
     contactNumber: string;
     vatRegistration?: 'VAT' | 'NON_VAT';
-  };
+  } & SupplierSettings;
   terminalInfo: {
     min: string;
     sn: string;

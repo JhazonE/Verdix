@@ -1,3 +1,5 @@
+import type { BuyerDetails } from './buyer';
+
 /**
  * One price-level override attached to a selling unit.
  *
@@ -144,6 +146,7 @@ export interface Customer {
   creditLimit?: number;
   priceLevelId?: string;
   tin?: string;
+  businessStyle?: string;
 }
 
 export interface Supplier {
@@ -170,6 +173,13 @@ export interface SaleItem {
   returnedQuantity?: number;
   price: number;
   discount?: number;
+  /** As filed (POS recent sales only); see lib/line-money.ts. `vatExemption` is for the originally sold quantity. */
+  vatExemption?: number;
+  discountPercentage?: number;
+  discountType?: string;
+  discountIdNumber?: string;
+  discountHolderName?: string;
+  taxType?: 'VAT' | 'NON_VAT' | 'ZERO_RATED' | 'VAT_EXEMPT';
   sellingUnitId?: string;
   sellingUnitName?: string;
   sellingUnitFactor?: number;
@@ -186,6 +196,8 @@ export interface SaleItem {
 export interface Sale {
   id: string;
   customer: Customer;
+  /** Who the sales invoice was issued to, when filed with the sale. */
+  buyer?: BuyerDetails;
   invoiceDate?: string;
   date?: string;
   dueDate?: string;
@@ -517,6 +529,7 @@ export interface SystemSettings {
   largeInvoiceShowChange?: boolean | number | null;
   largeInvoiceShowPayment?: boolean | number | null;
   largeInvoiceShowCashier?: boolean | number | null;
+  largeInvoiceShowTerminal?: boolean | number | null;
 }
 
 export interface User {
@@ -642,6 +655,8 @@ export interface POSSaleItem extends Product {
     discountIdNumber?: string;
     discountHolderName?: string;
     taxType?: 'VAT' | 'NON_VAT' | 'ZERO_RATED' | 'VAT_EXEMPT';
+    /** VAT removed as filed; only on lines read back from a saved sale. See lib/line-money.ts. */
+    vatExemption?: number;
 }
 
 export interface ZReadingData {
@@ -695,6 +710,8 @@ export interface ZReadingData {
   runningTotal?: number;
   voidAmount?: number;
   vatAdjustment?: number;
+  /** VAT reversed by the period's returns. */
+  vatOnReturns?: number;
   zCounter?: number;
   resetCounter?: number;
   terminalName?: string;

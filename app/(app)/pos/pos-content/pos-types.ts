@@ -35,6 +35,8 @@ export type SaleItem = Product & {
   discountHolderName?: string;
   name: string;
   taxType?: 'VAT' | 'NON_VAT' | 'ZERO_RATED' | 'VAT_EXEMPT';
+  /** VAT removed on an SC/PWD line; sent to the customer display, never stored on a cart. */
+  vatExemption?: number;
   /**
    * The selling unit this line is priced and will be sold as. Defaults to
    * the product's base unit on add (see `resolveSellingUnitForAdd`).

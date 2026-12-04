@@ -7,6 +7,9 @@ export type ActivityLog = {
   description: string;
   reference_id: string | null;
   created_at: string;
+  /** 'server' when the route that did the action wrote the entry itself. */
+  source?: 'server' | 'client';
+  changes?: Record<string, { old: unknown; new: unknown }> | string | null;
 };
 
 export const MODULE_OPTIONS = [
@@ -16,7 +19,9 @@ export const MODULE_OPTIONS = [
 
 export const ACTION_OPTIONS = [
   'ALL', 'CREATE', 'UPDATE', 'DELETE', 'ENABLE', 'DISABLE',
-  'RECEIVE', 'VOID', 'ADJUST', 'TRANSFER', 'LOGIN', 'LOGOUT',
+  'RECEIVE', 'VOID', 'ADJUST', 'TRANSFER', 'LOGIN', 'LOGIN_FAILED', 'LOGOUT',
+  'SALE', 'RETURN', 'EXCHANGE', 'X_READING', 'Z_READING', 'SHIFT_START', 'SHIFT_TAKEOVER', 'SHIFT_END',
+  'CASH_DEPOSIT', 'CASH_PICKUP', 'DATA_RESET',
 ];
 
 export const MODULE_COLORS: Record<string, string> = {
@@ -43,4 +48,16 @@ export const ACTION_COLORS: Record<string, string> = {
   TRANSFER: 'bg-violet-100 text-violet-700',
   LOGIN: 'bg-sky-100 text-sky-700',
   LOGOUT: 'bg-slate-100 text-slate-700',
+  LOGIN_FAILED: 'bg-red-100 text-red-700',
+  SALE: 'bg-green-100 text-green-700',
+  RETURN: 'bg-amber-100 text-amber-700',
+  EXCHANGE: 'bg-amber-100 text-amber-700',
+  X_READING: 'bg-indigo-100 text-indigo-700',
+  Z_READING: 'bg-indigo-100 text-indigo-700',
+  SHIFT_START: 'bg-teal-100 text-teal-700',
+  SHIFT_TAKEOVER: 'bg-teal-100 text-teal-700',
+  SHIFT_END: 'bg-teal-100 text-teal-700',
+  CASH_DEPOSIT: 'bg-violet-100 text-violet-700',
+  CASH_PICKUP: 'bg-violet-100 text-violet-700',
+  DATA_RESET: 'bg-red-100 text-red-700',
 };

@@ -1,4 +1,6 @@
-export interface PosSettings {
+import type { SupplierSettings } from '@/lib/supplier-footer';
+
+export interface PosSettings extends SupplierSettings {
   businessName: string;
   operatedBy?: string | null;
   logoPath: string | null;
@@ -95,6 +97,7 @@ export interface PosSettings {
   largeInvoiceShowChange?: boolean;
   largeInvoiceShowPayment?: boolean;
   largeInvoiceShowCashier?: boolean;
+  largeInvoiceShowTerminal?: boolean;
 }
 
 export const DEFAULT_POS_SETTINGS: PosSettings = {
@@ -194,4 +197,5 @@ export const DEFAULT_POS_SETTINGS: PosSettings = {
   largeInvoiceShowChange: true,
   largeInvoiceShowPayment: true,
   largeInvoiceShowCashier: true,
+  largeInvoiceShowTerminal: true,
 };

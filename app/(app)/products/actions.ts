@@ -1,6 +1,7 @@
 'use server';
 
 import { query, withTransaction } from '@/lib/mysql';
+import { productPriceSnapshot, auditProductChange } from '@/lib/audit-product';
 import { buildLowStockAlertQuery, normalizeThreshold } from '@/lib/low-stock-alerts';
 import { generateBatchId } from '@/lib/batch-utils';
 import { checkApprovalRequired, submitToApprovalQueue } from '@/lib/approvals';
@@ -1173,6 +1174,7 @@ export async function addProduct(
 
 export async function updateProduct(id: string, formData: ProductFormData) {
   try {
+    const priceBefore = await productPriceSnapshot(id);
     if (formData.conversionFactors && formData.conversionFactors.length > 0) {
       const units = formData.conversionFactors.map(cf => cf.unit.toLowerCase());
       const uniqueUnits = new Set(units);
@@ -1646,6 +1648,7 @@ export async function updateProduct(id: string, formData: ProductFormData) {
       }
     });
 
+    await auditProductChange(id, priceBefore);
     return { success: true, message: `${formData.name} has been updated.` };
   } catch (error: any) {
     if (!(error instanceof ProductSaveError)) console.error('Error updating product:', error);
@@ -1688,6 +1691,7 @@ export async function deleteProduct(id: string) {
 
 export async function updateProductPrice(id: string, newPrice: number) {
   try {
+    const priceBefore = await productPriceSnapshot(id);
     const defaultPriceLevelSql = `SELECT id FROM price_levels WHERE is_default = 1 LIMIT 1`;
     const defaultPriceLevelResult = await query(defaultPriceLevelSql);
     const defaultLevelId = defaultPriceLevelResult.length > 0 ? defaultPriceLevelResult[0].id : 'retail-level';
@@ -1729,6 +1733,7 @@ export async function updateProductPrice(id: string, newPrice: number) {
       await connection.query('UPDATE products SET price = ? WHERE id = ?', [newPrice, id]);
     });
 
+    await auditProductChange(id, priceBefore);
     return { success: true };
   } catch (error) {
     console.error('Error updating product price:', error);

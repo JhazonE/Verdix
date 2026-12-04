@@ -5,7 +5,7 @@ import { format } from 'date-fns';
 import { mapVatStatusToTaxType } from '../pos-content/pos-types';
 import type { ReceiptLineItem } from './receipt-types';
 import { resolveEffectiveTaxType } from '@/lib/tax-utils';
-import { lineDiscountAmount } from '@/lib/discount-format';
+import { lineMoney } from '@/lib/line-money';
 import type { SystemSettings } from '@/lib/types';
 
 type Options = {
@@ -33,13 +33,19 @@ export function useReceipt({ items, totalDue, saleDetails, settings }: Options) 
   );
 
   const totalDiscount = useMemo(
-    () => items.reduce((acc, item) => acc + lineDiscountAmount(item), 0),
-    [items]
+    () => items.reduce((acc, item) => acc + lineMoney(item, settings?.vatRegistration).discount, 0),
+    [items, settings?.vatRegistration]
+  );
+
+  /** VAT taken out of SC/PWD/Solo Parent lines before their discount. */
+  const totalVatExemption = useMemo(
+    () => items.reduce((acc, item) => acc + lineMoney(item, settings?.vatRegistration).vatExemption, 0),
+    [items, settings?.vatRegistration]
   );
 
   const computedTax = useMemo(() => {
     const vatableGross = items.reduce((acc, item) => {
-      const netItemTotal = item.price * item.quantity * (1 - (item.discount || 0) / 100);
+      const netItemTotal = lineMoney(item, settings?.vatRegistration).net;
       const baseTaxType = item.taxType || mapVatStatusToTaxType(item.vatStatus);
       const taxType = resolveEffectiveTaxType(baseTaxType, item.discountType, item.discount, settings?.vatRegistration);
       return taxType === 'VAT' ? acc + netItemTotal : acc;
@@ -49,7 +55,7 @@ export function useReceipt({ items, totalDue, saleDetails, settings }: Options) 
     const vatAmount = vatableGross - vatableSales;
 
     const vatExemptSales = items.reduce((acc, item) => {
-      const netItemTotal = item.price * item.quantity * (1 - (item.discount || 0) / 100);
+      const netItemTotal = lineMoney(item, settings?.vatRegistration).net;
       const baseTaxType = item.taxType || mapVatStatusToTaxType(item.vatStatus);
       const taxType = resolveEffectiveTaxType(baseTaxType, item.discountType, item.discount, settings?.vatRegistration);
       return taxType === 'VAT_EXEMPT' ? acc + netItemTotal : acc;
@@ -91,6 +97,7 @@ export function useReceipt({ items, totalDue, saleDetails, settings }: Options) 
   return {
     subTotal,
     totalDiscount,
+    totalVatExemption,
     computedTax,
     vatAmount,
     formatCurrency,

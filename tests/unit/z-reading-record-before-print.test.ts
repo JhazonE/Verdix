@@ -106,37 +106,14 @@ assert.ok(
     'believing the Z-reading never happened',
 );
 
-// ─── the standalone /pos/z-reading page must record too ──────────────────
-// This page rendered <ZReadingReportView /> with no onPrint at all, while the
-// view's own handler toasted "Z-Reading Finalized — daily totals have been
-// reset". It printed and claimed success while persisting nothing.
+// ─── the standalone /pos/z-reading page records through the same dialog ──
+// It once had its own copy of the view, which printed and claimed success while
+// persisting nothing, and later sent no terminal id. It now renders the dialog
+// checked above, for the terminal this machine is bound to.
 const page = stripComments(read('app/(app)/pos/z-reading/page.tsx'));
-const view = stripComments(read('app/(app)/pos/z-reading/ZReadingReportView.tsx'));
 
-const viewPersists = /fetch\(\s*getApiUrl\(\s*['"`]\/sales\/z-reading[\s\S]{0,400}?method:\s*['"]POST['"]/.test(
-  view,
-);
-const pageWiresCallback = /<ZReadingReportView[^>]*onPrint=/.test(page);
-
-assert.ok(
-  viewPersists || pageWiresCallback,
-  'the /pos/z-reading page either persists the reading itself or is wired to ' +
-    'a handler that does — it must not announce "Z-Reading Finalized" and ' +
-    '"daily totals have been reset" while recording nothing',
-);
-
-// And whichever way it records, it must still do so independently of the print.
-if (viewPersists) {
-  const viewHandlerStart = view.indexOf('const handlePrint');
-  const viewHandler = view.slice(viewHandlerStart);
-  const viewSave = viewHandler.search(/fetch\(\s*getApiUrl\(\s*['"`]\/sales\/z-reading/);
-  const viewPrint = viewHandler.search(/window\.print\(\)|await\s+print\(/);
-  if (viewSave !== -1 && viewPrint !== -1) {
-    assert.ok(
-      viewSave < viewPrint,
-      'the standalone view also persists before printing',
-    );
-  }
-}
+assert.ok(/<ZReadingDialog[\s\S]*?terminalId=\{terminal\.id\}/.test(page),
+  'the /pos/z-reading page opens the POS Z-reading dialog with this machine\'s terminal');
+assert.ok(!/fetch\(/.test(page), 'the page has no second copy of the finalize logic');
 
 console.log('✓ z-reading-record-before-print');

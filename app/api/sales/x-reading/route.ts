@@ -1,6 +1,9 @@
+import { actorFrom, writeAudit } from '@/lib/audit-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { query, getNextXReadingNumber } from '@/lib/mysql';
+import { format } from 'date-fns';
 import { saveEJournalFiles } from '@/lib/ejournal/ejournal-writer';
+import { ensureXReadingSnapshotColumn } from '@/lib/ensure-x-reading-snapshot';
 import { readingTotals } from '@/lib/reading-totals';
 
 // x_readings historically had its columns added ad-hoc via a one-off script
@@ -84,6 +87,7 @@ export async function GET(request: NextRequest) {
         COALESCE(sales.net_sales, 0) as net_sales,
         COALESCE(sales.vat_amount, 0) as vat_amount,
         COALESCE(sales.discounts, 0) as discounts,
+        COALESCE(sales.vat_exemption, 0) as vat_exemption,
         COALESCE(sales.returns_amount, 0) as returns_amount,
         COALESCE(sales.transaction_count, 0) as transaction_count,
         COALESCE(sales.cash_sales, 0) as cash_sales,
@@ -122,6 +126,8 @@ export async function GET(request: NextRequest) {
               -- a future non-sale row type contribute to them.
               SUM(CASE WHEN pt.transaction_type = 'sale' AND COALESCE(st.status, '') NOT IN ('Void', 'Voided', 'Cancelled', 'Returned') THEN pt.tax_amount ELSE 0 END) as vat_amount,
               SUM(CASE WHEN pt.transaction_type = 'sale' AND COALESCE(st.status, '') NOT IN ('Void', 'Voided', 'Cancelled', 'Returned') THEN pt.discount_amount ELSE 0 END) as discounts,
+              -- VAT removed from SC/PWD/Solo Parent lines (lib/line-money.ts).
+              SUM(CASE WHEN pt.transaction_type = 'sale' AND COALESCE(st.status, '') NOT IN ('Void', 'Voided', 'Cancelled', 'Returned') THEN (SELECT COALESCE(SUM(i.vat_exemption), 0) FROM pos_transaction_items i WHERE i.pos_transaction_id = pt.id) ELSE 0 END) as vat_exemption,
               -- Returns store total_amount NEGATIVE (see app/api/sales/returns
               -- route: money owed back to the customer), so ABS() is what makes
               -- the RETURNS line print as a positive magnitude like VOID does,
@@ -456,6 +462,7 @@ export async function GET(request: NextRequest) {
             const { gross, net } = readingTotals({
                 sales: parseFloat(shift.net_sales) || 0,
                 discounts: parseFloat(shift.discounts) || 0,
+                vatExemption: parseFloat(shift.vat_exemption) || 0,
                 voids: parseFloat(shift.void_amount) || 0,
                 returns: parseFloat(shift.returns_amount) || 0,
             });
@@ -548,6 +555,7 @@ export async function POST(request: NextRequest) {
       maxSaleOrId: maxSaleOrIdRaw,
       voidAmount = 0,
       refundAmount = 0,
+      readingData,
     } = body;
 
     const minSaleId = minSaleIdRaw ? String(minSaleIdRaw).padStart(6, '0') : '000000';
@@ -563,6 +571,7 @@ export async function POST(request: NextRequest) {
     }
 
     await ensureXReadingsSchema();
+    await ensureXReadingSnapshotColumn();
 
     // Generate Reading Number server-side
     const readingNumber = await getNextXReadingNumber(terminalId);
@@ -593,8 +602,9 @@ export async function POST(request: NextRequest) {
         max_sale_or_id,
         void_amount,
         refund_amount,
+        reading_data,
         created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
     `;
 
     const formatDate = (date: any) => {
@@ -630,9 +640,18 @@ export async function POST(request: NextRequest) {
       maxSaleOrId,
       voidAmount ?? 0,
       refundAmount ?? 0,
+      // The reading as the cashier saw it printed, for the e-journal's copy.
+      readingData ? JSON.stringify(readingData) : null,
     ]);
 
-    const ejDate = formatDate(reportDate || new Date())!.slice(0, 10);
+    await writeAudit({
+      action: 'X_READING', module: 'POS', actorId: actorFrom(request, cashierId), actorName: cashierName,
+      referenceId: readingNumber,
+      description: `X-reading ${readingNumber} filed on terminal ${terminalId}`,
+    });
+
+    // The day it was filed, in local time: formatDate above is UTC.
+    const ejDate = format(new Date(), 'yyyy-MM-dd');
     saveEJournalFiles(ejDate, terminalId || 'all').catch((e) => console.error('e-journal auto-save failed:', e));
 
     return NextResponse.json({

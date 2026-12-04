@@ -1,3 +1,5 @@
+import { terminalBirFields } from '@/lib/terminal-bir';
+import { actorFrom, writeAudit } from '@/lib/audit-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { query, withTransaction, getNextMCNumber } from '@/lib/mysql';
 import { saveEJournalFiles } from '@/lib/ejournal/ejournal-writer';
@@ -197,6 +199,11 @@ export async function POST(request: NextRequest) {
       };
     });
 
+    await writeAudit({
+      action: 'RETURN', module: 'POS', actorId: actorFrom(request, userId), referenceId: saleId,
+      description: `Return ${result.mcNumber} of ${Number(result.refundedTotal).toFixed(2)}${reason ? `: ${reason}` : ''}`,
+    });
+
     if (result.d) {
       saveEJournalFiles(result.d, result.t).catch((e) => console.error('e-journal auto-save failed:', e));
     }
@@ -205,7 +212,10 @@ export async function POST(request: NextRequest) {
       success: true,
       // totalAmount/lines are what was ACTUALLY refunded; the credit slip
       // prints these, not the client's own estimate.
-      data: { posTransId: result.posTransId, mcNumber: result.mcNumber, totalAmount: result.refundedTotal, lines: result.lines },
+      data: {
+        posTransId: result.posTransId, mcNumber: result.mcNumber, totalAmount: result.refundedTotal, lines: result.lines,
+        terminal: await terminalBirFields(terminalId),
+      },
       message: 'Return processed successfully'
     });
 

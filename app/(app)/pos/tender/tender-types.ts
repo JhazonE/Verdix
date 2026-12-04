@@ -1,5 +1,6 @@
 import type { SaleItem } from '../pos-content/pos-types';
 import type { Customer, SystemSettings } from '@/lib/types';
+import type { BuyerDetails } from '@/lib/buyer';
 
 export interface TenderDialogProps {
   isOpen: boolean;
@@ -38,6 +39,7 @@ export interface Payment {
 export interface CompletedSale {
   items: SaleItem[];
   customer: Customer | null;
+  buyer?: BuyerDetails;
   totalDue: number;
   change: number;
   paymentMethod: string;

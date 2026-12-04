@@ -6,4 +6,5 @@ export interface HeldTransactionsDialogProps {
   heldTransactions: SuspendedTransaction[];
   onRestore: (index: number) => void;
   onDelete: (index: number) => void;
+  vatRegistration?: string;
 }

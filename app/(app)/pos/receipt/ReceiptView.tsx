@@ -7,12 +7,15 @@ import { formatQuantity } from '@/lib/utils';
 import { formatSINumber } from '@/lib/si-number';
 import { receiptLineQuantity } from '@/lib/receipt-uom';
 import { formatLineDiscount } from '@/lib/discount-format';
+import { BUYER_ROWS, resolveBuyer, slipCustomerName } from '@/lib/buyer';
+import { SupplierFooter } from '@/components/supplier-footer';
 import { useReceipt } from './use-receipt';
 import type { ReceiptViewProps } from './receipt-types';
 
 export const ReceiptView = forwardRef<HTMLDivElement, ReceiptViewProps>(({ saleDetails, settings }, ref) => {
-    const { items, customer, totalDue, change, paymentMethod } = saleDetails;
-    const { subTotal, totalDiscount, vatAmount, formatCurrency, currentDate, discountHolderName, discountIdNumber, discountTypeLabel, paperWidth } = useReceipt({
+    const { items, totalDue, change, paymentMethod } = saleDetails;
+    const buyer = resolveBuyer(saleDetails);
+    const { subTotal, totalDiscount, totalVatExemption, vatAmount, formatCurrency, currentDate, discountHolderName, discountIdNumber, discountTypeLabel, paperWidth } = useReceipt({
         items,
         totalDue,
         saleDetails,
@@ -56,7 +59,7 @@ export const ReceiptView = forwardRef<HTMLDivElement, ReceiptViewProps>(({ saleD
                         <div>Reprinted: {format(new Date(), 'PP p')}</div>
                     </div>
                 )}
-                <div>Cust: {customer?.name || 'Walk-in'}</div>
+                <div>Customer: {slipCustomerName(saleDetails.customer)}</div>
                 <div>Cashier: {saleDetails.cashierName || 'Admin'}</div>
                 {saleDetails.terminalName && <div>Terminal: {saleDetails.terminalName}</div>}
             </div>
@@ -85,6 +88,12 @@ export const ReceiptView = forwardRef<HTMLDivElement, ReceiptViewProps>(({ saleD
                     <span>SUBTOTAL:</span>
                     <span>{formatCurrency(subTotal)}</span>
                 </div>
+                {totalVatExemption > 0 && (
+                    <div className="flex justify-between">
+                        <span>Less VAT:</span>
+                        <span>-{formatCurrency(totalVatExemption)}</span>
+                    </div>
+                )}
                 {totalDiscount > 0 && (
                     <div className="flex justify-between">
                     <span>Discount:</span>
@@ -233,6 +242,17 @@ export const ReceiptView = forwardRef<HTMLDivElement, ReceiptViewProps>(({ saleD
                     )}
                 </div>
             ) : null}
+
+            {/* The invoice buyer, below any loyalty statement. */}
+            <div className="mt-2 pt-2 border-t border-dashed border-black">
+                {BUYER_ROWS.map(([key, label]) => (
+                    <div key={key} className="flex gap-1">
+                        <span className="whitespace-nowrap">{label}: </span>
+                        <span className="flex-1">{buyer[key] || '______________'}</span>
+                    </div>
+                ))}
+            </div>
+
             <div className="text-center mt-6">
                 {!saleDetails.isTrainingMode && (
                     <div className="text-[9px] leading-tight mb-2 space-y-0.5">
@@ -255,6 +275,7 @@ export const ReceiptView = forwardRef<HTMLDivElement, ReceiptViewProps>(({ saleD
                         <div>PLEASE REQUEST FROM SELLER YOUR SALES INVOICE/OFFICIAL RECEIPT</div>
                     </div>
                 )}
+                <SupplierFooter settings={settings} />
             </div>
         </div>
     );

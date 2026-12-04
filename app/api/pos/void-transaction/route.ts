@@ -1,3 +1,4 @@
+import { actorFrom, writeAudit } from '@/lib/audit-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { withTransaction } from '@/lib/mysql';
 import { baseQuantity } from '@/lib/selling-units';
@@ -33,7 +34,7 @@ export async function POST(request: NextRequest) {
 
         const result = await withTransaction(async (connection: any) => {
             // 1. Fetch sales transaction to check status
-            const [sale]: any = await connection.query('SELECT id, status, reference, created_at FROM sales_transactions WHERE id = ?', [saleId]);
+            const [sale]: any = await connection.query('SELECT id, status, reference, created_at, si_number, total FROM sales_transactions WHERE id = ?', [saleId]);
             console.log('void-transaction: Found sale:', sale);
 
             if (!sale || sale.length === 0) {
@@ -157,14 +158,14 @@ export async function POST(request: NextRequest) {
             );
 
             const [meta]: any = await connection.query(
-              `SELECT DATE(st.created_at) AS d, pt.terminal_id AS t
+              `SELECT DATE_FORMAT(st.created_at, '%Y-%m-%d') AS d, pt.terminal_id AS t
                FROM sales_transactions st JOIN pos_transactions pt ON pt.sale_id = st.id
                WHERE st.id = ? LIMIT 1`, [saleId]
             );
             const d = meta?.[0]?.d ? String(meta[0].d) : null;
             const t = meta?.[0]?.t ?? 'all';
 
-            return { d, t, refund };
+            return { d, t, refund, previous: sale[0] };
         });
 
         if (notFound) {
@@ -175,6 +176,16 @@ export async function POST(request: NextRequest) {
         }
         if (periodLocked) {
             return NextResponse.json({ success: false, error: 'This transaction was already included in a Z-Reading and can no longer be voided' }, { status: 409 });
+        }
+
+        if (result) {
+            const filed = result.previous;
+            await writeAudit({
+                action: 'VOID', module: 'POS', actorId: actorFrom(request, voidedByUserId), actorName: voidedByName,
+                referenceId: saleId,
+                description: `Voided sale SI ${filed.si_number || filed.reference} (${Number(filed.total).toFixed(2)}): ${String(voidReason).trim()}`,
+                changes: { status: { old: filed.status, new: 'Voided' } },
+            });
         }
 
         if (result?.d) {

@@ -1,9 +1,7 @@
-import { exec } from 'child_process';
-import { promisify } from 'util';
+import { spawn } from 'child_process';
 import path from 'path';
 import fs from 'fs';
-
-const execPromise = promisify(exec);
+import { dataDir, mysqlTool } from './data-dirs';
 
 export interface BackupFile {
   name: string;
@@ -11,74 +9,102 @@ export interface BackupFile {
   created: string;
 }
 
-const BACKUP_DIR = path.join(process.cwd(), 'backups');
+/** Where new back-ups and the schedule are written. */
+export function backupDir(): string {
+  return dataDir('backups', process.env.VERDIX_BACKUP_DIR);
+}
+
+/** The new folder first, then beside the server, where older versions wrote. */
+function readableDirs(): string[] {
+  return [...new Set([backupDir(), path.join(process.cwd(), 'backups')])];
+}
+
+/** The full path of a back-up (or other file in the back-up folders), if there is one. */
+export function findBackupFile(filename: string): string | null {
+  const name = path.basename(filename);
+  for (const dir of readableDirs()) {
+    const file = path.join(dir, name);
+    if (fs.existsSync(file)) return file;
+  }
+  return null;
+}
 
 export function getBackupFiles(): BackupFile[] {
-  if (!fs.existsSync(BACKUP_DIR)) {
-    return [];
+  const found = new Map<string, BackupFile>();
+  for (const dir of readableDirs()) {
+    if (!fs.existsSync(dir)) continue;
+    for (const name of fs.readdirSync(dir)) {
+      if (!name.endsWith('.sql') || found.has(name)) continue;
+      const stats = fs.statSync(path.join(dir, name));
+      found.set(name, { name, size: stats.size, created: stats.birthtime.toISOString() });
+    }
   }
+  return [...found.values()].sort((a, b) => new Date(b.created).getTime() - new Date(a.created).getTime());
+}
 
-  const files = fs.readdirSync(BACKUP_DIR);
-  return files
-    .filter(file => file.endsWith('.sql'))
-    .map(file => {
-      const filePath = path.join(BACKUP_DIR, file);
-      const stats = fs.statSync(filePath);
-      return {
-        name: file,
-        size: stats.size,
-        created: stats.birthtime.toISOString()
-      };
-    })
-    .sort((a, b) => new Date(b.created).getTime() - new Date(a.created).getTime());
+function connection() {
+  return {
+    args: [
+      '-h', process.env.DB_HOST || 'localhost',
+      '-P', process.env.DB_PORT || '3306',
+      '-u', process.env.DB_USER || 'root',
+    ],
+    database: process.env.DB_NAME || 'verdix',
+    // The password goes in the environment: not on the command line, and no quoting.
+    env: { ...process.env, MYSQL_PWD: process.env.DB_PASSWORD || '' },
+  };
+}
+
+/** Runs a MySQL tool, optionally feeding it a file, and fails with what it said. */
+function runMysqlTool(tool: 'mysql' | 'mysqldump', args: string[], env: NodeJS.ProcessEnv, inputFile?: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const input = inputFile ? fs.openSync(inputFile, 'r') : 'ignore';
+    const child = spawn(mysqlTool(tool), args, { env, windowsHide: true, stdio: [input, 'ignore', 'pipe'] });
+    let stderr = '';
+    child.stderr?.on('data', (chunk) => { stderr += chunk; });
+    const done = (error?: Error) => {
+      if (typeof input === 'number') fs.closeSync(input);
+      if (error) reject(error);
+      else resolve();
+    };
+    child.once('error', (error) => done(error));
+    child.once('close', (code) => done(code === 0 ? undefined : new Error(`${tool} exited with ${code}: ${stderr.trim()}`)));
+  });
 }
 
 export async function performBackup(): Promise<string> {
-  if (!fs.existsSync(BACKUP_DIR)) {
-    fs.mkdirSync(BACKUP_DIR, { recursive: true });
-  }
+  const dir = backupDir();
+  fs.mkdirSync(dir, { recursive: true });
 
-  const dbHost = process.env.DB_HOST || 'localhost';
-  const dbUser = process.env.DB_USER || 'root';
-  const dbPass = process.env.DB_PASSWORD || '';
-  const dbName = process.env.DB_NAME || 'verdix';
-  
+  const { args, database, env } = connection();
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const filename = `backup-${dbName}-${timestamp}.sql`;
-  const filePath = path.join(BACKUP_DIR, filename);
-
-  // Note: Using --column-statistics=0 to avoid issues with some MySQL versions
-  // Also using password directly in command line (not ideal, but common for local/dev tools)
-  const passwordArg = dbPass ? `-p${dbPass}` : '';
-  const command = `mysqldump -h ${dbHost} -u ${dbUser} ${passwordArg} ${dbName} --column-statistics=0 > "${filePath}"`;
+  const filename = `backup-${database}-${timestamp}.sql`;
+  const filePath = path.join(dir, filename);
+  // Written under another name first, so a failed dump never looks like a back-up.
+  const partial = `${filePath}.partial`;
 
   try {
-    await execPromise(command);
+    // Note: --column-statistics=0 avoids issues with some MySQL versions
+    await runMysqlTool('mysqldump', [...args, '--column-statistics=0', `--result-file=${partial}`, database], env);
+    fs.renameSync(partial, filePath);
     return filename;
   } catch (error) {
+    fs.rmSync(partial, { force: true });
     console.error('Backup command failed:', error);
     throw new Error('Failed to execute mysqldump');
   }
 }
 
 export async function restoreBackup(filename: string): Promise<void> {
-  const filePath = path.join(BACKUP_DIR, filename);
+  const filePath = findBackupFile(filename);
 
-  if (!fs.existsSync(filePath)) {
+  if (!filePath) {
     throw new Error('Backup file not found');
   }
 
-  const dbHost = process.env.DB_HOST || 'localhost';
-  const dbUser = process.env.DB_USER || 'root';
-  const dbPass = process.env.DB_PASSWORD || '';
-  const dbName = process.env.DB_NAME || 'verdix';
-
-  const passwordArg = dbPass ? `-p${dbPass}` : '';
-  // Note: Using < to direct the SQL file into mysql command
-  const command = `mysql -h ${dbHost} -u ${dbUser} ${passwordArg} ${dbName} < "${filePath}"`;
-
+  const { args, database, env } = connection();
   try {
-    await execPromise(command);
+    await runMysqlTool('mysql', [...args, database], env, filePath);
   } catch (error) {
     console.error('Restore command failed:', error);
     throw new Error('Failed to execute mysql restore');

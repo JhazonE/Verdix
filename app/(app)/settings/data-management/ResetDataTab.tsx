@@ -110,7 +110,7 @@ export function ResetDataTab({ onOpenResetDialog }: Props) {
               </div>
               <p className="text-sm font-medium text-muted-foreground">
                 Returns the system to exactly the state of a fresh install: all data, settings, terminals, and user accounts are wiped,
-                and only the default admin account remains (default password). The license is kept.
+                and only the default admin account remains (default password). The license and the audit trail are kept.
               </p>
             </div>
             <Button variant="destructive" size="lg" className="px-8 shadow-lg shadow-destructive/20" onClick={() => onOpenResetDialog('factory_reset')}>

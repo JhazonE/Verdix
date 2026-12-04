@@ -16,6 +16,17 @@ import { useReactToPrint } from 'react-to-print';
 import type { ZReadingDialogProps } from './z-reading-report-types';
 import { ReadingConfirm, guardedSheetProps } from '../reading-confirm/ReadingConfirm';
 
+/** Who is at this screen, for the audit trail: the cashier, else the back-office user. */
+function signedInUserId(): string | undefined {
+  for (const key of ['pos_current_user', 'mock-user-session']) {
+    try {
+      const user = JSON.parse(localStorage.getItem(key) || 'null');
+      if (user?.uid) return user.uid;
+    } catch {}
+  }
+  return undefined;
+}
+
 // onBack asks before closing (the back arrow); onDone closes outright, used
 // once a finalize has finished and there is nothing left to lose.
 function ZReadingReportView({ onBack, onDone, printMode, terminalId, terminalName, initialData }: { onBack: () => void, onDone: () => void, printMode: 'browser' | 'escpos' | 'usb' | 'native', terminalId?: string, terminalName?: string, initialData?: ZReadingData | null }): JSX.Element {
@@ -147,7 +158,7 @@ function ZReadingReportView({ onBack, onDone, printMode, terminalId, terminalNam
       const saveResponse = await fetch(getApiUrl('/sales/z-reading'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...data, terminalId: terminalId || 'all', cashierName: data.cashierName || 'Admin' })
+        body: JSON.stringify({ ...data, terminalId: terminalId || 'all', cashierName: data.cashierName || 'Admin', userId: signedInUserId() })
       });
       const saveResult = await saveResponse.json();
       if (!saveResult.success) throw new Error(saveResult.error || 'Failed to save Z-Reading to database');

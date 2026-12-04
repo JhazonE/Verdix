@@ -2,6 +2,8 @@
 
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { SoftwareVersion } from '@/components/software-version';
+import { ConnectionStatus } from '@/components/connection-status';
 import {
   Pencil, X, Percent, Tag, ListOrdered, Plus, FilePenLine, Power,
   RefreshCw, Monitor, Inbox,
@@ -122,8 +124,13 @@ export function PosHeader({
         <div className="text-right hidden sm:block">
           <div className="text-xs text-muted-foreground font-medium">{currentTerminalName || 'No Terminal'}</div>
           <div className="text-[10px] text-muted-foreground/70">{currentTime}</div>
+          {/* Under the clock, which is the wider line: the toolbar loses no room. */}
+          <div className="flex items-center justify-end gap-1.5">
+            <SoftwareVersion className="text-[10px] text-muted-foreground/70" />
+            <ConnectionStatus className="gap-1 px-1.5 py-0 text-[9px] leading-4 [&>svg]:h-2.5 [&>svg]:w-2.5" />
+          </div>
         </div>
-        <div className={`h-2 w-2 rounded-full ${shiftActive ? 'bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.5)]' : 'bg-red-500'}`} />
+        <div title={shiftActive ? 'Shift open' : 'No open shift'} className={`h-2 w-2 rounded-full ${shiftActive ? 'bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.5)]' : 'bg-red-500'}`} />
         <Button variant="outline" size="icon" onClick={() => window.location.reload()} className="h-9 w-9 rounded-md border border-input bg-transparent hover:bg-accent hover:text-accent-foreground" title="Refresh Page">
           <RefreshCw className="h-4 w-4" />
         </Button>

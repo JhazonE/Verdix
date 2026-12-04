@@ -33,6 +33,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Loader2, PlusCircle } from 'lucide-react';
 
 import { Customer } from '@/lib/types';
+import { BUYER_MAX_LENGTH } from '@/lib/buyer';
 import { useEditCustomerDialog, type CustomerFormValues } from './use-edit-customer-dialog';
 import { ManagePaymentTermsDialog } from '../../settings/pos-setup/manage-payment-terms/ManagePaymentTermsDialog';
 
@@ -121,6 +122,34 @@ export default function EditCustomerDialog({ customer, onSave, children, open: c
                         <FormLabel>Contact Number</FormLabel>
                         <FormControl>
                           <Input type="tel" placeholder="e.g., 09171234567" {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <FormField
+                    control={form.control}
+                    name="tin"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>TIN</FormLabel>
+                        <FormControl>
+                          <Input placeholder="e.g., 123-456-789-000" maxLength={BUYER_MAX_LENGTH.tin} {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="businessStyle"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Business Style</FormLabel>
+                        <FormControl>
+                          <Input placeholder="e.g., Retail Trading" maxLength={BUYER_MAX_LENGTH.businessStyle} {...field} />
                         </FormControl>
                         <FormMessage />
                       </FormItem>

@@ -1,11 +1,13 @@
 'use client';
 
+import type { TerminalBirFields } from '@/lib/slip-header';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { format } from 'date-fns';
 import type { Sale, SaleItem, Product } from '@/lib/types';
 import { usePrinter } from '@/lib/use-printer';
 import { useToast } from '@/hooks/use-toast';
 import { CreditSlipGenerator, CreditSlipData } from '@/lib/credit-slip-generator';
+import { pickSupplier } from '@/lib/supplier-footer';
 import { ExchangeSlipGenerator, ExchangeSlipData } from '@/lib/exchange-slip-generator';
 import { getApiUrl } from '@/lib/api-config';
 import { useReactToPrint } from 'react-to-print';
@@ -49,6 +51,8 @@ export function useReturnSales({
   // MC number issued by the server for this return. The slip must print the
   // stored number, never a locally-generated one, so paper matches the report.
   const [mcNumber, setMcNumber] = useState('');
+  // The BIR numbers of the terminal that filed the return, for its slip.
+  const [returnTerminal, setReturnTerminal] = useState<TerminalBirFields>({});
   const [recentSales, setRecentSales] = useState<Sale[]>([]);
   const [isRecentLoading, setIsRecentLoading] = useState(false);
   const [exchangeReturnItem, setExchangeReturnItem] = useState<SaleItem | null>(null);
@@ -120,6 +124,7 @@ export function useReturnSales({
       setReturnedTotal(0);
       setReturnedItems([]);
       setMcNumber('');
+      setReturnTerminal({});
       setExchangeReturnItem(null);
       setReplacementItem(null);
       setExchangeResult(null);
@@ -234,6 +239,7 @@ export function useReturnSales({
           // amount per unit rather than the pre-discount shelf price.
           setReturnedItems(items.map((it, i) => ({ ...it, price: amounts[i] / Number(it.quantity) })));
           setMcNumber(result.data?.mcNumber || '');
+          setReturnTerminal(result.data?.terminal ?? {});
           setStep('success');
         } else {
           const message = result.error || 'Failed to process return';
@@ -306,6 +312,7 @@ export function useReturnSales({
         setExchangeResult({
           mcNumber: result.data.mcNumber,
           siNumber: result.data.siNumber,
+          terminal: result.data.terminal ?? {},
           balance: result.data.balance,
         });
         setStep('exchange_success');
@@ -357,6 +364,7 @@ export function useReturnSales({
     try {
       const generator = new CreditSlipGenerator();
       const slipData: CreditSlipData = {
+        ...returnTerminal,
         creditSlipId,
         originalSiNumber: selectedSale.siNumber,
         originalSoNumber: String(selectedSale.orderNumber || selectedSale.id),
@@ -373,10 +381,12 @@ export function useReturnSales({
         })),
         totalAmount: returnedTotal,
         businessSettings: {
+          ...pickSupplier(posSettings),
           businessName: posSettings?.businessName,
           address: posSettings?.address,
           contactNumber: posSettings?.contactNumber,
           tin: posSettings?.tin,
+          vatRegistration: posSettings?.vatRegistration,
           minNumber: posSettings?.minNumber,
           serialNumber: posSettings?.serialNumber,
           currencySymbol: posSettings?.currencySymbol || '₱',
@@ -393,7 +403,7 @@ export function useReturnSales({
       console.error("Print error", err);
       toast({ title: "Print Failed", description: "Could not send data to printer.", variant: "destructive" });
     }
-  }, [selectedSale, returnedItems, returnedTotal, mcNumber, printMode, isConnected, connect, print, posSettings, currentUser, handleBrowserPrint, toast]);
+  }, [selectedSale, returnedItems, returnedTotal, mcNumber, returnTerminal, printMode, isConnected, connect, print, posSettings, currentUser, handleBrowserPrint, toast]);
 
   const handlePrintExchangeSlip = useCallback(async () => {
     if (!exchangeReturnItem || !replacementItem || !exchangeResult) return;
@@ -411,6 +421,8 @@ export function useReturnSales({
     try {
       const generator = new ExchangeSlipGenerator();
       const slipData: ExchangeSlipData = {
+        ...exchangeResult.terminal,
+        originalSiNumber: selectedSale?.siNumber,
         mcNumber: exchangeResult.mcNumber,
         siNumber: exchangeResult.siNumber,
         date: new Date().toISOString(),
@@ -430,10 +442,12 @@ export function useReturnSales({
         },
         balance: exchangeResult.balance,
         businessSettings: {
+          ...pickSupplier(posSettings),
           businessName: posSettings?.businessName,
           address: posSettings?.address,
           contactNumber: posSettings?.contactNumber,
           tin: posSettings?.tin,
+          vatRegistration: posSettings?.vatRegistration,
           minNumber: posSettings?.minNumber,
           serialNumber: posSettings?.serialNumber,
           currencySymbol: posSettings?.currencySymbol || '₱',
@@ -468,6 +482,7 @@ export function useReturnSales({
     returnedItems,
     returnedTotal,
     mcNumber,
+    returnTerminal,
     recentSales,
     isRecentLoading,
     posSettings,

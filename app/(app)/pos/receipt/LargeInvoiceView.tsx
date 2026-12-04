@@ -7,6 +7,8 @@ import { formatQuantity } from '@/lib/utils';
 import { formatSINumber } from '@/lib/si-number';
 import { receiptLineQuantity } from '@/lib/receipt-uom';
 import { largeInvoiceFlag } from '@/lib/large-invoice-options';
+import { slipCustomerName } from '@/lib/buyer';
+import { SupplierFooter } from '@/components/supplier-footer';
 import { useReceipt } from './use-receipt';
 import type { ReceiptViewProps } from './receipt-types';
 
@@ -14,8 +16,8 @@ import type { ReceiptViewProps } from './receipt-types';
 // (handlePrintTemplate) so the two invoice templates look identical —
 // this one is just fed from POS sale data instead of a Sale order object.
 export const LargeInvoiceView = forwardRef<HTMLDivElement, ReceiptViewProps>(({ saleDetails, settings }, ref) => {
-    const { items, customer, totalDue, change, paymentMethod, payments } = saleDetails;
-    const { subTotal, currentDate } = useReceipt({
+    const { items, totalDue, change, paymentMethod, payments } = saleDetails;
+    const { subTotal, totalDiscount, totalVatExemption, currentDate } = useReceipt({
         items,
         totalDue,
         saleDetails,
@@ -23,9 +25,10 @@ export const LargeInvoiceView = forwardRef<HTMLDivElement, ReceiptViewProps>(({ 
     });
 
     const invoiceNumber = saleDetails.birOrNumber || formatSINumber(saleDetails.siNumber || saleDetails.orderNumber);
-    // Philippine prices are VAT-inclusive: useReceipt extracts vatAmount out of the
-    // line totals rather than adding it on, so the subtotal IS the amount due.
-    const grandTotal = subTotal;
+    // The amount actually due: shelf subtotal less any VAT removed on SC/PWD
+    // lines and less discounts.
+    const grandTotal = totalDue;
+    const hasDeductions = totalVatExemption > 0 || totalDiscount > 0;
 
     // Counts in the unit each line was SOLD in, matching the Qty column: a case of
     // 12 counts as 1 thing to hand over, not 12. Fractional lines (0.5 kg) are
@@ -40,6 +43,7 @@ export const LargeInvoiceView = forwardRef<HTMLDivElement, ReceiptViewProps>(({ 
     const showChange = largeInvoiceFlag(settings?.largeInvoiceShowChange);
     const showPayment = largeInvoiceFlag(settings?.largeInvoiceShowPayment);
     const showCashier = largeInvoiceFlag(settings?.largeInvoiceShowCashier);
+    const showTerminal = largeInvoiceFlag(settings?.largeInvoiceShowTerminal);
 
     // Due Date is always printed. A Charge shows its real due date; a cash or
     // walk-in sale is settled on the spot, so it is due on the sale date itself
@@ -76,22 +80,22 @@ export const LargeInvoiceView = forwardRef<HTMLDivElement, ReceiptViewProps>(({ 
 
             <div style={{ borderTop: '1px dashed #000', margin: '6px 0' }} />
 
-            {/* One header row: Reference #, Bill To, Date, Due Date
-                and Cashier (optional) side by side — Date sits beside Due Date
-                so the two dates read together,
-                so the item table starts higher on the short continuous-form sheet.
-                It never wraps: a long customer name is cut short with an ellipsis
-                instead, since Bill To is the only field of unbounded length. */}
+            {/* One header row: Reference #, Bill To, Date, Due Date and Cashier
+                (optional) side by side — Date sits beside Due Date so the two
+                dates read together, and the item table starts higher on the
+                short continuous-form sheet. It never wraps: a long customer name
+                is cut short with an ellipsis, since Bill To is the only field of
+                unbounded length. */}
             <div className="flex" style={{ fontSize: '13px', marginTop: '8px', columnGap: '12px', justifyContent: 'space-between', flexWrap: 'nowrap' }}>
                 {([
                     ['Reference #', invoiceNumber],
-                    ['Bill To', customer?.name || 'Walk-in Customer'],
+                    ['Bill To', slipCustomerName(saleDetails.customer)],
                     ['Date', format(currentDate, 'MMM dd, yyyy')],
                     // Due Date takes the slot Cashier used to hold; Cashier is
                     // now optional and follows it when switched on.
                     ['Due Date', dueDateText],
                     ...(showCashier ? [['Cashier', saleDetails.cashierName || 'Admin']] : []),
-                    ...(saleDetails.terminalName ? [['Terminal', saleDetails.terminalName]] : []),
+                    ...(showTerminal && saleDetails.terminalName ? [['Terminal', saleDetails.terminalName]] : []),
                 ] as [string, string][]).map(([label, value]) => (
                     <div
                         key={label}
@@ -146,7 +150,19 @@ export const LargeInvoiceView = forwardRef<HTMLDivElement, ReceiptViewProps>(({ 
                 )}
 
                 <div style={{ width: '3.2in', marginLeft: 'auto' }}>
-                    {/* No Subtotal line: with VAT removed it would just repeat Total. */}
+                    {/* Subtotal only when something is deducted; otherwise it would
+                        just repeat Total. */}
+                    {hasDeductions && (
+                        <div style={{ fontSize: '13px', borderTop: '1px solid #000', paddingTop: '4px' }}>
+                            <div className="flex justify-between"><span>Subtotal</span><span>{subTotal.toFixed(2)}</span></div>
+                            {totalVatExemption > 0 && (
+                                <div className="flex justify-between"><span>Less VAT</span><span>-{totalVatExemption.toFixed(2)}</span></div>
+                            )}
+                            {totalDiscount > 0 && (
+                                <div className="flex justify-between"><span>Less Discount</span><span>-{totalDiscount.toFixed(2)}</span></div>
+                            )}
+                        </div>
+                    )}
                     <div className="flex justify-between font-bold" style={{ fontSize: '13px', borderTop: '1px solid #000', paddingTop: '4px' }}>
                         <span>Total</span>
                         <span>{grandTotal.toFixed(2)}</span>
@@ -199,6 +215,7 @@ export const LargeInvoiceView = forwardRef<HTMLDivElement, ReceiptViewProps>(({ 
                     </div>
                 ))}
             </div>
+            <SupplierFooter settings={settings} />
         </div>
     );
 });

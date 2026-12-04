@@ -183,6 +183,8 @@ async function cleanupSeededProducts() {
 }
 
 async function posLogin(page: Page) {
+  // Without a chosen terminal the "Identify this machine" dialog blocks login.
+  await page.addInitScript((id) => localStorage.setItem('pos_terminal_id', id), TERMINAL_ID);
   await page.goto('/pos');
   await expect(page.getByRole('heading', { name: /cashier login/i })).toBeVisible();
   await page.getByLabel('Username').fill(ADMIN.username);
@@ -224,12 +226,14 @@ async function openMerchCreditAndPickSale(page: Page, saleId: string, orderNumbe
     await expect(row.first()).toBeVisible({ timeout: 2000 });
   }).toPass({ timeout: 15_000 });
   await row.first().click();
-  await expect(page.getByText(/select items to return/i)).toBeVisible();
+  // .last(): the Sheet also carries a screen-reader-only title with this text.
+  await expect(page.getByText(/select items to return/i).last()).toBeVisible();
 }
 
 test.describe('POS Exchange Item — full UI flow', () => {
   test.beforeEach(async () => {
     await resetPosState();
+    await testQuery('UPDATE pos_settings SET enable_browser_pos = 1');
     await cleanupSeededProducts();
   });
 
@@ -268,16 +272,36 @@ test.describe('POS Exchange Item — full UI flow', () => {
     await page.getByText('E2E Exchange Product B').first().click();
 
     // Even exchange (both priced at 50): confirm directly.
-    await expect(page.getByText(/settle exchange balance/i)).toBeVisible();
+    await expect(page.getByText(/settle exchange balance/i).last()).toBeVisible();
     await page.getByRole('button', { name: /confirm exchange/i }).click();
 
-    await expect(page.getByText(/exchange complete/i)).toBeVisible();
+    await expect(page.getByText(/exchange complete/i).last()).toBeVisible();
     // .first(): the off-screen, always-mounted ExchangeSlipView (the printable
     // slip, positioned at top:-9999px in ReturnSalesDialog) renders its own
     // "MC NO.:"/"SI No.:" text too, so both strings exist twice in the DOM —
     // ExchangeSuccessView's on-screen copy is what actually matters here.
     await expect(page.getByText(/MC No\./i).first()).toBeVisible();
     await expect(page.getByText(/SI No\./i).first()).toBeVisible();
+    // The printable slip names the invoice being adjusted (BIR Annex B #5).
+    await expect(page.getByText('Ref SI NO.: 900001')).toBeAttached();
+  });
+
+  test('the credit slip names the invoice it adjusts', async ({ page }) => {
+    await seedProductWithBaseUnit({ id: 'E2E-EXCH-PROD-A', name: 'E2E Exchange Product A', price: 50, cost: 30, stock: 9 });
+    await seedSale({
+      saleId: 'E2E-EXCH-SALE-CREDIT', orderNumber: 900005, total: 50,
+      productId: 'E2E-EXCH-PROD-A', productName: 'E2E Exchange Product A', price: 50,
+      sellingUnitId: 'psu-base-E2E-EXCH-PROD-A',
+    });
+
+    await posLogin(page);
+    await startShift(page);
+    await openMerchCreditAndPickSale(page, 'E2E-EXCH-SALE-CREDIT', 900005);
+
+    await page.getByRole('checkbox').nth(1).check();
+    await page.getByRole('button', { name: /issue credit/i }).click();
+
+    await expect(page.getByText('SI NO.: 900005', { exact: true })).toBeAttached();
   });
 
   test('downsell exchange on a walk-in sale is blocked in the UI', async ({ page }) => {
@@ -309,7 +333,7 @@ test.describe('POS Exchange Item — full UI flow', () => {
 
     // Downsell (10 < 50) with no customer on the sale: ExchangeBalanceView must
     // show the warning copy and keep Confirm Exchange disabled.
-    await expect(page.getByText(/settle exchange balance/i)).toBeVisible();
+    await expect(page.getByText(/settle exchange balance/i).last()).toBeVisible();
     await expect(page.getByText(/no customer attached/i)).toBeVisible();
     await expect(page.getByRole('button', { name: /confirm exchange/i })).toBeDisabled();
   });

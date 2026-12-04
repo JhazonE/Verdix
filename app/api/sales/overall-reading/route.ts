@@ -1,3 +1,4 @@
+import { supplierFromRow } from '@/lib/supplier-footer';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/mysql';
 import { format, startOfDay } from 'date-fns';
@@ -204,7 +205,8 @@ export async function GET(request: NextRequest) {
             SUM(CASE 
                 WHEN COALESCE(pti.tax_type, 'VAT') = 'VAT' THEN pti.line_total - (pti.line_total / 1.12)
                 ELSE 0 
-            END) as vat_amount
+            END) as vat_amount,
+            SUM(pti.vat_exemption) as vat_exemption
         FROM pos_transaction_items pti
         JOIN pos_transactions pt ON pti.pos_transaction_id = pt.id
         JOIN sales_transactions st ON pt.sale_id = st.id
@@ -300,7 +302,7 @@ export async function GET(request: NextRequest) {
     const cashVariance = safeParseFloat(shiftResult.total_cash_difference);
 
     // ── 9. Business settings & terminal info ─────────────────────────────────
-    const [settingsResult] = await query(`SELECT business_name, address, tin, contact_number, vat_registration FROM pos_settings LIMIT 1`) as any[];
+    const [settingsResult] = await query(`SELECT * FROM pos_settings LIMIT 1`) as any[];
 
     let headerTerminalInfo = { min: '', sn: '', name: '', permitNo: '', accreditationNo: '' };
     if (!isAllTerminals) {
@@ -322,6 +324,9 @@ export async function GET(request: NextRequest) {
     const totalReturns      = safeParseFloat(returnsResult?.total_returns);
     const totalVoid         = safeParseFloat(voidResult?.total_void);
 
+    // VAT removed from SC/PWD/Solo Parent lines: the reading's VAT adjustment.
+    const vatExemption = vatAdjustmentResults.reduce((s: number, v: any) => s + safeParseFloat(v.vat_exemption), 0);
+
     // Gross = everything rung up; Net = gross less discounts, voids and
     // RETURNS. Same rule as the Z-reading (lib/reading-totals.ts). This used to
     // add returns to gross and leave net = sales, so net ignored refunds.
@@ -330,6 +335,7 @@ export async function GET(request: NextRequest) {
         discounts: completedDiscounts,
         voids: totalVoid,
         returns: totalReturns,
+        vatExemption,
     });
 
     // VAT Breakdown - Use actual sums from items for accuracy
@@ -370,7 +376,7 @@ export async function GET(request: NextRequest) {
         voidCount: safeInt(voidResult?.void_count),
         returnAmount: totalReturns,
         returnCount: safeInt(returnsResult?.return_count),
-        vatAdjustment: 0,
+        vatAdjustment: vatExemption,
         startingCash,
         cashSales,
         cashInDrawer,
@@ -418,7 +424,8 @@ export async function GET(request: NextRequest) {
             address:       settingsResult?.address || '',
             tin:           settingsResult?.tin || '',
             contactNumber: settingsResult?.contact_number || '',
-            vatRegistration: settingsResult?.vat_registration || 'VAT'
+            vatRegistration: settingsResult?.vat_registration || 'VAT',
+            ...supplierFromRow(settingsResult)
         },
         terminalInfo: headerTerminalInfo
     };

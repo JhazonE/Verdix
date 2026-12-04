@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '../../../../lib/mysql';
 import { ensureCustomerCreditColumn } from '@/lib/ensure-customer-credit';
+import { ensureBuyerColumns } from '@/lib/ensure-buyer-columns';
 import { countableInvoiceSql, openInvoiceSql } from '@/lib/customer-balance';
 
 // GET endpoint to fetch a single customer
@@ -10,6 +11,7 @@ export async function GET(
 ) {
   try {
     await ensureCustomerCreditColumn();
+    await ensureBuyerColumns();
 
     const resolvedParams = await params;
     const customerId = resolvedParams.id;
@@ -36,6 +38,8 @@ export async function GET(
         c.payment_terms,
         c.address,
         c.billing_address,
+        c.tin,
+        c.business_style,
         c.discount,
         c.credit_limit,
         COALESCE(c.credit_balance, 0) AS credit_balance,
@@ -96,6 +100,8 @@ export async function PUT(
       { key: 'paymentTerms', column: 'payment_terms', coerce: (v) => v || null },
       { key: 'address', column: 'address', coerce: (v) => v || null },
       { key: 'billingAddress', column: 'billing_address', coerce: (v) => v || null },
+      { key: 'tin', column: 'tin', coerce: (v) => v?.trim() || null },
+      { key: 'businessStyle', column: 'business_style', coerce: (v) => v?.trim() || null },
       { key: 'discount', column: 'discount', coerce: (v) => v ?? 0 },
       { key: 'creditLimit', column: 'credit_limit', coerce: (v) => v ?? 0 },
       { key: 'priceLevelId', column: 'price_level_id', coerce: (v) => v || null },
@@ -117,6 +123,7 @@ export async function PUT(
       );
     }
 
+    await ensureBuyerColumns();
     const setClause = present.map((f) => `${f.column} = ?`).join(',\n        ');
     const values = present.map((f) => f.coerce(body[f.key]));
 

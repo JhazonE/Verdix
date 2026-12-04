@@ -14,9 +14,9 @@ import { formatDistanceToNow } from 'date-fns';
 import { useHeldTransactions } from './use-held-transactions';
 import type { HeldTransactionsDialogProps } from './held-transactions-types';
 
-export function HeldTransactionsDialog({ isOpen, onOpenChange, heldTransactions, onRestore, onDelete }: HeldTransactionsDialogProps) {
+export function HeldTransactionsDialog({ isOpen, onOpenChange, heldTransactions, onRestore, onDelete, vatRegistration }: HeldTransactionsDialogProps) {
   const { selectedIndex, setSelectedIndex, calculateTotal, calculateItemCount } =
-    useHeldTransactions({ isOpen, heldTransactions, onRestore });
+    useHeldTransactions({ isOpen, heldTransactions, onRestore, vatRegistration });
 
   return (
     <Sheet open={isOpen} onOpenChange={onOpenChange}>

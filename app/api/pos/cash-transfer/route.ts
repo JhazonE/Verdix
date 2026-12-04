@@ -1,4 +1,5 @@
 
+import { writeAudit } from '@/lib/audit-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/mysql';
 import { v4 as uuidv4 } from 'uuid';
@@ -60,6 +61,11 @@ export async function POST(req: NextRequest) {
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [id, shiftId || null, terminalId || null, userId, amount, type, reason || null]
     );
+
+    await writeAudit({
+      action: type === 'deposit' ? 'CASH_DEPOSIT' : 'CASH_PICKUP', module: 'POS', actorId: userId, referenceId: id,
+      description: `Cash ${type} of ${Number(amount).toFixed(2)} on terminal ${terminalId || '-'}${reason ? `: ${reason}` : ''}`,
+    });
 
     return NextResponse.json({ success: true, id });
   } catch (error) {

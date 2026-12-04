@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { getApiUrl } from '@/lib/api-config';
+import { lineMoney } from '@/lib/line-money';
 import { CustomerDisplayEvent } from '@/hooks/use-customer-display';
 
 const CHANNEL_NAME = 'pos-customer-display';
@@ -376,9 +377,7 @@ function CartScreen({ screen, tk }: { screen: Extract<Screen, { kind: 'cart' }>;
             </div>
           ) : (
             screen.items.map((item, i) => {
-              const lineGross = item.price * item.quantity;
-              const lineDiscount = (lineGross * item.discount) / 100;
-              const lineTotal = lineGross - lineDiscount;
+              const lineTotal = lineMoney(item).net;
               return (
                 <div
                   key={i}

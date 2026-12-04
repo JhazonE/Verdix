@@ -160,6 +160,10 @@ import './159_add_line_total_to_sale_items';
 import './160_package_products';
 import './161_package_component_index';
 import './162_package_assembly';
+import './163_add_vat_exemption_to_pos_items';
+import './164_add_invoice_buyer_details';
+import './165_add_supplier_accreditation_footer';
+import './166_add_ejournal_and_audit_columns';
 
 // Import runner functions
 import { migrateUp, migrateDown } from './runner';

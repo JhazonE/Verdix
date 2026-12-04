@@ -4,11 +4,13 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { getApiUrl } from '@/lib/api-config';
 import { markPaymentPending, clearPaymentPending } from '@/lib/pos/cart-persistence';
+import { buyerFromCustomer, normalizeBuyer, type BuyerDetails } from '@/lib/buyer';
 import { TERMINAL_LOCKED_MESSAGE } from '@/app/api/pos/checkout/terminal-lock-check';
 import { PRODUCT_UNAVAILABLE_TITLE } from '@/lib/product-availability';
 import type { SaleItem } from '../pos-content/pos-types';
 import { mapVatStatusToTaxType as mapTax } from '../pos-content/pos-types';
 import { resolveEffectiveTaxType } from '@/lib/tax-utils';
+import { lineMoney } from '@/lib/line-money';
 import type { Customer, SystemSettings } from '@/lib/types';
 import type { ViewType, Payment, CompletedSale } from './tender-types';
 
@@ -84,6 +86,14 @@ export function useTender({
   const [view, setView] = useState<ViewType>('tender');
   const [completedSale, setCompletedSale] = useState<CompletedSale | null>(null);
   const [pointsToRedeemInput, setPointsToRedeemInput] = useState<string>('');
+  /** Who the invoice is issued to: prefilled from the customer, editable. */
+  const [buyer, setBuyer] = useState<BuyerDetails>(() => buyerFromCustomer(customer));
+  // Keyed on the customer's id, not the object: a background refetch must not
+  // wipe what the cashier is typing.
+  useEffect(() => {
+    if (isOpen) setBuyer(buyerFromCustomer(customer));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, customer?.id]);
   /**
    * Set when the checkout route refused a charge against the customer's
    * credit limit. Nothing was written, so clearing this and re-confirming
@@ -193,6 +203,11 @@ export function useTender({
     settings?.vatRegistration,
   ), [settings?.vatRegistration]);
 
+  const money = useCallback(
+    (item: SaleItem) => lineMoney(item, settings?.vatRegistration),
+    [settings?.vatRegistration],
+  );
+
   const handleAddPayment = useCallback(() => {
     if (isReferenceRequired && !referenceInput.trim()) {
       toast({
@@ -279,9 +294,9 @@ export function useTender({
           transactionDate: new Date(),
           totalDue,
           subtotal: items.reduce((acc, item) => acc + (item.price * item.quantity), 0),
-          discountAmount: items.reduce((acc, item) => acc + (item.price * item.quantity * ((item.discount || 0) / 100)), 0),
+          discountAmount: items.reduce((acc, item) => acc + money(item).discount, 0),
           taxAmount: items.reduce((acc, item) => {
-            const netItemTotal = item.price * item.quantity * (1 - (item.discount || 0) / 100);
+            const netItemTotal = money(item).net;
             const taxType = lineTaxType(item);
             if (taxType === 'VAT') {
               return acc + (netItemTotal - (netItemTotal / 1.12));
@@ -321,7 +336,8 @@ export function useTender({
           userId: currentUser?.id || currentUser?.uid || 'admin',
           shiftId,
           terminalId,
-          creditLimitOverride: creditLimitOverride || undefined
+          creditLimitOverride: creditLimitOverride || undefined,
+          buyer: normalizeBuyer(buyer)
         }),
       });
 
@@ -367,7 +383,7 @@ export function useTender({
       });
 
       const vatableGross = items.reduce((acc, item) => {
-        const netItemTotal = item.price * item.quantity * (1 - (item.discount || 0) / 100);
+        const netItemTotal = money(item).net;
         return lineTaxType(item) === 'VAT' ? acc + netItemTotal : acc;
       }, 0);
 
@@ -375,23 +391,24 @@ export function useTender({
       const vatAmountResult = vatableGross - vatableSales;
 
       const vatExemptSales = items.reduce((acc, item) => {
-        const netItemTotal = item.price * item.quantity * (1 - (item.discount || 0) / 100);
+        const netItemTotal = money(item).net;
         return lineTaxType(item) === 'VAT_EXEMPT' ? acc + netItemTotal : acc;
       }, 0);
 
       const zeroRatedSales = items.reduce((acc, item) => {
-        const netItemTotal = item.price * item.quantity * (1 - (item.discount || 0) / 100);
+        const netItemTotal = money(item).net;
         return lineTaxType(item) === 'ZERO_RATED' ? acc + netItemTotal : acc;
       }, 0);
 
       const nonVatSales = items.reduce((acc, item) => {
-        const netItemTotal = item.price * item.quantity * (1 - (item.discount || 0) / 100);
+        const netItemTotal = money(item).net;
         return lineTaxType(item) === 'NON_VAT' ? acc + netItemTotal : acc;
       }, 0);
 
       const saleDetails: CompletedSale = {
         items: [...items],
         customer: customer || { id: 'walk-in', name: 'Walk-in' } as any,
+        buyer: normalizeBuyer(buyer),
         totalDue,
         change,
         paymentMethod: pointsToRedeemValue > 0 && finalPayments.length === 0 ? 'POINTS' : (finalPayments.length > 1 ? 'MULTIPLE' : finalPayments[0]?.method || 'UNKNOWN'),
@@ -460,7 +477,7 @@ export function useTender({
       setIsProcessing(false);
       isSubmittingRef.current = false;
     }
-  }, [pointsToRedeemValue, customer, pointsRate, referenceInput, isReferenceRequired, amountTenderedNum, isChargePayment, payments, selectedMethod, balanceRemaining, totalDue, items, change, pointsToRedeemCount, terminalMin, terminalSerialNumber, terminalPermitNo, terminalAccreditationNo, terminalPermitDateIssued, terminalName, isTrainingMode, settings, currentUser, shiftId, terminalId, toast, onCheckoutComplete, lineTaxType]);
+  }, [pointsToRedeemValue, customer, pointsRate, referenceInput, isReferenceRequired, amountTenderedNum, isChargePayment, payments, selectedMethod, balanceRemaining, totalDue, items, change, pointsToRedeemCount, terminalMin, terminalSerialNumber, terminalPermitNo, terminalAccreditationNo, terminalPermitDateIssued, terminalName, isTrainingMode, settings, currentUser, shiftId, terminalId, toast, onCheckoutComplete, lineTaxType, money, buyer]);
 
   const getQuickAmounts = useCallback((total: number) => {
     const amounts = new Set<number>();
@@ -507,6 +524,8 @@ export function useTender({
     setCompletedSale,
     pointsToRedeemInput,
     setPointsToRedeemInput,
+    buyer,
+    setBuyer,
     pointsInputRef,
     isCashPayment,
     isChargePayment,

@@ -17,6 +17,7 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { getApiUrl } from '@/lib/api-config';
 import type { QueuedOrder } from './pos-types';
+import { cartTotal } from '@/lib/line-money';
 
 type QueueConfig = {
   currentNumber: number;
@@ -35,11 +36,12 @@ type Props = {
   isFrontliner?: boolean;
   currentFrontlinerId?: string;
   onRecallOrder?: (orderId: string) => void;
+  vatRegistration?: string;
 };
 
 export function PosQueuePanel({
   open, onOpenChange, queuedOrders, onClaimOrder, currencySymbol = '₱',
-  isFrontliner = false, currentFrontlinerId, onRecallOrder,
+  isFrontliner = false, currentFrontlinerId, onRecallOrder, vatRegistration,
 }: Props) {
   const visibleOrders = isFrontliner
     ? queuedOrders.filter(o => o.fronlinerId === currentFrontlinerId)
@@ -112,11 +114,7 @@ export function PosQueuePanel({
     } catch { return iso; }
   };
 
-  const getOrderTotal = (order: QueuedOrder) =>
-    order.items.reduce((acc, item) => {
-      const line = item.price * item.quantity;
-      return acc + (line - (line * item.discount) / 100);
-    }, 0);
+  const getOrderTotal = (order: QueuedOrder) => cartTotal(order.items, vatRegistration);
 
   const progressPct = config
     ? Math.min(100, (config.currentNumber / config.maxNumber) * 100)

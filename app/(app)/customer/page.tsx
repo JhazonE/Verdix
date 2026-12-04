@@ -78,7 +78,7 @@ export default function CustomerListPage() {
     setCurrentPage(1);
   };
 
-  const handleAddCustomer = async (customerId: string, name: string, contactNumber: string, active: boolean, loyaltyPoints: number, paymentTerms: string, address: string, billingAddress: string, discount: number, creditLimit: number, priceLevelId?: string) => {
+  const handleAddCustomer = async (customerId: string, name: string, contactNumber: string, active: boolean, loyaltyPoints: number, paymentTerms: string, address: string, billingAddress: string, discount: number, creditLimit: number, priceLevelId?: string, tin?: string, businessStyle?: string) => {
     try {
       const response = await fetch(getApiUrl('/customers'), {
         method: 'POST',
@@ -97,6 +97,8 @@ export default function CustomerListPage() {
           discount,
           creditLimit,
           priceLevelId,
+          tin,
+          businessStyle,
         }),
       });
 
@@ -124,7 +126,7 @@ export default function CustomerListPage() {
     }
   };
 
-  const handleUpdateCustomer = async (customerId: string, values: { name: string; contactNumber: string; active: boolean; loyaltyPoints: number; paymentTerms?: string; address?: string; billingAddress?: string; discount: number; creditLimit: number; priceLevelId?: string }) => {
+  const handleUpdateCustomer = async (customerId: string, values: { name: string; contactNumber: string; active: boolean; loyaltyPoints: number; paymentTerms?: string; address?: string; billingAddress?: string; discount: number; creditLimit: number; priceLevelId?: string; tin?: string; businessStyle?: string }) => {
     try {
       const response = await fetch(getApiUrl(`/customers/${customerId}`), {
         method: 'PUT',

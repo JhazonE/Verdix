@@ -1,5 +1,7 @@
 import React from 'react';
 import { format } from 'date-fns';
+import { SupplierFooter } from '@/components/supplier-footer';
+import { accumulatedSales, periodStartLabel, totalVatAdjustment } from '@/lib/z-reading-period';
 
 export type ZReadingData = {
   id: string;
@@ -48,6 +50,8 @@ export type ZReadingData = {
   runningTotal?: number;
   voidAmount?: number;
   vatAdjustment?: number;
+  /** VAT reversed by the period's returns. */
+  vatOnReturns?: number;
   zCounter?: number;
   resetCounter?: number;
   terminalName?: string;
@@ -95,10 +99,6 @@ export const ZReadingPreview = React.forwardRef<HTMLDivElement, ZReadingPreviewP
     amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   const reportDate = new Date(data.reportDate);
-  const startTime = data.intervalStartDate ? new Date(data.intervalStartDate) : new Date(data.reportDate);
-  if (!data.intervalStartDate) {
-    startTime.setHours(9, 0, 0, 0); // Fallback to 9 AM only if intervalStartDate is missing
-  }
   
   const minSi = data.minSaleId || '000000';
   const maxSi = data.maxSaleId || '000000';
@@ -205,7 +205,7 @@ export const ZReadingPreview = React.forwardRef<HTMLDivElement, ZReadingPreviewP
         </div>
         <div style={styles.row}>
           <span>Start:</span>
-          <span>{format(startTime, 'MM/dd/yy h:mm a')}</span>
+          <span>{periodStartLabel(data.intervalStartDate)}</span>
         </div>
         <div style={styles.row}>
           <span>End:</span>
@@ -277,7 +277,7 @@ export const ZReadingPreview = React.forwardRef<HTMLDivElement, ZReadingPreviewP
       <div style={styles.section}>
         <div style={styles.row}>
           <span>Present Sales:</span>
-          <span>{formatCurrency(data.netSales)}</span> 
+          <span>{formatCurrency(accumulatedSales(data))}</span>
         </div>
          <div style={styles.row}>
           <span>Previous Sales:</span>
@@ -451,11 +451,11 @@ export const ZReadingPreview = React.forwardRef<HTMLDivElement, ZReadingPreviewP
         </div>
          <div style={styles.row}>
           <span>VAT ADJ. ON RETURN :</span>
-          <span>0.00</span>
+          <span>{formatCurrency(data.vatOnReturns || 0)}</span>
         </div>
          <div style={{ ...styles.row, ...styles.bold }}>
           <span>Total VAT Adj. :</span>
-          <span>{formatCurrency(data.vatAdjustment || 0)}</span>
+          <span>{formatCurrency(totalVatAdjustment(data))}</span>
         </div>
       </div>
 
@@ -522,6 +522,7 @@ export const ZReadingPreview = React.forwardRef<HTMLDivElement, ZReadingPreviewP
         <div>five (5) years from the date of</div>
         <div>the permit to use.</div>
       </div>
+      <SupplierFooter settings={businessSettings} />
     
       <div style={{ ...styles.center, ...styles.bold }}>
          <div>THIS IS NOT AN OFFICIAL RECEIPT</div>

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '../../../../lib/mysql';
 import { isLoyaltyCardExpired } from '../../../../lib/loyalty-utils';
+import { ensureBuyerColumns } from '@/lib/ensure-buyer-columns';
 
 export async function GET(request: NextRequest) {
   try {
@@ -14,6 +15,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    await ensureBuyerColumns();
     const sql = `
       SELECT
         c.id,
@@ -26,6 +28,8 @@ export async function GET(request: NextRequest) {
         c.payment_terms as paymentTerms,
         c.address,
         c.billing_address as billingAddress,
+        c.tin,
+        c.business_style as businessStyle,
         c.discount,
         c.credit_limit as creditLimit,
         c.price_level_id as priceLevelId,

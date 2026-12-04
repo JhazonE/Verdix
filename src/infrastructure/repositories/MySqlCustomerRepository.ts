@@ -2,9 +2,11 @@ import { query } from '../../../lib/mysql';
 import { CustomerRepository, GetCustomersFilters } from '../../core/customers/domain/ICustomerRepository';
 import { CustomerEntity } from '../../core/customers/domain/Customer';
 import { isLoyaltyCardExpired } from '../../../lib/loyalty-utils';
+import { ensureBuyerColumns } from '../../../lib/ensure-buyer-columns';
 
 export class MySqlCustomerRepository implements CustomerRepository {
   async findAll(limit: number, offset: number, filters: GetCustomersFilters): Promise<CustomerEntity[]> {
+    await ensureBuyerColumns();
     let sql = `
       SELECT
         c.id,
@@ -20,6 +22,8 @@ export class MySqlCustomerRepository implements CustomerRepository {
         c.payment_terms AS paymentTerms,
         c.address,
         c.billing_address AS billingAddress,
+        c.tin,
+        c.business_style AS businessStyle,
         c.discount,
         c.credit_limit AS creditLimit,
         c.price_level_id AS priceLevelId,
@@ -68,18 +72,21 @@ export class MySqlCustomerRepository implements CustomerRepository {
   }
 
   async create(customer: Partial<CustomerEntity>): Promise<string> {
+    await ensureBuyerColumns();
     const sql = `
       INSERT INTO customers (
         id, name, contact_number, active, sales_person, sales_area, sales_group,
-        loyalty_points, payment_terms, address, billing_address, discount, credit_limit, price_level_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        loyalty_points, payment_terms, address, billing_address, discount, credit_limit, price_level_id,
+        tin, business_style
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     await query(sql, [
       customer.id, customer.name, customer.contactNumber || null, customer.active ?? true,
       customer.salesPerson || null, customer.salesArea || null, customer.salesGroup || null,
       customer.loyaltyPoints || 0, customer.paymentTerms || null, customer.address || null,
-      customer.billingAddress || null, customer.discount || 0, customer.creditLimit || 0, customer.priceLevelId || null
+      customer.billingAddress || null, customer.discount || 0, customer.creditLimit || 0, customer.priceLevelId || null,
+      customer.tin?.trim() || null, customer.businessStyle?.trim() || null
     ]);
 
     return customer.id as string;
@@ -103,7 +110,9 @@ export class MySqlCustomerRepository implements CustomerRepository {
       billingAddress: 'billing_address',
       discount: 'discount',
       creditLimit: 'credit_limit',
-      priceLevelId: 'price_level_id'
+      priceLevelId: 'price_level_id',
+      tin: 'tin',
+      businessStyle: 'business_style'
     };
 
     Object.entries(customer).forEach(([key, value]) => {

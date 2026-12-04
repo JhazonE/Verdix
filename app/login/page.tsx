@@ -1,6 +1,8 @@
 
 'use client';
 
+import { ConnectionStatus } from '@/components/connection-status';
+import { SoftwareVersion } from '@/components/software-version';
 import Link from 'next/link';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
@@ -222,12 +224,11 @@ export default function LoginPage() {
           </form>
 
           <div className="flex items-center justify-center gap-2">
+            <ConnectionStatus />
             <DbModeBadge />
-            {process.env.NEXT_PUBLIC_APP_VERSION && (
-              <Badge variant="secondary" className="text-xs font-medium text-muted-foreground">
-                v{process.env.NEXT_PUBLIC_APP_VERSION}
-              </Badge>
-            )}
+            <Badge variant="secondary" className="text-xs font-medium text-muted-foreground">
+              <SoftwareVersion />
+            </Badge>
           </div>
 
         </div>

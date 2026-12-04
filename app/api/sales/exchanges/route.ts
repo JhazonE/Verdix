@@ -1,3 +1,5 @@
+import { terminalBirFields } from '@/lib/terminal-bir';
+import { actorFrom, writeAudit } from '@/lib/audit-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { withTransaction, getNextMCNumber, getNextSINumber, query } from '@/lib/mysql';
 import { processReturnLeg } from '@/lib/pos/process-return-leg';
@@ -383,6 +385,11 @@ export async function POST(request: NextRequest) {
       };
     });
 
+    await writeAudit({
+      action: 'EXCHANGE', module: 'POS', actorId: actorFrom(request, userId), referenceId: saleId,
+      description: `Exchange ${result.mcNumber ?? '(training)'}: ${returnItem.productName} for ${newItem.productName}${result.siNumber ? ` (SI ${result.siNumber})` : ''}`,
+    });
+
     if (result.d) {
       saveEJournalFiles(result.d, result.t).catch((e) => console.error('e-journal auto-save failed:', e));
     }
@@ -398,6 +405,7 @@ export async function POST(request: NextRequest) {
         balance: result.balance,
         // What the returned item was actually credited at; the slip prints it.
         returnTotal,
+        terminal: await terminalBirFields(terminalId),
       },
     });
   } catch (error: any) {

@@ -86,6 +86,7 @@ export function PosDialogs(pos: Props) {
       />
 
       <HeldTransactionsDialog
+        vatRegistration={pos.businessSettings?.vatRegistration}
         isOpen={pos.isHeldTransOpen}
         onOpenChange={pos.setIsHeldTransOpen}
         heldTransactions={pos.heldTransactions}

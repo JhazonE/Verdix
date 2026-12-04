@@ -1,3 +1,4 @@
+import { writeAudit } from '@/lib/audit-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { query, withTransaction } from '@/lib/mysql';
 import { baseQuantity } from '@/lib/selling-units';
@@ -47,6 +48,9 @@ export async function POST(
         // regenerated once the transaction has committed.
         let ejournalMeta: { d: string; t: string } | null = null;
 
+        // What the invoice was before this void, for the audit trail.
+        let previous: { status: string; reference: string | null } | null = null;
+
         const response = await withTransaction(async (connection: any) => {
             // 1. Fetch invoice to check status
             const [invoice]: any = await connection.query(
@@ -61,6 +65,8 @@ export async function POST(
             if (invoice[0].status === 'Voided') {
                 return NextResponse.json({ success: false, error: 'Invoice is already voided' }, { status: 400 });
             }
+
+            previous = { status: invoice[0].status, reference: invoice[0].reference };
 
             // 1b. A POS-sourced invoice is one half of a POS sale: checkout writes
             // sales_transactions and sales_invoices with the same reference.
@@ -194,7 +200,7 @@ export async function POST(
                     [BACK_OFFICE_VOID_REASON, linkedSale.id]
                 );
                 const [meta]: any = await connection.query(
-                    `SELECT DATE(st.created_at) AS d, pt.terminal_id AS t
+                    `SELECT DATE_FORMAT(st.created_at, '%Y-%m-%d') AS d, pt.terminal_id AS t
                      FROM sales_transactions st JOIN pos_transactions pt ON pt.sale_id = st.id
                      WHERE st.id = ? LIMIT 1`, [linkedSale.id]
                 );
@@ -221,6 +227,14 @@ export async function POST(
         if (ejournalMeta) {
             const { d, t } = ejournalMeta;
             saveEJournalFiles(d, t).catch((e) => console.error('e-journal auto-save failed:', e));
+        }
+        const voided = previous as { status: string; reference: string | null } | null;
+        if (response.ok && voided) {
+            await writeAudit({
+                action: 'VOID', module: 'SALES', actorId: uid, referenceId: invoiceId,
+                description: `Voided sales invoice ${voided.reference || invoiceId} from the back office`,
+                changes: { status: { old: voided.status, new: 'Voided' } },
+            });
         }
         return response;
     } catch (error) {

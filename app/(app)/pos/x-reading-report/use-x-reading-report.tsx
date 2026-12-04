@@ -6,6 +6,7 @@ import { usePrinter } from '@/lib/use-printer';
 import { getApiUrl } from '@/lib/api-config';
 import { withTerminalPaperSize } from '@/lib/pos-paper-size';
 import { XReadingGenerator } from '@/lib/x-reading-generator';
+import { pickSupplier } from '@/lib/supplier-footer';
 import type { XReadingData } from '@/lib/types';
 import type { BusinessSettings } from '../../sales/z-reading/z-reading-preview';
 
@@ -108,6 +109,7 @@ export function useXReadingReport({ isOpen, shiftId, autoShow = false, terminalN
       const generator = new XReadingGenerator();
       const printData = {
         ...reportData,
+        ...pickSupplier(businessSettings),
         businessName: businessSettings?.businessName,
         operatedBy: businessSettings?.operatedBy,
         address: businessSettings?.address,

@@ -1,5 +1,6 @@
 
 import ReceiptPrinterEncoder from '@point-of-sale/receipt-printer-encoder';
+import { supplierFooterLines } from './supplier-footer';
 import { format } from 'date-fns';
 import { XReadingData } from './types';
 
@@ -284,7 +285,13 @@ export class XReadingGenerator {
              .newline()
              .bold(true)
              .line('THIS IS NOT AN OFFICIAL RECEIPT')
-             .bold(false)
+             .bold(false);
+        const supplierLines = supplierFooterLines(data, W);
+        if (supplierLines.length) {
+            enc.newline();
+            supplierLines.forEach((line) => enc.line(line));
+        }
+        enc
              .newline()
              .cut();
 

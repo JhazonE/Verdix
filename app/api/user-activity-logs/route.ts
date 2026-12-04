@@ -1,29 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { query, withTransaction } from '@/lib/mysql';
+import { query } from '@/lib/mysql';
+import { ensureAuditSchema } from '@/lib/audit-log';
 import { v4 as uuidv4 } from 'uuid';
-
-async function ensureTableExists() {
-  await query(`
-    CREATE TABLE IF NOT EXISTS user_activity_logs (
-      id VARCHAR(36) PRIMARY KEY,
-      user_uid VARCHAR(255) NOT NULL,
-      user_name VARCHAR(255) NOT NULL,
-      action VARCHAR(100) NOT NULL,
-      module VARCHAR(100) NOT NULL,
-      description TEXT NOT NULL,
-      reference_id VARCHAR(255) DEFAULT NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      INDEX idx_user_uid (user_uid),
-      INDEX idx_module (module),
-      INDEX idx_action (action),
-      INDEX idx_created_at (created_at)
-    )
-  `);
-}
 
 export async function GET(request: NextRequest) {
   try {
-    await ensureTableExists();
+    await ensureAuditSchema();
 
     const { searchParams } = new URL(request.url);
     const limit = Math.min(parseInt(searchParams.get('limit') || '50'), 200);
@@ -67,7 +49,7 @@ export async function GET(request: NextRequest) {
 
     const [logs, countResult] = await Promise.all([
       query(
-        `SELECT id, user_uid, user_name, action, module, description, reference_id, created_at
+        `SELECT id, user_uid, user_name, action, module, description, reference_id, created_at, source, changes
          FROM user_activity_logs ${where}
          ORDER BY created_at DESC LIMIT ? OFFSET ?`,
         [...params, limit, offset]
@@ -91,7 +73,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    await ensureTableExists();
+    await ensureAuditSchema();
 
     const body = await request.json();
     const { userUid, userName, action, module, description, referenceId } = body;

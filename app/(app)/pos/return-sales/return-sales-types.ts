@@ -20,4 +20,7 @@ export interface ExchangeResult {
   mcNumber: string | null;
   siNumber: string | null;
   balance: number;
-}
+  /** The BIR numbers of the terminal that issued the slip. */
+  terminal: TerminalBirFields;
+}import type { TerminalBirFields } from '@/lib/slip-header';
+

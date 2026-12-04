@@ -1,3 +1,4 @@
+import { SupplierFooter } from '@/components/supplier-footer';
 import { format } from 'date-fns';
 import type { OverallReadingData } from './overall-reading-types';
 import { formatCurrency } from './overall-reading-types';
@@ -227,6 +228,7 @@ export function OverallReadingA4({ data }: Props) {
       <div style={{ textAlign: 'center', marginTop: '50px', fontSize: '10px', color: '#aaa' }}>
         End of Overall Reading Report • THIS IS NOT AN OFFICIAL RECEIPT
       </div>
+      <SupplierFooter settings={data.businessSettings} />
     </div>
   );
 }

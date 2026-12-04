@@ -2,14 +2,16 @@
 
 import { useState, useEffect } from 'react';
 import type { SaleItem, SuspendedTransaction } from '../pos-content/pos-types';
+import { cartTotal } from '@/lib/line-money';
 
 type Options = {
   isOpen: boolean;
   heldTransactions: SuspendedTransaction[];
   onRestore: (index: number) => void;
+  vatRegistration?: string;
 };
 
-export function useHeldTransactions({ isOpen, heldTransactions, onRestore }: Options) {
+export function useHeldTransactions({ isOpen, heldTransactions, onRestore, vatRegistration }: Options) {
   const [selectedIndex, setSelectedIndex] = useState(0);
 
   useEffect(() => {
@@ -35,8 +37,7 @@ export function useHeldTransactions({ isOpen, heldTransactions, onRestore }: Opt
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, heldTransactions, selectedIndex, onRestore]);
 
-  const calculateTotal = (items: SaleItem[]) =>
-    items.reduce((acc, item) => acc + item.price * item.quantity * (1 - item.discount / 100), 0);
+  const calculateTotal = (items: SaleItem[]) => cartTotal(items, vatRegistration);
 
   const calculateItemCount = (items: SaleItem[]) =>
     items.reduce((acc, item) => acc + item.quantity, 0);

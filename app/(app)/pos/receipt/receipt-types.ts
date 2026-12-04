@@ -1,5 +1,6 @@
 import type { SaleItem } from '../pos-content/pos-types';
 import type { Customer, SystemSettings } from '@/lib/types';
+import type { BuyerDetails } from '@/lib/buyer';
 
 /**
  * What a receipt line actually needs to render. Deliberately NOT `SaleItem`:
@@ -21,6 +22,8 @@ export type ReceiptLineItem = Pick<
       | 'taxType'
       | 'vatStatus'
       | 'discountType'
+      // VAT removed as filed, on reprints.
+      | 'vatExemption'
       | 'discountIdNumber'
       | 'discountHolderName'
       // Read by `receiptLineQuantity` to show a non-base unit as an equivalence.
@@ -34,6 +37,8 @@ export interface ReceiptViewProps {
   saleDetails: {
     items: ReceiptLineItem[];
     customer: Customer | null;
+    /** Filed with the sale; the customer record is used when absent. */
+    buyer?: BuyerDetails | null;
     totalDue: number;
     change: number;
     paymentMethod: string;
