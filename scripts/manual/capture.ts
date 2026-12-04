@@ -4,8 +4,8 @@ import path from 'node:path';
 import { SCREENS, type Screen } from './screens';
 import { calloutOverlayCss, calloutMarkup, type ResolvedCallout } from './overlay';
 import { seedSession, DEFAULT_ADMIN } from '../../tests/e2e/helpers/auth';
-import { TEST_USERS, TEST_PRODUCTS } from '../../tests/e2e/fixtures/test-data';
-import { resetPosState } from '../../tests/e2e/helpers/db';
+import { TEST_USERS, TEST_PRODUCTS, TEST_TERMINAL } from '../../tests/e2e/fixtures/test-data';
+import { resetPosState, testQuery } from '../../tests/e2e/helpers/db';
 
 /**
  * Screenshots every screen in `SCREENS` (with numbered callout badges overlaid)
@@ -52,7 +52,7 @@ const POS_SETUPS: Record<string, (page: Page) => Promise<void>> = {
     let lastErr: unknown;
     while (Date.now() < deadline) {
       try {
-        await barcode.fill(product.sku);
+        await barcode.fill(product.barcode);
         await barcode.press('Enter');
         await page.getByText(product.name).first().waitFor({ timeout: 2_000 });
         return;
@@ -84,9 +84,20 @@ const POS_SETUPS: Record<string, (page: Page) => Promise<void>> = {
     // The sale is saved once the print prompt appears; skip printing (no
     // printer attached in capture) and wait for the cart to clear, which
     // confirms the transaction was committed to the DB.
-    await page.getByText(/saved successfully/i).waitFor({ timeout: 15_000 });
+    await page.getByText(/saved successfully/i).waitFor({ timeout: 60_000 });
     await page.getByRole('button', { name: /no, skip/i }).click();
     await page.getByText(/cart is empty/i).waitFor({ timeout: 10_000 });
+  },
+
+  /** The tender screen with the invoice buyer fields open. */
+  async posTenderBuyer(page) {
+    await POS_SETUPS.posWithCart(page);
+    const barcode = page.getByPlaceholder(/scan barcode or enter product sku/i);
+    await barcode.click();
+    await barcode.press('Enter');
+    await page.getByText(/tender payment/i).waitFor({ timeout: 10_000 });
+    await page.getByRole('button', { name: /invoice buyer/i }).click();
+    await page.getByLabel('Sold To', { exact: true }).waitFor();
   },
 
   /**
@@ -120,10 +131,10 @@ const POS_SETUPS: Record<string, (page: Page) => Promise<void>> = {
     // line 143), which arrives from a fetch fired by the selection above — so
     // wait for a field only that response can populate before reaching for the
     // Activate button, rather than racing the in-flight request.
-    await page.getByText('SO Test Customer').last().waitFor({ timeout: 15_000 });
-    await page.getByText(/^Membership$/i).waitFor({ timeout: 15_000 });
+    await page.getByText('SO Test Customer').last().waitFor({ timeout: 60_000 });
+    await page.getByText(/^Membership$/i).waitFor({ timeout: 60_000 });
 
-    await page.getByRole('button', { name: /activate membership/i }).click({ timeout: 15_000 });
+    await page.getByRole('button', { name: /activate membership/i }).click({ timeout: 60_000 });
     await page.getByRole('heading', { name: /membership payment/i }).waitFor({ timeout: 10_000 });
   },
 
@@ -175,6 +186,21 @@ const SETUPS: Record<string, (page: Page) => Promise<void>> = {
     await page.locator('#membershipFee').waitFor({ state: 'visible', timeout: 10_000 });
   },
 
+  async posSetupBirTab(page) {
+    await page.getByRole('tab', { name: /^bir$/i }).click();
+    await page.getByText(/electronic journal/i).waitFor({ timeout: 10_000 });
+  },
+
+  async dataBackupTab(page) {
+    await page.getByRole('tab', { name: /backup & restore/i }).click();
+    await page.getByText(/automatic backup schedule/i).waitFor({ timeout: 10_000 });
+  },
+
+  async activityLogsTab(page) {
+    await page.getByRole('tab', { name: /activity logs/i }).click();
+    await page.getByRole('table').first().waitFor({ timeout: 15_000 });
+  },
+
   async posSetupSecurityTab(page) {
     await page.getByRole('tab', { name: /^security$/i }).click();
     // Scroll the row into view: "Edit Quantity Authentication" sits far enough
@@ -186,17 +212,17 @@ const SETUPS: Record<string, (page: Page) => Promise<void>> = {
   },
 
   /**
-   * Open the Bulk Update Price drawer on the Products page. Selecting a
-   * warehouse is what reveals the adjustment controls the Ch.3 steps walk
-   * through — without it the drawer is just a single empty dropdown.
+   * Choose a warehouse on the Pricing page and tick a product. Without both, the
+   * page shows a single empty dropdown and none of the controls or the preview
+   * the Ch.3 steps walk through.
    */
-  async productsBulkPriceDrawer(page) {
-    await page.getByRole('button', { name: /bulk update price/i }).click();
-    await page.getByText(/apply a price, cost, markup/i).waitFor({ timeout: 10_000 });
-
-    await page.getByRole('combobox').first().click();
+  async pricingWarehouse(page) {
+    const desktop = page.getByTestId('pricing-desktop');
+    await desktop.getByRole('combobox').first().click({ timeout: 60_000 });
     await page.getByRole('option').first().click();
-    await page.getByText(/target field/i).waitFor({ state: 'visible', timeout: 10_000 });
+    await desktop.getByText(/target field/i).waitFor({ timeout: 10_000 });
+    await desktop.getByRole('spinbutton').fill('10');
+    await desktop.locator('tbody tr').first().getByRole('checkbox').click({ timeout: 60_000 });
   },
 };
 
@@ -243,6 +269,27 @@ async function resolveCallouts(page: Page, screen: Screen): Promise<ResolvedCall
   return resolved;
 }
 
+/**
+ * Throws unless the page has finished loading: no spinner, no placeholder, no
+ * "Loading..." text, and the connection badge (where there is one) says Online.
+ * A half-loaded screenshot must fail the screen, never be saved into the manual.
+ */
+async function waitUntilReady(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    const spinning = [...document.querySelectorAll('.animate-spin')]
+      .some((el) => el.getClientRects().length > 0);
+    // Small pulsing dots are decoration; placeholders are bigger than that.
+    const placeholder = [...document.querySelectorAll('.animate-pulse')].some((el) => {
+      const box = el.getBoundingClientRect();
+      return box.width > 24 && box.height > 8;
+    });
+    const loading = /\bloading\b.{0,40}(\.\.\.|…)/i.test(document.body.innerText);
+    const badge = document.querySelector('[data-testid="connection-status"]');
+    const connected = !badge || (badge.textContent ?? '').includes('Online');
+    return !spinning && !placeholder && !loading && connected;
+  }, undefined, { timeout: 90_000, polling: 500 });
+}
+
 async function captureScreen(page: Page, screen: Screen): Promise<void> {
   if (screen.auth === 'admin') {
     await seedSession(page, DEFAULT_ADMIN);
@@ -273,6 +320,23 @@ async function captureScreen(page: Page, screen: Screen): Promise<void> {
     );
   }
 
+  // The back-up list also shows files left beside the server by older versions,
+  // which on a developer's machine are real store back-ups: show a made-up one.
+  await page.route('**/api/settings/backup/files', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { name: 'backup-verdix-2026-01-15T04-00-00-000Z.sql', size: 1_572_864, created: '2026-01-15T04:00:00.000Z' },
+      ]),
+    })
+  );
+
+  if (screen.route.startsWith('/pos')) {
+    await testQuery('UPDATE pos_settings SET enable_browser_pos = 1');
+    await page.addInitScript((id) => localStorage.setItem('pos_terminal_id', id), TEST_TERMINAL.id);
+  }
+
   if (screen.setup && POS_SETUPS[screen.setup]) {
     const setupFn = POS_SETUPS[screen.setup];
     await setupFn(page);
@@ -287,9 +351,11 @@ async function captureScreen(page: Page, screen: Screen): Promise<void> {
     if (screen.route !== '/pos') {
       await seedSession(page, DEFAULT_ADMIN);
       await page.goto(screen.route);
-      const adminAuthHeading = page.getByText(/admin authentication required/i);
+      const adminAuthHeading = page
+        .getByRole('heading', { name: /admin authentication required|z-reading authorization/i })
+        .first();
       const sawAdminAuth = await adminAuthHeading
-        .waitFor({ state: 'visible', timeout: 5_000 })
+        .waitFor({ state: 'visible', timeout: 30_000 })
         .then(() => true)
         .catch(() => false);
       if (sawAdminAuth) {
@@ -308,12 +374,19 @@ async function captureScreen(page: Page, screen: Screen): Promise<void> {
     }
   }
 
-  await page.waitForLoadState('networkidle');
-  await page.waitForTimeout(700);
+  // Most pages hold the live-refresh stream (/api/live-events) open, so the
+  // network may never go idle: give the page time to settle, but no more.
+  await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => {});
+  await page.waitForTimeout(1_500);
 
   if (screen.waitFor) {
-    await page.locator(screen.waitFor).first().waitFor({ timeout: 15_000 });
+    await page.locator(screen.waitFor).first().waitFor({ timeout: 60_000 });
   }
+
+  // The Online/Offline badge appears once its first check answers. Screens
+  // that have no badge simply time out of this wait.
+  await page.getByTestId('connection-status').first().waitFor({ timeout: 10_000 }).catch(() => {});
+  await waitUntilReady(page);
 
   const resolved = await resolveCallouts(page, screen);
 
@@ -342,6 +415,31 @@ async function captureScreen(page: Page, screen: Screen): Promise<void> {
   await page.screenshot({ path: outPath });
 }
 
+/** List screens that open on the main warehouse, where most test products are not. */
+const NEEDS_STOCKED_WAREHOUSE = new Set(['products-list', 'inventory-levels']);
+
+/**
+ * Puts the fixture products that have no warehouse into the test warehouse, so
+ * a list screen has rows to show. Returns a function that takes them out again.
+ */
+async function stockTestWarehouse(): Promise<() => Promise<void>> {
+  const rows = (await testQuery('SELECT id FROM products WHERE warehouse_id IS NULL')) as { id: string }[];
+  const ids = rows.map((r) => r.id);
+  if (ids.length === 0) return async () => {};
+  const marks = ids.map(() => '?').join(',');
+  await testQuery(`UPDATE products SET warehouse_id = 'wh-test' WHERE id IN (${marks})`, ids);
+  return async () => {
+    await testQuery(`UPDATE products SET warehouse_id = NULL WHERE id IN (${marks})`, ids);
+  };
+}
+
+/** Some pages are switched off on a new installation; the manual shows them too. */
+async function showHiddenPages(): Promise<void> {
+  // The first read creates the table and switches the default pages off.
+  await fetch(`${BASE_URL}/api/developer/disabled-pages`);
+  await testQuery("DELETE FROM disabled_pages WHERE page_key <> '__defaults_seeded__'");
+}
+
 async function main() {
   fs.mkdirSync(OUTPUT_DIR, { recursive: true });
 
@@ -362,6 +460,8 @@ async function main() {
     console.log(`manual: capturing ${targets.length} of ${SCREENS.length} screens`);
   }
 
+  await showHiddenPages();
+
   const browser = await chromium.launch();
   const failed: { slug: string; message: string }[] = [];
 
@@ -375,13 +475,20 @@ async function main() {
   for (const screen of targets) {
     const context = await browser.newContext({ baseURL: BASE_URL, viewport: VIEWPORT });
     const page = await context.newPage();
+    // The dev server compiles a page the first time it is asked for.
+    page.setDefaultNavigationTimeout(90_000);
     try {
       // Each POS setup sequence assumes a fresh shift state — reset before
       // every POS screen so earlier screens' carts/shifts don't bleed in.
       if (screen.setup) {
         await resetPosState();
       }
-      await captureScreen(page, screen);
+      const unstock = NEEDS_STOCKED_WAREHOUSE.has(screen.slug) ? await stockTestWarehouse() : null;
+      try {
+        await captureScreen(page, screen);
+      } finally {
+        await unstock?.();
+      }
       console.log(`✓ ${screen.slug}`);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

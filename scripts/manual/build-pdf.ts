@@ -21,7 +21,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
-import { CHAPTERS, MANUAL_SUBTITLE, MANUAL_TITLE, type Block } from './content';
+import { USER_MANUAL, type Block, type ManualDocument } from './content';
 import { SCREENS } from './screens';
 
 const IMAGES_DIR = path.join(__dirname, '..', '..', 'docs', 'manual', 'images');
@@ -170,21 +170,22 @@ const STYLES = `
  * Exported for tests and for previewing the layout in a browser without
  * generating a PDF (`renderManualHtml({ figureN: 0, missing: [] })`).
  */
-export function buildHtml(state: BuildState): string {
+export function buildHtml(state: BuildState, book: ManualDocument = USER_MANUAL): string {
+  const chapterWord = book.chapterWord ?? 'Chapter';
   const generated = new Date().toLocaleDateString('en-PH', {
     year: 'numeric',
     month: 'long',
     day: 'numeric',
   });
 
-  const toc = CHAPTERS.map(
+  const toc = book.chapters.map(
     (c) =>
-      `<li>Chapter ${c.number}: ${esc(c.title)}` +
+      `<li>${chapterWord} ${c.number}: ${esc(c.title)}` +
       `<ol class="sec">${c.sections.map((s) => `<li>${esc(s.heading)}</li>`).join('')}</ol>` +
       `</li>`,
   ).join('');
 
-  const chapters = CHAPTERS.map((chapter) => {
+  const chapters = book.chapters.map((chapter) => {
     const sections = chapter.sections
       .map(
         (section) =>
@@ -194,20 +195,20 @@ export function buildHtml(state: BuildState): string {
       .join('');
 
     return (
-      `<h1 class="chapter">Chapter ${chapter.number}: ${esc(chapter.title)}</h1>` +
+      `<h1 class="chapter">${chapterWord} ${chapter.number}: ${esc(chapter.title)}</h1>` +
       `<p class="intro">${esc(chapter.intro)}</p>` +
       sections
     );
   }).join('');
 
   return `<!doctype html>
-<html><head><meta charset="utf-8"><title>${esc(MANUAL_TITLE)}</title>
+<html><head><meta charset="utf-8"><title>${esc(book.title)}</title>
 <style>${STYLES}</style></head>
 <body>
   <div class="cover">
     <div class="rule"></div>
-    <h1>${esc(MANUAL_TITLE)}</h1>
-    <p class="subtitle">${esc(MANUAL_SUBTITLE)}</p>
+    <h1>${esc(book.title)}</h1>
+    <p class="subtitle">${esc(book.subtitle)}</p>
     <p class="generated">Generated ${esc(generated)}</p>
   </div>
   <div class="toc">
@@ -218,9 +219,12 @@ export function buildHtml(state: BuildState): string {
 </body></html>`;
 }
 
-export async function buildManualPdf(outPath: string): Promise<{ figures: number; missing: string[] }> {
+export async function buildManualPdf(
+  outPath: string,
+  book: ManualDocument = USER_MANUAL,
+): Promise<{ figures: number; missing: string[] }> {
   const state: BuildState = { figureN: 0, missing: [] };
-  const html = buildHtml(state);
+  const html = buildHtml(state, book);
 
   const browser = await chromium.launch();
   try {
@@ -240,7 +244,7 @@ export async function buildManualPdf(outPath: string): Promise<{ figures: number
       footerTemplate:
         '<div style="width:100%;font-size:8pt;color:#777;padding:0 16mm;' +
         'display:flex;justify-content:space-between;">' +
-        `<span>${MANUAL_TITLE.replace(/—/g, '-')}</span>` +
+        `<span>${esc(book.title.replace(/—/g, '-'))}</span>` +
         '<span class="pageNumber"></span></div>',
       margin: { top: '18mm', right: '16mm', bottom: '20mm', left: '16mm' },
     });

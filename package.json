@@ -32,6 +32,7 @@
     "manual:capture": "tsx scripts/manual/capture.ts",
     "manual:build": "tsx scripts/manual/build-docx.ts",
     "manual:pdf": "tsx scripts/manual/build-pdf.ts",
+    "bir:docs": "tsx scripts/manual/build-bir.ts",
     "manual:build:all": "npm run manual:build && npm run manual:pdf",
     "manual": "npm run manual:capture && npm run manual:build:all"
   },
