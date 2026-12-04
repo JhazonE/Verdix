@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { idleState, parseLastActivity } from '../../lib/idle-session';
+import { idleState, isIdleLogoutOn, parseLastActivity } from '../../lib/idle-session';
 
 const MIN = 60_000;
 const TIMEOUT = 15 * MIN;
@@ -37,5 +37,15 @@ assert.equal(parseLastActivity(''), null, 'empty string');
 assert.equal(parseLastActivity('abc'), null, 'garbage');
 assert.equal(parseLastActivity('0'), null, 'zero is not a real timestamp');
 assert.equal(parseLastActivity('-5'), null, 'negative is not a real timestamp');
+
+// The store-wide switch. Only an explicit off value disables it: a missing or
+// NULL setting must keep the timeout on.
+assert.equal(isIdleLogoutOn(undefined), true, 'setting absent');
+assert.equal(isIdleLogoutOn(null), true, 'NULL');
+assert.equal(isIdleLogoutOn(1), true);
+assert.equal(isIdleLogoutOn(true), true);
+assert.equal(isIdleLogoutOn(0), false);
+assert.equal(isIdleLogoutOn(false), false);
+assert.equal(isIdleLogoutOn('0'), false);
 
 console.log('✓ idle-session tests passed');

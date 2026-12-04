@@ -21,6 +21,7 @@ import { NotificationsBell } from './NotificationsBell';
 import { NoPageAccess } from './NoPageAccess';
 import { useLicenseHeartbeat } from './use-license-heartbeat';
 import { useIdleLogout } from '@/hooks/use-idle-logout';
+import { useIdleLogoutSetting } from '@/hooks/use-idle-logout-setting';
 import { IdleLogoutWarning } from '@/components/idle-logout-warning';
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
@@ -47,7 +48,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   // Back-office idle timeout. Completely inactive on POS (own cashier login +
   // open shift) and the unattended price-check kiosk; see use-idle-logout.ts.
-  const idle = useIdleLogout({ enabled: !isChromelessPage && !!user, onExemptPage: isChromelessPage });
+  // The store can switch it off in POS Setup → Security.
+  const idleEnabled = !isChromelessPage && !!user;
+  const idleTimeoutOn = useIdleLogoutSetting(idleEnabled);
+  const idle = useIdleLogout({ enabled: idleEnabled, onExemptPage: isChromelessPage, timeoutOn: idleTimeoutOn });
 
   // Seed the sidebar's initial open state from the persisted cookie so a
   // collapsed sidebar stays collapsed across reloads. Read once on mount.

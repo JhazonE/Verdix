@@ -29,9 +29,19 @@ function hasSession(): boolean {
  * straight onto the back office does NOT restart it, so a machine left idle
  * overnight still expires.
  *
+ * `timeoutOn` is the store's on/off switch (use-idle-logout-setting.ts). When
+ * false nobody is signed out for being idle, but activity is still recorded so
+ * that turning it back on does not expire people on the spot, and a sign-out in
+ * another tab is still followed. While null (not read yet) nothing is recorded:
+ * a stray mouse move must not refresh a session that had already expired.
+ *
  * Returns the countdown (ms) while the warning is showing, else null.
  */
-export function useIdleLogout({ enabled, onExemptPage }: { enabled: boolean; onExemptPage: boolean }) {
+export function useIdleLogout({ enabled, onExemptPage, timeoutOn }: {
+  enabled: boolean;
+  onExemptPage: boolean;
+  timeoutOn: boolean | null;
+}) {
   const [warningRemainingMs, setWarningRemainingMs] = useState<number | null>(null);
   const lastWriteRef = useRef(0);
   const expiringRef = useRef(false);
@@ -52,13 +62,15 @@ export function useIdleLogout({ enabled, onExemptPage }: { enabled: boolean; onE
     markActivity(now);
   }, []);
 
+  const settingKnown = timeoutOn !== null;
+
   // Record activity — back office only.
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !settingKnown) return;
     const opts = { capture: true, passive: true } as const;
     ACTIVITY_EVENTS.forEach(e => window.addEventListener(e, touch, opts));
     return () => ACTIVITY_EVENTS.forEach(e => window.removeEventListener(e, touch, opts));
-  }, [enabled, touch]);
+  }, [enabled, settingKnown, touch]);
 
   const expire = useCallback(async () => {
     if (expiringRef.current) return;
@@ -94,6 +106,7 @@ export function useIdleLogout({ enabled, onExemptPage }: { enabled: boolean; onE
         expiringRef.current = true;
         return;
       }
+      if (!timeoutOn) { setWarningRemainingMs(null); return; }
       const last = readLastActivity() ?? Date.now();
       const { phase, remainingMs } = idleState(last, Date.now(), IDLE_TIMEOUT_MS, IDLE_WARNING_MS);
       if (phase === 'expired') { setWarningRemainingMs(null); void expire(); }
@@ -112,7 +125,7 @@ export function useIdleLogout({ enabled, onExemptPage }: { enabled: boolean; onE
       window.removeEventListener('storage', onStorage);
       document.removeEventListener('visibilitychange', check);
     };
-  }, [enabled, expire]);
+  }, [enabled, timeoutOn, expire]);
 
   const staySignedIn = useCallback(() => {
     lastWriteRef.current = Date.now();

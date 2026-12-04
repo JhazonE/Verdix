@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { getApiUrl } from '@/lib/api-config';
+import { POS_SETTINGS_SAVED_EVENT, POS_SETTINGS_VERSION_KEY } from '@/lib/idle-session';
 import { DEFAULT_POS_SETTINGS, type PosSettings } from './pos-setup-types';
 
 export function usePosSetup() {
@@ -59,7 +60,8 @@ export function usePosSetup() {
       const result = await res.json();
       if (result.success) {
         toast({ title: 'Settings Saved', description: 'POS settings have been updated successfully' });
-        localStorage.setItem('pos_settings_version', Date.now().toString());
+        localStorage.setItem(POS_SETTINGS_VERSION_KEY, Date.now().toString());
+        window.dispatchEvent(new Event(POS_SETTINGS_SAVED_EVENT));
         await fetchSettings();
       } else throw new Error(result.error);
     } catch {

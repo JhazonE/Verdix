@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Lock } from 'lucide-react';
+import { IDLE_TIMEOUT_MS, isIdleLogoutOn } from '@/lib/idle-session';
 import type { PosSettings } from './pos-setup-types';
 
 type SetFn = <K extends keyof PosSettings>(key: K, value: PosSettings[K]) => void;
@@ -40,10 +41,10 @@ const AUTH_CONFIGS: AuthConfig[] = [
 
 interface Props { settings: PosSettings; set: SetFn; }
 
-function AuthSection({ cfg, settings, set, first }: { cfg: AuthConfig; settings: PosSettings; set: SetFn; first: boolean }) {
+function AuthSection({ cfg, settings, set }: { cfg: AuthConfig; settings: PosSettings; set: SetFn }) {
   const enabled = !!settings[cfg.enableKey];
   return (
-    <div className={`space-y-4${first ? '' : ' border-t pt-4'}`}>
+    <div className="space-y-4 border-t pt-4">
       <div className="flex items-center justify-between">
         <div className="space-y-0.5">
           <Label htmlFor={cfg.enableKey as string}>{cfg.label}</Label>
@@ -72,11 +73,20 @@ export function SecuritySettingsCard({ settings, set }: Props) {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><Lock className="h-5 w-5" />Security Settings</CardTitle>
-        <CardDescription>Manage authentication for sensitive actions</CardDescription>
+        <CardDescription>Manage session timeout and authentication for sensitive actions</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
-        {AUTH_CONFIGS.map((cfg, i) => (
-          <AuthSection key={cfg.enableKey as string} cfg={cfg} settings={settings} set={set} first={i === 0} />
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-0.5">
+            <Label htmlFor="enableIdleLogout">Back Office Idle Sign-out</Label>
+            <p className="text-sm text-muted-foreground">
+              Sign out a back office user after {IDLE_TIMEOUT_MS / 60_000} minutes without activity. POS is never affected.
+            </p>
+          </div>
+          <Switch id="enableIdleLogout" checked={isIdleLogoutOn(settings.enableIdleLogout)} onCheckedChange={v => set('enableIdleLogout', v)} />
+        </div>
+        {AUTH_CONFIGS.map(cfg => (
+          <AuthSection key={cfg.enableKey as string} cfg={cfg} settings={settings} set={set} />
         ))}
       </CardContent>
     </Card>

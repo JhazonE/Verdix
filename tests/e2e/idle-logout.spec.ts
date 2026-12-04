@@ -69,6 +69,23 @@ test.describe('Idle session timeout', () => {
     expect(await page.evaluate(() => localStorage.getItem('mock-user-session'))).not.toBeNull();
   });
 
+  test('with the store switch off, an idle session stays signed in', async ({ page, request }) => {
+    const setSwitch = (enableIdleLogout: boolean) =>
+      request.post('/api/pos-settings', { data: { enableIdleLogout } });
+    await request.get('/api/pos-settings'); // creates the row and any missing column
+    expect((await setSwitch(false)).ok()).toBe(true);
+    try {
+      await seedIdle(page, 20 * MIN);
+      await page.goto('/settings');
+      await page.waitForTimeout(3_000);
+      await expect(page).toHaveURL(/\/settings/);
+      await expect(page.getByText('Are you still there?')).toBeHidden();
+      expect(await page.evaluate(() => localStorage.getItem('mock-user-session'))).not.toBeNull();
+    } finally {
+      await setSwitch(true);
+    }
+  });
+
   test('a session from before this feature (no stamp) is not expired on upgrade', async ({ page }) => {
     await page.addInitScript((user) => {
       if (sessionStorage.getItem('__seeded')) return;
