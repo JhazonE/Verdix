@@ -46,12 +46,18 @@ export interface AllocationLine {
   quantity: number;
   /** Line discount as a percentage — the cart stores even ₱ discounts this way. */
   discountPercent: number;
+  /**
+   * VAT removed from a statutory VAT-exempt line (lib/line-money.ts). The
+   * percentage then applies to what is left, and the removed VAT is not part of
+   * the line's discount.
+   */
+  vatExemption?: number;
 }
 
 export interface AllocatedLine {
   /** Net amount for the line, in pesos, exactly two decimals. */
   lineTotal: number;
-  /** Gross (price × quantity) minus lineTotal, in pesos. */
+  /** Gross (price × quantity, less any VAT removed) minus lineTotal, in pesos. */
   discountAmount: number;
 }
 
@@ -61,9 +67,15 @@ export interface AllocatedLine {
  */
 export function allocateLineTotals(lines: AllocationLine[], headerTotal: number): AllocatedLine[] {
   const rows = lines.map((l, index) => {
-    const gross = Number(l.price) * Number(l.quantity);
+    const shelf = Number(l.price) * Number(l.quantity);
     const pct = Number(l.discountPercent) || 0;
-    const exact = gross - (gross * pct) / 100;
+    const exemption = Number(l.vatExemption) || 0;
+    const gross = exemption > 0 ? (toCents(shelf) - toCents(exemption)) / 100 : shelf;
+    // A VAT-exempt line is already settled to the centavo (lineMoney rounds the
+    // discount, then subtracts), so its net must not be re-rounded differently.
+    const exact = exemption > 0
+      ? (toCents(gross) - toCents((gross * pct) / 100)) / 100
+      : gross - (gross * pct) / 100;
     const cents = toCents(exact);
     // toFixed(6) absorbs binary noise so two lines that are both exactly half
     // a centavo off compare as a tie (and the tie then goes by index).

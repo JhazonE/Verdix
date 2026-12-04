@@ -1,5 +1,8 @@
+import { diffChanges } from '../../../lib/audit-changes';
+import { actorFrom, writeAudit } from '../../../lib/audit-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '../../../lib/mysql';
+import { SUPPLIER_FIELDS } from '../../../lib/supplier-footer';
 
 // GET endpoint to fetch POS settings
 export async function GET(request: NextRequest) {
@@ -77,7 +80,9 @@ export async function GET(request: NextRequest) {
       { name: 'large_invoice_show_counted_items', type: 'TINYINT(1) DEFAULT 1' },
       { name: 'large_invoice_show_change', type: 'TINYINT(1) DEFAULT 1' },
       { name: 'large_invoice_show_payment', type: 'TINYINT(1) DEFAULT 1' },
-      { name: 'large_invoice_show_cashier', type: 'TINYINT(1) DEFAULT 1' }
+      { name: 'large_invoice_show_cashier', type: 'TINYINT(1) DEFAULT 1' },
+      { name: 'large_invoice_show_terminal', type: 'TINYINT(1) DEFAULT 1' },
+      ...SUPPLIER_FIELDS.map((f) => ({ name: f.column, type: `${f.type} NULL` }))
     ];
 
     const currentColumnsResult = await query(
@@ -208,7 +213,9 @@ export async function GET(request: NextRequest) {
         large_invoice_show_counted_items AS largeInvoiceShowCountedItems,
         large_invoice_show_change AS largeInvoiceShowChange,
         large_invoice_show_payment AS largeInvoiceShowPayment,
-        large_invoice_show_cashier AS largeInvoiceShowCashier
+        large_invoice_show_cashier AS largeInvoiceShowCashier,
+        large_invoice_show_terminal AS largeInvoiceShowTerminal,
+        ${SUPPLIER_FIELDS.map((f) => `${f.column} AS ${f.key}`).join(', ')}
       FROM pos_settings
       LIMIT 1
     `;
@@ -477,7 +484,9 @@ export async function POST(request: NextRequest) {
         largeInvoiceShowCountedItems: 'large_invoice_show_counted_items',
         largeInvoiceShowChange: 'large_invoice_show_change',
         largeInvoiceShowPayment: 'large_invoice_show_payment',
-        largeInvoiceShowCashier: 'large_invoice_show_cashier'
+        largeInvoiceShowCashier: 'large_invoice_show_cashier',
+        largeInvoiceShowTerminal: 'large_invoice_show_terminal',
+        ...Object.fromEntries(SUPPLIER_FIELDS.map((f) => [f.key, f.column]))
       };
 
       const updates: string[] = [];
@@ -496,9 +505,20 @@ export async function POST(request: NextRequest) {
       }
 
       if (updates.length > 0) {
+        const [row] = await query('SELECT * FROM pos_settings WHERE id = ?', [existing[0].id]) as any[];
         const updateSQL = `UPDATE pos_settings SET ${updates.join(', ')} WHERE id = ?`;
         values.push(existing[0].id);
         await query(updateSQL, values);
+
+        const sent = Object.fromEntries(Object.entries(body).filter(([key]) => allowedFields[key]));
+        const before = Object.fromEntries(Object.keys(sent).map((key) => [key, row?.[allowedFields[key]]]));
+        const changes = diffChanges(before, sent);
+        if (changes) {
+          await writeAudit({
+            action: 'UPDATE', module: 'SETTINGS', actorId: actorFrom(request), changes,
+            description: `POS settings changed: ${Object.keys(changes).join(', ')}`,
+          });
+        }
       }
     }
 

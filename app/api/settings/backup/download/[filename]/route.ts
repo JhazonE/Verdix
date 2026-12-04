@@ -1,15 +1,14 @@
 
 import { NextRequest, NextResponse } from 'next/server';
-import path from 'path';
 import fs from 'fs';
+import { findBackupFile } from '@/lib/backup';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ filename: string }> }) {
   try {
     const { filename } = await params;
-    const backupDir = path.join(process.cwd(), 'backups');
-    const filePath = path.join(backupDir, filename);
+    const filePath = findBackupFile(filename);
 
-    if (!fs.existsSync(filePath)) {
+    if (!filePath) {
       return NextResponse.json({ error: 'File not found' }, { status: 404 });
     }
 

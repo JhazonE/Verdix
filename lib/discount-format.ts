@@ -16,16 +16,17 @@
  * receipt so all three agree on the wording.
  */
 
-export interface DiscountedLine {
-  price: number;
-  quantity: number;
-  discount?: number;
-  discountType?: string;
-}
+import { lineMoney, type MoneyLine } from './line-money';
 
-/** The peso value a line's discount takes off. The percentage is the source of truth. */
-export function lineDiscountAmount(item: DiscountedLine): number {
-  return (item.price * item.quantity * (item.discount || 0)) / 100;
+export type DiscountedLine = MoneyLine;
+
+/**
+ * The peso value a line's discount takes off. The percentage is the source of
+ * truth. On a statutory VAT-exempt line it applies to the VAT-exclusive price
+ * (lib/line-money.ts), so pass the store's VAT registration where it is known.
+ */
+export function lineDiscountAmount(item: DiscountedLine, vatRegistration?: string): number {
+  return lineMoney(item, vatRegistration).discount;
 }
 
 /**

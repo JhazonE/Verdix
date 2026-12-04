@@ -2,7 +2,7 @@ import { toLocalDateTime } from './fiscal-utils';
 import fs from 'fs';
 import path from 'path';
 import cron from 'node-cron';
-import { performBackup } from './backup';
+import { performBackup, backupDir, findBackupFile } from './backup';
 import { query } from './mysql';
 import { getExternalApiConfig } from './external-api-config';
 import {
@@ -21,13 +21,14 @@ export interface BackupSchedule {
   dayOfWeek?: number;
 }
 
-const SCHEDULE_FILE = path.join(process.cwd(), 'backups', 'schedule.json');
+const scheduleFile = () => path.join(backupDir(), 'schedule.json');
 let activeJob: any = null; // Use any or find exact type if import is problematic
 
 export function getSchedule(): BackupSchedule {
   try {
-    if (fs.existsSync(SCHEDULE_FILE)) {
-      const data = fs.readFileSync(SCHEDULE_FILE, 'utf8');
+    const saved = findBackupFile('schedule.json');
+    if (saved) {
+      const data = fs.readFileSync(saved, 'utf8');
       return JSON.parse(data);
     }
   } catch (error) {
@@ -43,11 +44,11 @@ export function getSchedule(): BackupSchedule {
 
 export function saveSchedule(schedule: BackupSchedule): void {
   try {
-    const dir = path.dirname(SCHEDULE_FILE);
+    const dir = backupDir();
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
-    fs.writeFileSync(SCHEDULE_FILE, JSON.stringify(schedule, null, 2));
+    fs.writeFileSync(scheduleFile(), JSON.stringify(schedule, null, 2));
     console.log('Schedule saved:', schedule);
     
     // Restart the cron job with the new schedule

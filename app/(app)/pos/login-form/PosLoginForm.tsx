@@ -1,5 +1,6 @@
 'use client';
 
+import { ConnectionStatus } from '@/components/connection-status';
 import { useAppName } from '@/hooks/use-app-name';
 import { useAppLogoSrc } from '@/hooks/use-app-logo';
 import { withPosSuffix } from '@/lib/app-name';
@@ -125,8 +126,9 @@ export function PosLoginForm({ onLoginSuccess }: PosLoginFormProps) {
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
               Secure cashier access
             </p>
-            <div className="flex items-center justify-center gap-2">
+            <div data-testid="pos-login-footer" className="flex flex-wrap items-center justify-center gap-2">
               {/* Re-checked when Connection Settings closes: the server may have changed. */}
+              <ConnectionStatus refreshKey={isSettingsOpen} />
               <DbModeBadge refreshKey={isSettingsOpen} />
               {process.env.NEXT_PUBLIC_APP_VERSION && (
                 <Badge variant="secondary" className="text-xs font-medium text-muted-foreground">

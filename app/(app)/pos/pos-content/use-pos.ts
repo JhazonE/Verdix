@@ -11,6 +11,7 @@ import { useLiveRefresh, dispatchStockUpdate } from '@/hooks/use-live-refresh';
 import { calculateEffectivePriceForUnit, resolvePriceForLevel } from '@/lib/pricing';
 import { resolveSellingUnitForAdd, baseSellingUnitOf, findCartLineForUnit, promoteToLargestUnit } from '@/lib/pos-cart-units';
 import { resolveEffectiveTaxType } from '@/lib/tax-utils';
+import { lineMoney, cartTotal } from '@/lib/line-money';
 import { resolveTerminalIdentity } from '@/lib/pos/resolve-terminal-identity';
 import { readSavedCart, writeSavedCart, dropSoldLines, clearSavedCart, isPaymentPending, clearPaymentPending } from '@/lib/pos/cart-persistence';
 import { getApiUrl } from '@/lib/api-config';
@@ -544,12 +545,12 @@ export function usePOS() {
     if (!enableCustomerDisplay) return;
     if (items.length === 0) { cdSend({ type: 'IDLE' }); return; }
     const gross = items.reduce((acc, item) => acc + item.price * item.quantity, 0);
-    const total = items.reduce((acc, item) => {
-      const lineGross = item.price * item.quantity;
-      return acc + (lineGross - (lineGross * item.discount) / 100);
-    }, 0);
+    const reg = businessSettings?.vatRegistration;
+    const total = cartTotal(items, reg);
     cdSend({
-      type: 'CART_UPDATE', items, subtotal: gross, discount: gross - total, total,
+      // The display has no store settings, so each line carries its VAT removal.
+      type: 'CART_UPDATE', items: items.map(item => ({ ...item, vatExemption: lineMoney(item, reg).vatExemption })),
+      subtotal: gross, discount: gross - total, total,
       currency: businessSettings?.currencySymbol || '₱',
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1588,7 +1589,7 @@ export function usePOS() {
             await fetch(getApiUrl('/sales/x-reading'), {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ readingNumber: readingNo, reportDate: xData.reportDate, shiftStart: xData.shiftStart, shiftEnd: xData.shiftEnd, terminalId: xData.terminalId, cashierName: xData.cashierName, cashierId: xData.cashierId, grossSales: xData.grossSales, returns: xData.returns, discounts: xData.discounts, netSales: xData.netSales, vatAmount: xData.vatAmount, paymentMethods: xData.paymentMethods, transactionCount: xData.transactionCount, startingCash: xData.startingCash, cashSales: xData.cashSales, cashInDrawer: xData.cashInDrawer, shiftStatus: 'completed' }),
+              body: JSON.stringify({ readingNumber: readingNo, reportDate: xData.reportDate, shiftStart: xData.shiftStart, shiftEnd: xData.shiftEnd, terminalId: xData.terminalId, cashierName: xData.cashierName, cashierId: xData.cashierId, grossSales: xData.grossSales, returns: xData.returns, discounts: xData.discounts, netSales: xData.netSales, vatAmount: xData.vatAmount, paymentMethods: xData.paymentMethods, transactionCount: xData.transactionCount, startingCash: xData.startingCash, cashSales: xData.cashSales, cashInDrawer: xData.cashInDrawer, shiftStatus: 'completed', minSaleId: xData.minSaleId, maxSaleId: xData.maxSaleId, minSaleOrId: xData.minSaleOrId, maxSaleOrId: xData.maxSaleOrId, voidAmount: xData.voidAmount, refundAmount: xData.refundAmount, readingData: xData }),
             });
           }
         } catch {}
@@ -1920,8 +1921,7 @@ export function usePOS() {
   const taxDetails = useMemo(() => {
     let vatSales = 0, vatAmount = 0, nonVatSales = 0, zeroRatedSales = 0, vatExemptSales = 0, subTotal = 0;
     items.forEach(item => {
-      const itemTotal = item.price * item.quantity;
-      const net = itemTotal - (itemTotal * item.discount) / 100;
+      const net = lineMoney(item, businessSettings?.vatRegistration).net;
       subTotal += net;
       const baseTaxType = item.taxType || mapVatStatusToTaxType(item.vatStatus);
       const taxType = resolveEffectiveTaxType(baseTaxType, item.discountType, item.discount, businessSettings?.vatRegistration);
@@ -1933,10 +1933,10 @@ export function usePOS() {
     return { vatSales, vatAmount, nonVatSales, zeroRatedSales, vatExemptSales, subTotal };
   }, [items, businessSettings?.vatRegistration]);
 
-  const totalDue = useMemo(() => items.reduce((acc, item) => {
-    const t = item.price * item.quantity;
-    return acc + (t - (t * item.discount) / 100);
-  }, 0), [items]);
+  const totalDue = useMemo(
+    () => cartTotal(items, businessSettings?.vatRegistration),
+    [items, businessSettings?.vatRegistration],
+  );
 
   const subTotal = taxDetails.subTotal;
   const vatSales = taxDetails.vatSales;

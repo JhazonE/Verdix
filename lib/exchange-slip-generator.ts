@@ -1,12 +1,16 @@
+import { slipHeaderLines, type TerminalBirFields } from './slip-header';
 import ReceiptPrinterEncoder from '@point-of-sale/receipt-printer-encoder';
+import { supplierFooterLines } from './supplier-footer';
 import { format } from 'date-fns';
 import { SystemSettings } from './types';
 import { formatSINumber } from './si-number';
 
-export interface ExchangeSlipData {
+export interface ExchangeSlipData extends TerminalBirFields {
     /** null in training mode, like siNumber — the MC series is skipped. */
     mcNumber: string | null;
     siNumber: string | null;
+    /** SI number of the invoice the exchange adjusts. */
+    originalSiNumber?: string | number | null;
     date: string;
     cashierName: string;
     customerName: string;
@@ -45,15 +49,9 @@ export class ExchangeSlipGenerator {
 
         const enc = this.encoder.initialize().codepage('cp437');
 
-        const bizName = settings?.businessName?.trim() || 'verdix';
-        const address = settings?.address?.trim() || 'General Merchandise';
-
         // ─── HEADER (centered) ───────────────────────────────────────────
         enc.raw([0x1b, 0x61, 0x31]); // Native Center
-        enc.line(bizName);
-        enc.line(address);
-        if (settings?.contactNumber) enc.line(settings.contactNumber);
-        if (settings?.tin)           enc.line(`VAT REG TIN: ${settings.tin}`);
+        slipHeaderLines(settings, data).forEach((line) => enc.line(line));
         enc.line(dateStr);
         enc.raw([0x1b, 0x61, 0x30]); // Native Left
         enc.newline();
@@ -61,6 +59,7 @@ export class ExchangeSlipGenerator {
         // ─── SLIP HEADER ───────────────────────────────────────────
         enc.raw([0x1b, 0x61, 0x31]).line('EXCHANGE SLIP').raw([0x1b, 0x61, 0x30]);
         if (data.siNumber) enc.line(`SI NO.: ${formatSINumber(data.siNumber)}`);
+        if (data.originalSiNumber) enc.line(`Ref SI NO.: ${formatSINumber(data.originalSiNumber)}`);
         if (data.mcNumber) enc.line(`MC NO.: ${data.mcNumber}`);
         enc.line(`Cust: ${data.customerName}`);
         enc.line(`Cashier: ${data.cashierName}`);
@@ -89,6 +88,7 @@ export class ExchangeSlipGenerator {
         enc.align('center');
         enc.line('Exchange Transaction Record');
         enc.line('Printed: ' + format(new Date(), 'MM/dd/yy h:mm a'));
+        supplierFooterLines(settings, COLS).forEach((line) => enc.line(line));
 
         enc.newline().newline().newline();
         enc.cut();

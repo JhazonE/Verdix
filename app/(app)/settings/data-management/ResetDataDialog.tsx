@@ -14,7 +14,7 @@ const RESET_DESCRIPTIONS: Record<ResetAction, string> = {
   reset_references: 'This will reset all transaction counters and terminal OR numbers. This may cause collision if you have existing records.',
   clear_inventory: 'This will permanently delete ALL products, stock movements, transfers, and warehouse management data.',
   clear_master_data: 'This will permanently delete all customer and supplier records, product categories, and brand definitions.',
-  factory_reset: 'CRITICAL: This returns the system to a FRESH INSTALL. Everything is wiped — transactions, products, customers, suppliers, settings, terminals, and ALL user accounts. Only the default admin account remains, with its default password. The license is kept. This action is IRREVERSIBLE.',
+  factory_reset: 'CRITICAL: This returns the system to a FRESH INSTALL. Everything is wiped — transactions, products, customers, suppliers, settings, terminals, and ALL user accounts. Only the default admin account remains, with its default password. The license and the audit trail (Activity Logs) are kept. This action is IRREVERSIBLE.',
 };
 
 interface Props {

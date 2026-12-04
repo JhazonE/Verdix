@@ -71,7 +71,8 @@ export async function GET(request: NextRequest) {
     const summarySql = `
       SELECT
         ${bucket}                              AS tax_type,
-        SUM(pti.quantity * pti.unit_price)     AS gross_sales,
+        -- Less any VAT removed on SC/PWD lines, so gross − discount = net sales.
+        SUM(pti.quantity * pti.unit_price - pti.vat_exemption) AS gross_sales,
         SUM(pti.discount_amount)               AS total_discount,
         SUM(pti.line_total)                    AS total_sales,
         SUM(pti.quantity)                      AS units_sold,

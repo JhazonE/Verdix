@@ -1,3 +1,4 @@
+import { writeAudit } from '@/lib/audit-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { withTransaction, query } from '@/lib/mysql';
 import { isTerminalLockedSameDay, SHIFT_START_BLOCKED_MESSAGE } from '@/app/api/pos/checkout/terminal-lock-check';
@@ -209,7 +210,8 @@ export async function POST(request: NextRequest) {
     const shiftId = `SHIFT-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
     const resolvedTerminalId = terminalId || 'Counter 1';
 
-    return await withTransaction(async (connection) => {
+    let started = false;
+    const response = await withTransaction(async (connection) => {
       // Locking the terminal row serialises shift starts on this terminal. It
       // must stay the FIRST read: a plain SELECT before it would fix this
       // transaction's snapshot and hide the shift a concurrent request just
@@ -274,12 +276,21 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      started = true;
       return NextResponse.json({
         success: true,
         data: { shiftId },
         message: 'Shift started successfully'
       });
     });
+
+    if (started) {
+      await writeAudit({
+        action: 'SHIFT_START', module: 'POS', actorId: userId, referenceId: shiftId,
+        description: `Shift started on terminal ${resolvedTerminalId} with starting cash ${Number(startingCash).toFixed(2)}`,
+      });
+    }
+    return response;
 
   } catch (error: any) {
     console.error('Error starting shift:', error);
@@ -304,7 +315,7 @@ export async function PUT(request: NextRequest) {
 
     if (takeoverUserId) {
         // Handle Shift Takeover (Transfer ownership)
-        return await withTransaction(async (connection) => {
+        const response = await withTransaction(async (connection) => {
             const [settingsRows]: any = await connection.query(
                 'SELECT enforce_z_reading_lockout FROM pos_settings LIMIT 1'
             );
@@ -349,6 +360,13 @@ export async function PUT(request: NextRequest) {
                 message: 'Shift ownership transferred successfully'
             });
         });
+        if (response.ok) {
+            await writeAudit({
+                action: 'SHIFT_TAKEOVER', module: 'POS', actorId: takeoverUserId, referenceId: shiftId,
+                description: 'Took over an open shift',
+            });
+        }
+        return response;
     }
 
     // Standard Shift End
@@ -356,7 +374,7 @@ export async function PUT(request: NextRequest) {
         return NextResponse.json({ success: false, error: 'Missing actual cash' }, { status: 400 });
     }
 
-    return await withTransaction(async (connection) => {
+    const response = await withTransaction(async (connection) => {
      await connection.query(
         `UPDATE shifts SET 
             end_time = NOW(), 
@@ -375,6 +393,15 @@ export async function PUT(request: NextRequest) {
         message: 'Shift ended successfully'
       });
     });
+
+    const [ended] = await query('SELECT user_id, terminal_id FROM shifts WHERE id = ?', [shiftId]) as any[];
+    if (ended) {
+      await writeAudit({
+        action: 'SHIFT_END', module: 'POS', actorId: ended.user_id, referenceId: shiftId,
+        description: `Shift ended on terminal ${ended.terminal_id}: counted cash ${Number(actualCash).toFixed(2)}, difference ${Number(cashDifference || 0).toFixed(2)}`,
+      });
+    }
+    return response;
 
   } catch (error: any) {
     console.error('Error ending shift:', error);

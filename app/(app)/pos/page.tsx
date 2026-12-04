@@ -93,6 +93,7 @@ function POSContent() {
 
           <div className="flex-1 flex flex-col p-4 gap-4 overflow-hidden">
             <PosCartTable
+              vatRegistration={pos.businessSettings?.vatRegistration}
               inputRef={pos.inputRef}
               inputValue={pos.inputValue}
               setInputValue={pos.setInputValue}
@@ -200,6 +201,7 @@ function POSContent() {
         defaultCustomerName={pos.selectedCustomer?.name || 'Walk-in'}
         totalDue={pos.totalDue}
         currencySymbol={pos.businessSettings?.currencySymbol}
+        vatRegistration={pos.businessSettings?.vatRegistration}
         onConfirm={pos.handleConfirmSendToQueue}
       />
 
@@ -212,6 +214,7 @@ function POSContent() {
         isFrontliner={pos.isFrontliner}
         currentFrontlinerId={pos.currentUser?.uid}
         onRecallOrder={pos.handleRecallQueuedOrder}
+        vatRegistration={pos.businessSettings?.vatRegistration}
       />
 
       <FrontlinerModePrompt

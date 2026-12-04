@@ -151,6 +151,11 @@ function createSplashScreen() {
           color: #f5c2e7;
           letter-spacing: 1px;
         }
+        .version {
+          font-size: 13px;
+          color: #cdd6f4;
+          margin-bottom: 8px;
+        }
         .subtitle {
           font-size: 14px;
           color: #a6adc8;
@@ -173,6 +178,7 @@ function createSplashScreen() {
     <body>
       ${splashLogoHtml()}
       <div class="title">${escapeHtml(loadAppName())}</div>
+      <div class="version">Version ${escapeHtml(app.getVersion())}</div>
       <div class="subtitle">Starting background services...</div>
       <div class="spinner"></div>
     </body>
@@ -624,8 +630,6 @@ app.whenReady().then(async () => {
           // talks to SERVER_PORT, so without this the server listens on 3000 and
           // the poll below times out at 30s even though startup succeeded.
           PORT: String(SERVER_PORT),
-          // Where the Next.js server writes BIR e-journal .txt files (per date/terminal).
-          VERDIX_EJOURNAL_DIR: path.join(app.getPath('userData'), 'EJournals'),
         },
         detached: true,
         windowsHide: true,

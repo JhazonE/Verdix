@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { FileText } from 'lucide-react';
 import { getApiUrl } from '@/lib/api-config';
 import type { PosSettings } from './pos-setup-types';
+import { SupplierAccreditationFields } from './SupplierAccreditationFields';
 
 type SetFn = <K extends keyof PosSettings>(key: K, value: PosSettings[K]) => void;
 
@@ -48,6 +49,8 @@ export function BirComplianceCard({ settings, set }: Props) {
           MIN, Serial Number, BIR Accreditation No., and Permit to Use (PTU) No. + Date Issued are configured
           per machine under Settings → POS Terminals, since each accredited unit has its own.
         </p>
+
+        <SupplierAccreditationFields settings={settings} set={set} />
 
         <div className="flex items-center justify-between pt-4 border-t border-blue-100 dark:border-blue-500/20">
           <div className="space-y-0.5">

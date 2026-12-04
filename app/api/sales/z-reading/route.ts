@@ -1,21 +1,11 @@
+import { actorFrom, writeAudit } from '@/lib/audit-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { query, getNextZReadingNumber } from '@/lib/mysql';
 import { format } from 'date-fns';
 import { saveEJournalFiles } from '@/lib/ejournal/ejournal-writer';
 import { sendZReadingToStaLucia } from '@/lib/integrations/sta-lucia/send-z-reading';
 import { readingTotals } from '@/lib/reading-totals';
-
-const safeParseFloat = (val: any): number => {
-    if (val === null || val === undefined) return 0;
-    const n = parseFloat(val);
-    return isNaN(n) ? 0 : n;
-}
-
-const safeInt = (val: any): number => {
-    if (val === null || val === undefined) return 0;
-    if (typeof val === 'bigint') return Number(val);
-    return parseInt(val);
-}
+import { safeParseFloat, safeInt, firstTransactionAt, loadFiledZReadings } from '@/lib/z-reading-filed';
 
 async function ensureZReadingsSchema() {
     try {
@@ -65,7 +55,10 @@ async function ensureZReadingsSchema() {
             // later corrected. Rows filed before these columns existed keep
             // the DEFAULT 0.00, which is the figure those reports printed.
             { name: 'cash_deposit', type: 'DECIMAL(15,2) DEFAULT 0.00' },
-            { name: 'cash_pickup', type: 'DECIMAL(15,2) DEFAULT 0.00' }
+            { name: 'cash_pickup', type: 'DECIMAL(15,2) DEFAULT 0.00' },
+            // VAT reversed by the period's returns. Rows filed before this
+            // column existed keep 0.00, which is what those reports printed.
+            { name: 'vat_on_returns', type: 'DECIMAL(15,2) DEFAULT 0.00' }
         ];
 
         for (const col of columnsToAdd) {
@@ -84,6 +77,21 @@ async function ensureZReadingsSchema() {
     } catch (error) {
         console.error('Error ensuring z_readings schema:', error);
     }
+}
+
+// VAT reversed by the period's returns, by each returned line's own tax type, so
+// a returned VAT-exempt item reverses none. Informational: the refund itself is
+// already deducted as "Less Return".
+async function vatOnReturnedLines(scopeSql: string, params: any[]): Promise<number> {
+    const [row] = await query(
+        `SELECT ABS(COALESCE(SUM(CASE WHEN COALESCE(pti.tax_type, 'VAT') = 'VAT'
+                    THEN pti.line_total - (pti.line_total / 1.12) ELSE 0 END), 0)) AS vat
+         FROM pos_transaction_items pti
+         JOIN pos_transactions pt ON pti.pos_transaction_id = pt.id
+         WHERE pt.transaction_type = 'return' AND pt.is_training = 0 ${scopeSql}`,
+        params,
+    ) as any[];
+    return Math.round(safeParseFloat(row?.vat) * 100) / 100;
 }
 
 export async function GET(request: NextRequest) {
@@ -194,6 +202,10 @@ export async function GET(request: NextRequest) {
             ${terminalCondition}
         `;
         const [returnsResult] = await query(returnsSql, dateParams) as any[];
+        const vatOnReturns = await vatOnReturnedLines(
+            `${dateCondition.replace(/st.created_at/g, 'pt.created_at')} ${terminalCondition}`,
+            dateParams,
+        );
 
         const voidSeqSql = `
             SELECT
@@ -290,7 +302,8 @@ export async function GET(request: NextRequest) {
                 SUM(CASE 
                     WHEN COALESCE(pti.tax_type, 'VAT') = 'VAT' THEN pti.line_total - (pti.line_total / 1.12)
                     ELSE 0 
-                END) as vat_amount
+                END) as vat_amount,
+                SUM(pti.vat_exemption) as vat_exemption
 
             FROM pos_transaction_items pti
             JOIN pos_transactions pt ON pti.pos_transaction_id = pt.id
@@ -379,10 +392,13 @@ export async function GET(request: NextRequest) {
         const discounts = parseFloat(salesResult?.total_discounts || 0);
         const returns = parseFloat(returnsResult?.total_returns || 0);
         
+        // VAT removed from SC/PWD/Solo Parent lines: the reading's VAT adjustment.
+        const vatAdjustmentAmount = vatAdjustmentResults.reduce((acc: number, v: any) => acc + parseFloat(v.vat_exemption || 0), 0);
+
         // See lib/reading-totals.ts: a return is deducted from net, not added
         // to gross.
         const { gross: adjustedGrossSales, net: finalNetSales } = readingTotals({
-            sales: rawNetSales, discounts, voids: voidAmount, returns,
+            sales: rawNetSales, discounts, voids: voidAmount, returns, vatExemption: vatAdjustmentAmount,
         });
         const vatRow = vatAdjustmentResults.find((v: any) => v.tax_type === 'VAT');
         const vatTotalAmount = parseFloat(vatRow?.total_amount || 0);
@@ -475,7 +491,6 @@ export async function GET(request: NextRequest) {
         const vatExemptSales = vatAdjustmentResults.find((v: any) => v.tax_type === 'VAT_EXEMPT')?.total_amount || 0;
         const zeroRatedSales = vatAdjustmentResults.find((v: any) => v.tax_type === 'ZERO_RATED')?.total_amount || 0;
         const nonVatSales = vatAdjustmentResults.find((v: any) => v.tax_type === 'NON_VAT')?.total_amount || 0;
-        const vatAdjustmentAmount = vatAdjustmentResults.filter((v: any) => v.tax_type !== 'VAT').reduce((acc: number, v: any) => acc + parseFloat(v.vat_amount || 0), 0);
 
         const generatedReading = {
             id: `PREVIEW`,
@@ -528,6 +543,7 @@ export async function GET(request: NextRequest) {
             runningTotal: safeParseFloat(runningTotal),
             voidAmount: safeParseFloat(voidAmount),
             vatAdjustment: safeParseFloat(vatAdjustmentAmount),
+            vatOnReturns,
             discountSummary: discountSummaryResults.map((d: any) => ({
                 type: d.discount_type,
                 amount: parseFloat(d.total_amount),
@@ -548,7 +564,7 @@ export async function GET(request: NextRequest) {
             resetCounter: terminalResetCounter,
             actualCash,
             variance: cashVariance,
-            intervalStartDate: startDate,
+            intervalStartDate: startDate ?? await firstTransactionAt(terminalId, endDate),
             cashierBreakdown
         };
 
@@ -556,120 +572,22 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ success: true, data: [generatedReading] });
 
     } else {
-        let querySql = `
-            SELECT z.*, pt.min_number AS terminal_min, pt.serial_number AS terminal_sn,
-                   pt.permit_no AS terminal_permit_no, pt.accreditation_no AS terminal_accreditation_no,
-                   pt.permit_date_issued AS terminal_permit_date_issued
-            FROM z_readings z
-            LEFT JOIN pos_terminals pt ON z.terminal_id = pt.id
-            WHERE 1=1
-        `;
+        let conditions = '';
         const queryParams: any[] = [];
         if (startDate) {
-            querySql += ' AND z.report_date >= ?';
+            conditions += ' AND z.report_date >= ?';
             queryParams.push(`${startDate} 00:00:00`);
         }
         if (endDate) {
-            querySql += ' AND z.report_date <= ?';
+            conditions += ' AND z.report_date <= ?';
             queryParams.push(`${endDate} 23:59:59`);
         }
         if (terminalId && terminalId !== 'all') {
-            querySql += ' AND z.terminal_id = ?';
+            conditions += ' AND z.terminal_id = ?';
             queryParams.push(terminalId);
         }
-        querySql += ' ORDER BY z.report_date DESC';
 
-        const results = await query(querySql, queryParams) as any[];
-
-        const mappedResults = results.map((row: any) => {
-             let paymentMethods = [];
-             try {
-                const parsed = typeof row.payment_methods === 'string' ? JSON.parse(row.payment_methods) : row.payment_methods;
-                paymentMethods = Array.isArray(parsed) ? parsed : [];
-             } catch (e) {
-                paymentMethods = [];
-             }
-
-             let discountSummary = [];
-             try {
-                 const parsed = typeof row.discount_summary === 'string' ? JSON.parse(row.discount_summary) : row.discount_summary;
-                 discountSummary = Array.isArray(parsed) ? parsed : [];
-             } catch (e) {}
-
-             let salesAdjustment = { void: { count: 0, amount: 0 }, return: { count: 0, amount: 0 } };
-             try {
-                 const parsed = typeof row.sales_adjustment === 'string' ? JSON.parse(row.sales_adjustment) : row.sales_adjustment;
-                 if (parsed) salesAdjustment = parsed;
-             } catch (e) {}
-
-             let cashierBreakdown: any[] = [];
-             try {
-                 const parsed = typeof row.cashier_breakdown === 'string' ? JSON.parse(row.cashier_breakdown) : row.cashier_breakdown;
-                 cashierBreakdown = Array.isArray(parsed) ? parsed : [];
-             } catch (e) {}
-
-             return {
-                id: row.reading_number,
-                date: format(new Date(row.report_date), 'yyyy-MM-dd HH:mm:ss'),
-                reportDate: new Date(row.report_date),
-                businessName, 
-                address: businessAddress,
-                grossSales: safeParseFloat(row.gross_sales),
-                returns: safeParseFloat(row.returns),
-                discounts: safeParseFloat(row.discounts),
-                netSales: safeParseFloat(row.net_sales),
-                vatSales: safeParseFloat(row.vat_sales), 
-                vatAmount: safeParseFloat(row.vat_amount),
-                vatExempt: safeParseFloat(row.vat_exempt),
-                zeroRated: safeParseFloat(row.zero_rated),
-                nonVat: safeParseFloat(row.non_vat),
-                paymentMethods: paymentMethods.map((pm: any) => ({
-                    name: String(pm.name),
-                    amount: safeParseFloat(pm.amount)
-                })),
-                transactionCount: safeInt(row.transaction_count),
-                startingCash: safeParseFloat(row.starting_cash),
-                cashSales: safeParseFloat(row.cash_sales),
-                cashInDrawer: safeParseFloat(row.cash_in_drawer),
-                // The PERSISTED figures from the filed row, never a fresh
-                // recomputation: re-printing a filed Z-reading must show what
-                // it reported when filed, even if a transfer row was later
-                // corrected. Rows filed before these columns existed read 0.00.
-                cashDeposit: safeParseFloat(row.cash_deposit),
-                cashPickup: safeParseFloat(row.cash_pickup),
-                cashierName: row.cashier_name,
-                terminalId: row.terminal_id,
-                terminalMin: row.terminal_min || '',
-                terminalSerialNumber: row.terminal_sn || '',
-                terminalPermitNo: row.terminal_permit_no || '',
-                terminalAccreditationNo: row.terminal_accreditation_no || '',
-                terminalPermitDateIssued: row.terminal_permit_date_issued || '',
-                minSaleId: row.min_sale_id || '',
-                maxSaleId: row.max_sale_id || '',
-                minSaleOrId: row.min_sale_or_id || '',
-                maxSaleOrId: row.max_sale_or_id || '',
-                minVoidId: row.min_void_id || '',
-                maxVoidId: row.max_void_id || '',
-                minVoidOrId: row.min_void_or_id || '',
-                maxVoidOrId: row.max_void_or_id || '',
-                minReturnId: row.min_return_id || '',
-                maxReturnId: row.max_return_id || '',
-                minReturnOrId: row.min_return_or_id || '',
-                maxReturnOrId: row.max_return_or_id || '',
-                previousReading: safeParseFloat(row.previous_reading), 
-                runningTotal: safeParseFloat(row.running_total),
-                voidAmount: safeParseFloat(row.void_amount),
-                vatAdjustment: safeParseFloat(row.vat_adjustment),
-                discountSummary,
-                salesAdjustment,
-                actualCash: safeParseFloat(row.actual_cash),
-                variance: safeParseFloat(row.cash_difference),
-                zCounter: safeInt(row.z_counter),
-                resetCounter: safeInt(row.reset_counter),
-                cashierBreakdown
-             };
-
-        });
+        const mappedResults = await loadFiledZReadings(conditions, queryParams, { name: businessName, address: businessAddress });
 
         return NextResponse.json({ success: true, data: mappedResults });
     }
@@ -745,6 +663,10 @@ export async function POST(request: NextRequest) {
             ${dateCondition.replace(/st\.created_at/g, 'pt.created_at')}
             AND pt.terminal_id = ?`;
         const [returnsResult] = await query(returnsSql, salesParams) as any[];
+        const vatOnReturns = await vatOnReturnedLines(
+            `${dateCondition.replace(/st.created_at/g, 'pt.created_at')} AND pt.terminal_id = ?`,
+            salesParams,
+        );
 
         // See the comment on the equivalent query in the GET handler above:
         // st.payment_method collapses split-tender sales to 'MULTIPLE', so prefer
@@ -811,7 +733,8 @@ export async function POST(request: NextRequest) {
                 SUM(CASE 
                     WHEN pti.tax_type = 'VAT' THEN pti.line_total - (pti.line_total / 1.12)
                     ELSE 0 
-                END) as vat_amount
+                END) as vat_amount,
+                SUM(pti.vat_exemption) as vat_exemption
             FROM pos_transaction_items pti
             JOIN pos_transactions pt ON pti.pos_transaction_id = pt.id
             JOIN sales_transactions st ON pt.sale_id = st.id
@@ -877,6 +800,8 @@ export async function POST(request: NextRequest) {
         }).sort((a, b) => b.salesTotal - a.salesTotal);
 
         const rawNetSales = parseFloat(salesResult?.gross_sales || 0);
+        const vatAdjustmentAmount = vatAdjustmentResults.reduce((acc: number, v: any) => acc + parseFloat(v.vat_exemption || 0), 0);
+
         // Same gross/net rule as the GET preview (lib/reading-totals.ts), so a
         // filed reading shows what its preview showed.
         const { gross: commitGrossSales, net: finalNetSales } = readingTotals({
@@ -884,6 +809,7 @@ export async function POST(request: NextRequest) {
             discounts: parseFloat(salesResult?.total_discounts || 0),
             voids: voidAmount,
             returns: parseFloat(returnsResult?.total_returns || 0),
+            vatExemption: vatAdjustmentAmount,
         });
         const vatRow = vatAdjustmentResults.find((v: any) => v.tax_type === 'VAT');
         const vatTotalAmount = parseFloat(vatRow?.total_amount || 0);
@@ -927,7 +853,6 @@ export async function POST(request: NextRequest) {
         const vatExemptSales = vatAdjustmentResults.find((v: any) => v.tax_type === 'VAT_EXEMPT')?.total_amount || 0;
         const zeroRatedSales = vatAdjustmentResults.find((v: any) => v.tax_type === 'ZERO_RATED')?.total_amount || 0;
         const nonVatSales = vatAdjustmentResults.find((v: any) => v.tax_type === 'NON_VAT')?.total_amount || 0;
-        const vatAdjustmentAmount = vatAdjustmentResults.filter((v: any) => v.tax_type !== 'VAT').reduce((acc: number, v: any) => acc + parseFloat(v.vat_amount || 0), 0);
 
         const discountSummary = discountSummaryResults.map((d: any) => ({
             type: d.discount_type,
@@ -954,8 +879,8 @@ export async function POST(request: NextRequest) {
                 discount_summary, sales_adjustment, vat_adjustment, void_amount,
                 actual_cash, cash_difference,
                 min_sale_or_id, max_sale_or_id, min_void_or_id, max_void_or_id, min_return_or_id, max_return_or_id,
-                cashier_breakdown, cash_deposit, cash_pickup
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                cashier_breakdown, cash_deposit, cash_pickup, vat_on_returns
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `;
 
         await query(insertSql, [
@@ -970,7 +895,7 @@ export async function POST(request: NextRequest) {
             salesResult?.min_sale_or_id || 'OR-000000', salesResult?.max_sale_or_id || 'OR-000000',
             voidSeqResult?.min_void_or_id || 'OR-000000', voidSeqResult?.max_void_or_id || 'OR-000000',
             returnSeqResult?.min_return_or_id || 'OR-000000', returnSeqResult?.max_return_or_id || 'OR-000000',
-            JSON.stringify(cashierBreakdown), cashDeposit, cashPickup
+            JSON.stringify(cashierBreakdown), cashDeposit, cashPickup, vatOnReturns
         ]);
 
         // BIR Annex F checklist item #29: a Z-reading closes out this
@@ -987,7 +912,9 @@ export async function POST(request: NextRequest) {
         // advances by 2 per reading and no longer matches the reading number / preview.
 
         const [settingsResult] = await query(`SELECT business_name, address FROM pos_settings LIMIT 1`) as any[];
+        const intervalStartDate = startDate ?? await firstTransactionAt(terminalId, endDate);
         const generatedReading = {
+            intervalStartDate,
             id: readingNumber, date: endDate, reportDate: new Date(endDate), businessName: settingsResult?.business_name || 'Business Name', address: settingsResult?.address || '',
             grossSales: commitGrossSales,
             returns: parseFloat(returnsResult?.total_returns || 0), discounts: parseFloat(salesResult?.total_discounts || 0),
@@ -1002,7 +929,7 @@ export async function POST(request: NextRequest) {
             minVoidOrId: voidSeqResult?.min_void_or_id || 'OR-000000', maxVoidOrId: voidSeqResult?.max_void_or_id || 'OR-000000',
             minReturnId: returnSeqResult?.min_return_id || '000000', maxReturnId: returnSeqResult?.max_return_id || '000000',
             minReturnOrId: returnSeqResult?.min_return_or_id || 'OR-000000', maxReturnOrId: returnSeqResult?.max_return_or_id || 'OR-000000',
-            previousReading, runningTotal, voidAmount, vatAdjustment: vatAdjustmentAmount, 
+            previousReading, runningTotal, voidAmount, vatAdjustment: vatAdjustmentAmount, vatOnReturns,
             discountSummary: discountSummary, 
             salesAdjustment: salesAdjustment,
             vatExempt: vatExemptSales,
@@ -1014,6 +941,12 @@ export async function POST(request: NextRequest) {
             cashierBreakdown
         };
 
+
+        await writeAudit({
+            action: 'Z_READING', module: 'POS', actorId: actorFrom(request, body.userId), actorName: cashierName,
+            referenceId: String(readingNumber),
+            description: `Z-reading ${readingNumber} filed on terminal ${terminalId}: net sales ${Number(finalNetSales).toFixed(2)}`,
+        });
 
         const ejDate = format(new Date(endDate), 'yyyy-MM-dd');   // `format` from date-fns is already imported here
         saveEJournalFiles(ejDate, ejTerminal).catch((e) => console.error('e-journal auto-save failed:', e));

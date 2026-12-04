@@ -59,6 +59,7 @@ export function GeneralSettingsCard({ settings, set }: Props) {
             {([
               ['largeInvoiceShowBusinessName', 'Show Business Name Title', 'Print the business name as the heading of the large invoice'],
               ['largeInvoiceShowCashier', 'Show Cashier Name', 'Print the cashier who rang up the sale in the header row, after the due date'],
+              ['largeInvoiceShowTerminal', 'Show Terminal', 'Print the terminal (counter) name in the header row'],
               ['largeInvoiceShowCountedItems', 'Show Counted Items', 'Print the counted items total beside the invoice totals'],
               ['largeInvoiceShowPayment', 'Show Cash / Payment', 'Print the amount tendered and payment method (Cash, GCash, etc.) with its reference number'],
               ['largeInvoiceShowChange', 'Show Change', 'Print the change given back to the customer'],

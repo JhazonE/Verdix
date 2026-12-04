@@ -1,5 +1,6 @@
 
 import ReceiptPrinterEncoder from '@point-of-sale/receipt-printer-encoder';
+import { supplierFooterLines } from './supplier-footer';
 import { format } from 'date-fns';
 import { OverallReadingData } from '@/app/(app)/sales/overall-reading/overall-reading-preview';
 
@@ -143,6 +144,11 @@ export class OverallReadingGenerator {
         enc.line('End of Overall Reading Report');
         enc.newline();
         enc.bold(true).line('THIS IS NOT AN OFFICIAL RECEIPT').bold(false);
+        const supplierLines = supplierFooterLines(businessSettings, W);
+        if (supplierLines.length) {
+            enc.newline();
+            supplierLines.forEach((line) => enc.line(line));
+        }
         enc.newline().newline().newline();
         enc.cut();
 

@@ -43,6 +43,11 @@ export interface SaleLegItem {
    * line's own net rounded the way the column would round it.
    */
   lineTotal?: number;
+  /**
+   * VAT removed from a statutory VAT-exempt line (lib/line-money.ts). Only
+   * /api/pos/checkout sets it, together with `lineTotal`.
+   */
+  vatExemption?: number;
 }
 
 export interface SaleLegResult {
@@ -204,7 +209,11 @@ export async function processSaleLeg(
     item.id,
     item.name,
     item.quantity,
-    item.price * (1 - (item.discount || 0) / 100),
+    // On a VAT-exempt line the percentage applies to the VAT-exclusive price,
+    // so the per-unit price comes from the amount charged.
+    (item.vatExemption ?? 0) > 0
+      ? lineTotal / Number(item.quantity)
+      : item.price * (1 - (item.discount || 0) / 100),
     lineTotal,
     costAtSale,
     batchSource,

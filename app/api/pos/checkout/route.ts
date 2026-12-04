@@ -1,3 +1,4 @@
+import { writeAudit } from '@/lib/audit-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { withTransaction, getNextReference, getNextReceiptNumber, getNextSINumber, getNextBirOrNumber, formatSINumber } from '@/lib/mysql';
 import { getBatchCostingSettings } from '@/lib/batch-deduction';
@@ -12,6 +13,9 @@ import { type SellingUnit } from '@/lib/selling-units';
 import { checkCreditLimit, creditLimitMessage } from '@/lib/credit-limit';
 import { openInvoiceSql } from '@/lib/customer-balance';
 import { allocateLineTotals } from '@/lib/line-allocation';
+import { buyerFromCustomer, hasBuyerDetails, normalizeBuyer } from '@/lib/buyer';
+import { ensureBuyerColumns } from '@/lib/ensure-buyer-columns';
+import { lineMoney, cartTotal } from '@/lib/line-money';
 import { lockCartProducts } from '@/lib/pos/checkout-cart-lock';
 
 // Cached per process — the columns can't disappear once ensured, so don't pay
@@ -42,6 +46,10 @@ async function ensurePosTransactionItemsSchema() {
       await query("ALTER TABLE pos_transaction_items ADD COLUMN discount_holder_name VARCHAR(255) DEFAULT NULL");
       console.log('✅ Added discount_holder_name column to pos_transaction_items');
     }
+    if (!existingColumns.has('vat_exemption')) {
+      await query("ALTER TABLE pos_transaction_items ADD COLUMN vat_exemption DECIMAL(10,2) NOT NULL DEFAULT 0 AFTER discount_amount");
+      console.log('✅ Added vat_exemption column to pos_transaction_items');
+    }
     posItemsSchemaEnsured = true;
   } catch (error) {
     console.error('Error ensuring pos_transaction_items schema:', error);
@@ -55,6 +63,7 @@ export async function POST(request: NextRequest) {
     timer.phase('ensureSchema');
     await ensurePosTransactionItemsSchema();
     await ensureCustomerCreditColumn();
+    await ensureBuyerColumns();
     const body = await request.json();
 
     const {
@@ -137,7 +146,9 @@ export async function POST(request: NextRequest) {
     const auditLogId = `PAL-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
 
     timer.phase('txn:open+settings');
-    return await withTransaction(async (connection) => {
+    // Written after the commit, without holding up the till.
+    let sold: { saleId: string; description: string } | null = null;
+    const response = await withTransaction(async (connection) => {
       // Fetch Loyalty & Training Mode Settings
       const [loyaltyRows]: any = await connection.query(
         'SELECT * FROM loyalty_points_settings LIMIT 1'
@@ -153,6 +164,25 @@ export async function POST(request: NextRequest) {
       // applied here and not only in the POS display.
       const vatRegistration = posSettingsRows?.[0]?.vat_registration || 'VAT';
       let eligiblePointsAmount = 0;
+
+      // VAT removed from each statutory VAT-exempt line, computed HERE: the
+      // client's own figure is never read (a stripped copy of each item is
+      // passed), because this is what gets filed.
+      const moneyLines = items.map((it: any) => ({
+        price: Number(it.price),
+        quantity: Number(it.quantity),
+        discount: Number(it.discount) || 0,
+        discountType: it.discountType,
+        taxType: it.taxType || 'VAT',
+      }));
+      const exemptions: number[] = moneyLines.map((l: any) => lineMoney(l, vatRegistration).vatExemption);
+      // A till still running the page from before VAT removal would send the
+      // higher total. Filing lines that disagree with the amount collected is
+      // worse than asking the cashier to reload. Thrown before any number is
+      // allocated.
+      if (exemptions.some((e) => e > 0) && Math.abs(cartTotal(moneyLines, vatRegistration) - Number(totalDue)) > 0.01) {
+        throw new Error('The amount due does not match the SC/PWD computation. Reload the POS screen and ring up the sale again.');
+      }
 
       // Log payment initiation
 
@@ -255,6 +285,16 @@ export async function POST(request: NextRequest) {
         notes || 'POS Sale',
         isTrainingMode
       ]);
+
+      // The buyer the invoice was issued to, kept with the sale so a reprint
+      // shows it. A client that sends none files what the customer object carries.
+      const buyer = body.buyer !== undefined ? normalizeBuyer(body.buyer) : buyerFromCustomer(customer);
+      if (hasBuyerDetails(buyer)) {
+        await connection.query(
+          'UPDATE sales_transactions SET buyer_name = ?, buyer_address = ?, buyer_tin = ?, buyer_business_style = ? WHERE id = ?',
+          [buyer.name || null, buyer.address || null, buyer.tin || null, buyer.businessStyle || null, saleId]
+        );
+      }
 
       // 2a. Fetch batch costing settings once (do it once before the loop for efficiency)
       // We'll store it in a variable accessible inside the loop.
@@ -367,7 +407,7 @@ export async function POST(request: NextRequest) {
           price: Number(it.price),
           quantity: Number(it.quantity),
           discountPercent: Number(it.discount) || 0,
-        })),
+        })).map((l: any, i: number) => ({ ...l, vatExemption: exemptions[i] })),
         Number(totalDue)
       );
 
@@ -391,6 +431,7 @@ export async function POST(request: NextRequest) {
               ? priceLevelNameById.get(String(item.priceLevelId)) ?? null
               : null,
             lineTotal: allocatedLines[i].lineTotal,
+            vatExemption: exemptions[i],
           },
           saleId,
           itemIndex: i,
@@ -560,7 +601,9 @@ export async function POST(request: NextRequest) {
 
         invoiceItemRows.push([
           invoiceItemId, invoiceId, item.id, item.name, item.quantity,
-          item.price * (1 - (item.discount || 0) / 100),
+          exemptions[i] > 0
+            ? allocatedLines[i].lineTotal / Number(item.quantity)
+            : item.price * (1 - (item.discount || 0) / 100),
           unit.id, unit.name, unit.factor
         ]);
 
@@ -574,7 +617,7 @@ export async function POST(request: NextRequest) {
 
         posItemRows.push([
           posItemId, posTransId, itemId, item.id, item.name,
-          item.quantity, originalPrice, discountPercent, discAmount,
+          item.quantity, originalPrice, discountPercent, discAmount, exemptions[i],
           item.discountType || 'percent',
           item.discountIdNumber || null,
           item.discountHolderName || null,
@@ -594,10 +637,10 @@ export async function POST(request: NextRequest) {
       await connection.query(`
         INSERT INTO pos_transaction_items (
           id, pos_transaction_id, sale_item_id, product_id, product_name,
-          quantity, unit_price, discount_percentage, discount_amount,
+          quantity, unit_price, discount_percentage, discount_amount, vat_exemption,
           discount_type, discount_id_number, discount_holder_name, tax_type, line_total,
           selling_unit_id, selling_unit_name, selling_unit_factor, created_at
-        ) VALUES ${posItemRows.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())').join(', ')}
+        ) VALUES ${posItemRows.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())').join(', ')}
       `, posItemRows.flat());
 
       // 6. Insert payment details
@@ -859,6 +902,10 @@ export async function POST(request: NextRequest) {
       }
 
       timer.done({ items: items.length, outcome: 'ok' });
+      sold = {
+        saleId,
+        description: `${isTrainingMode ? 'Training sale' : `Sale ${birOrNumber ? birOrNumber : `SI ${siNumber}`}`}: ${Number(totalDue).toFixed(2)} (${paymentMethod})`,
+      };
 
       return NextResponse.json({
         success: true,
@@ -866,6 +913,14 @@ export async function POST(request: NextRequest) {
         message: 'Transaction saved successfully'
       });
     });
+    const filed = sold as { saleId: string; description: string } | null;
+    if (filed) {
+      void writeAudit({
+        action: 'SALE', module: 'POS', actorId: body.userId, referenceId: filed.saleId,
+        description: filed.description,
+      });
+    }
+    return response;
 
   } catch (error: any) {
     // Emitted here too so a sale that fails slowly is still measurable. Timing

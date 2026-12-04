@@ -1,3 +1,4 @@
+import { SupplierFooter } from '@/components/supplier-footer';
 import { format } from 'date-fns';
 import type { OverallReadingData } from './overall-reading-types';
 import { formatCurrency } from './overall-reading-types';
@@ -258,6 +259,7 @@ export function OverallReadingReceipt({ data }: Props) {
       <div style={{ textAlign: 'center', fontWeight: 'bold' }}>
         <div>THIS IS NOT AN OFFICIAL RECEIPT</div>
       </div>
+      <SupplierFooter settings={data.businessSettings} />
 
     </div>
   );

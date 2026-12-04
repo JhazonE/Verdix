@@ -28,6 +28,8 @@ const customerSchema = z.object({
   discount: z.coerce.number().min(0).max(100, 'Discount must be between 0 and 100'),
   creditLimit: z.coerce.number().min(0, 'Credit limit must be non-negative'),
   priceLevelId: z.string().optional(),
+  tin: z.string().optional(),
+  businessStyle: z.string().optional(),
 });
 
 export type CustomerFormValues = z.infer<typeof customerSchema>;
@@ -75,6 +77,8 @@ export function useEditCustomerDialog({
       discount: customer.discount || 0,
       creditLimit: customer.creditLimit || 0,
       priceLevelId: customer.priceLevelId || '',
+      tin: customer.tin || '',
+      businessStyle: customer.businessStyle || '',
     },
   });
 
@@ -91,6 +95,8 @@ export function useEditCustomerDialog({
         discount: customer.discount || 0,
         creditLimit: customer.creditLimit || 0,
         priceLevelId: customer.priceLevelId || '',
+        tin: customer.tin || '',
+        businessStyle: customer.businessStyle || '',
       });
       setSameAsAddress(false);
       fetchPriceLevels();

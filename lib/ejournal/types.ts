@@ -1,68 +1,31 @@
-export interface EJSettings {
-  businessName?: string;
-  address?: string;
-  contactNumber?: string;
-  tin?: string;
-  vatRegistration?: string;   // 'NON_VAT' | 'VAT' | undefined
-  minNumber?: string;
-  serialNumber?: string;
-  paperSize?: string;         // '58mm' | '80mm'
+import type { CreditSlipData } from '../credit-slip-generator';
+import type { ExchangeSlipData } from '../exchange-slip-generator';
+
+// The day's documents, each shaped as the input its printer generator takes.
+
+export type EJCredit =
+  | { kind: 'credit'; at: Date; data: CreditSlipData }
+  | { kind: 'exchange'; at: Date; data: ExchangeSlipData };
+
+export interface EJInvoice {
+  /** ReceiptGenerator.generateReceipt input, as the invoice was issued. */
+  details: any;
+  voided: boolean;
 }
 
-export interface EJItem {
-  name: string;
-  quantity: number;
-  price: number;
-  discount?: number;          // amount, not percent
-  unitOfMeasure?: string;
-}
-
-export interface EJSale {
-  siNumber: string | number | null;
-  birOrNumber: string | null;
-  cashierName?: string;
-  customerName?: string;
-  terminalName?: string;
-  dateTime: string;           // ISO
-  paymentMethod?: string;
-  items: EJItem[];
-  total: number;
-  vatAmount?: number;
-}
-
-export interface EJVoided extends EJSale {
-  voidReason?: string;
-}
-
-export interface EJCredit {
-  creditSiNumber: string | number | null;   // the return transaction's SI
-  originalSiNumber: string | number | null;  // the original sale's SI
-  cashierName?: string;
-  customerName?: string;
-  dateTime: string;
-  items: EJItem[];
-  total: number;
-}
-
-export interface EJReading {
-  readingNumber: string | number;
-  type: 'X' | 'Z';
-  reportDate: string;
-  terminalId?: string;
-  cashierName?: string;
-  grossSales: number;
-  returns: number;
-  discounts: number;
-  netSales: number;
-  vatAmount: number;
-  transactionCount: number;
+export interface EJXReading {
+  /** XReadingGenerator.generate input. */
+  data: any;
+  /** Filed before full snapshots were kept: some figures were never stored. */
+  partial: boolean;
 }
 
 export interface EJournalData {
-  settings: EJSettings;
-  salesInvoices: EJSale[];
-  voided: EJVoided[];
+  /** The business heading and paper size, shaped like GET /api/pos-settings. */
+  settings: any;
+  salesInvoices: EJInvoice[];
+  voided: any[];
   merchandiseCredits: EJCredit[];
-  xReadings: EJReading[];
-  zReadings: EJReading[];
+  xReadings: EJXReading[];
+  zReadings: any[];
 }

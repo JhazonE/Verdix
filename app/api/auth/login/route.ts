@@ -1,3 +1,4 @@
+import { writeAudit } from '@/lib/audit-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/mysql';
 import { compare } from 'bcryptjs';
@@ -38,6 +39,11 @@ export async function POST(request: NextRequest) {
             if (!byIp.allowed) return tooManyAttempts(byIp.retryAfterSec);
         }
 
+        const auditFailure = (why: string, uid?: string) => writeAudit({
+            action: 'LOGIN_FAILED', module: 'USERS', actorId: uid, actorName: String(username).slice(0, 100),
+            description: `Failed login for "${String(username).slice(0, 100)}" (${why}) from ${ip}`,
+        });
+
         const recordFailure = () => {
             if (!limitingOn) return;
             limiters.perAccount.record(accountKey);
@@ -59,6 +65,7 @@ export async function POST(request: NextRequest) {
 
         if (!user) {
             recordFailure();
+            await auditFailure('unknown user');
             return NextResponse.json(
                 { error: 'Invalid credentials' },
                 { status: 401 }
@@ -66,6 +73,7 @@ export async function POST(request: NextRequest) {
         }
 
         if (user.disabled) {
+            await auditFailure('account disabled', user.uid);
             return NextResponse.json(
                 { error: 'Account is disabled' },
                 { status: 403 }
@@ -77,6 +85,7 @@ export async function POST(request: NextRequest) {
 
         if (!isValid) {
             recordFailure();
+            await auditFailure('wrong password', user.uid);
             return NextResponse.json(
                 { error: 'Invalid credentials' },
                 { status: 401 }
@@ -99,6 +108,11 @@ export async function POST(request: NextRequest) {
         ) as any[];
 
         const userPermissions = permissions.map((p: any) => p.permission);
+
+        await writeAudit({
+            action: 'LOGIN', module: 'USERS', actorId: user.uid,
+            description: `Logged in from ${ip}`,
+        });
 
         // Return user session data
         return NextResponse.json({

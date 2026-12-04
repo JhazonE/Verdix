@@ -12,6 +12,8 @@ export interface CustomerEntity {
   paymentTerms?: string;
   address?: string;
   billingAddress?: string;
+  tin?: string;
+  businessStyle?: string;
   discount: number;
   creditLimit: number;
   priceLevelId?: string;

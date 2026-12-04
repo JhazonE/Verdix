@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { SendToBack, CheckCircle2, User, FileText, Loader2 } from 'lucide-react';
 import type { SaleItem } from './pos-types';
+import { lineMoney } from '@/lib/line-money';
 
 type Props = {
   open: boolean;
@@ -18,12 +19,13 @@ type Props = {
   defaultCustomerName: string;
   totalDue: number;
   currencySymbol?: string;
+  vatRegistration?: string;
   onConfirm: (customerName: string, notes: string) => Promise<{ queueNumber: number; dailyQueueNumber: number } | null>;
 };
 
 export function SendToQueueDialog({
   open, onOpenChange, items, defaultCustomerName, totalDue,
-  currencySymbol = '₱', onConfirm,
+  currencySymbol = '₱', vatRegistration, onConfirm,
 }: Props) {
   const [customerName, setCustomerName] = useState('');
   const [notes, setNotes] = useState('');
@@ -70,7 +72,7 @@ export function SendToQueueDialog({
                     {item.quantity}x {item.name}
                   </span>
                   <span className="font-medium shrink-0 ml-2">
-                    {currencySymbol}{(item.price * item.quantity * (1 - item.discount / 100)).toFixed(2)}
+                    {currencySymbol}{lineMoney(item, vatRegistration).net.toFixed(2)}
                   </span>
                 </div>
               ))}

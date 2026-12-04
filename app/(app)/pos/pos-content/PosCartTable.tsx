@@ -7,6 +7,7 @@ import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/compon
 import { Search, ShoppingCart } from 'lucide-react';
 import { formatCartQuantity, formatStockQuantity } from '@/lib/utils';
 import { formatLineDiscount } from '@/lib/discount-format';
+import { lineMoney } from '@/lib/line-money';
 import { calculateEffectivePriceForUnit } from '@/lib/pricing';
 import { baseSellingUnitOf } from '@/lib/pos-cart-units';
 import type { SaleItem } from './pos-types';
@@ -59,6 +60,8 @@ type Props = {
       so suggestions quote the price the line will actually be added at. */
   activeLevelId?: string;
   defaultLevelId?: string;
+  /** Store VAT registration: a non-VAT store has no VAT to remove on SC/PWD lines. */
+  vatRegistration?: string;
 };
 
 export function PosCartTable({
@@ -73,7 +76,7 @@ export function PosCartTable({
   startEditName, commitInlineName, isFrontliner, handleSendToQueue, showQuantityInSearch,
   requestInlinePriceEdit, commitInlinePrice, focusInlineQuantity, commitQty,
   priceLevelNameFor,
-  activeLevelId, defaultLevelId = 'retail-level',
+  activeLevelId, defaultLevelId = 'retail-level', vatRegistration,
 }: Props) {
   const [isSuggestOpen, setIsSuggestOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
@@ -450,7 +453,7 @@ export function PosCartTable({
                       )}
                     </TableCell>
                     <TableCell className="text-right pr-4 font-mono font-medium">
-                      ₱{(item.price * item.quantity * (1 - item.discount / 100)).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                      ₱{lineMoney(item, vatRegistration).net.toLocaleString('en-PH', { minimumFractionDigits: 2 })}
                     </TableCell>
                   </TableRow>
                   );

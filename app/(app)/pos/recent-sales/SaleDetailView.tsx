@@ -27,6 +27,7 @@ export function SaleDetailView({ sale, onReprint, onPrintLargeInvoice }: SaleDet
   const items = sale.items || [];
   const gross = items.reduce((acc: number, it: any) => acc + it.price * it.quantity, 0);
   const totalDiscount = items.reduce((acc: number, it: any) => acc + (it.discount || 0), 0);
+  const totalVatExemption = items.reduce((acc: number, it: any) => acc + (it.vatExemption || 0), 0);
   const totalQty = items.reduce((acc: number, it: any) => acc + it.quantity, 0);
   const tendered = sale.amountTendered ?? sale.total;
   const change = sale.change ?? Math.max(0, tendered - sale.total);
@@ -112,7 +113,7 @@ export function SaleDetailView({ sale, onReprint, onPrintLargeInvoice }: SaleDet
                 const returnedQty = it.returnedQuantity ?? 0;
                 const remainingQty = it.quantity; // net remaining after returns
                 const lineGross = it.price * remainingQty;
-                const lineTotal = lineGross - (it.discount || 0);
+                const lineTotal = lineGross - (it.discount || 0) - (it.vatExemption || 0);
                 return (
                   <TableRow key={idx} className="border-b-border/50">
                     <TableCell>
@@ -161,6 +162,12 @@ export function SaleDetailView({ sale, onReprint, onPrintLargeInvoice }: SaleDet
           <span className="text-muted-foreground">Subtotal</span>
           <span className="font-mono tabular-nums">₱{formatCurrency(gross)}</span>
         </div>
+        {totalVatExemption > 0 && (
+          <div className="flex justify-between text-sm">
+            <span className="text-muted-foreground">Less VAT (SC/PWD)</span>
+            <span className="font-mono tabular-nums text-rose-600">−₱{formatCurrency(totalVatExemption)}</span>
+          </div>
+        )}
         <div className="flex justify-between text-sm">
           <span className="text-muted-foreground">Discount</span>
           <span className="font-mono tabular-nums text-rose-600">−₱{formatCurrency(totalDiscount)}</span>

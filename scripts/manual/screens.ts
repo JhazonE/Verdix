@@ -33,19 +33,30 @@ export function routeToPageFile(route: string): string {
 
 export const SCREENS: Screen[] = [
   // Ch.1 Getting Started
-  { slug: 'login', route: '/login', title: 'The login screen', auth: 'none',
+  { slug: 'login', route: '/login', title: 'The login screen', auth: 'none', waitFor: 'input#username',
     callouts: [{ n: 1, selector: 'input#username' }, { n: 2, selector: 'input#password' }] },
   { slug: 'activate-online', route: '/login', title: 'License activation — Online', auth: 'none',
     mockUnlicensed: true },
   { slug: 'activate-offline', route: '/login', title: 'License activation — Offline', auth: 'none',
     mockUnlicensed: true, setup: 'activateOfflineTab' },
   { slug: 'dashboard', route: '/dashboard', title: 'The dashboard', auth: 'admin',
-    callouts: [{ n: 1, selector: '[data-slot="sidebar"]' }] },
+    waitFor: '[data-testid="connection-status"]' },
+
+  { slug: 'pos-invoice-buyer', route: '/pos', title: 'Invoice buyer details at payment', auth: 'pos',
+    setup: 'posTenderBuyer' },
+
+  // Ch.9 Settings: BIR, back-up and audit trail
+  { slug: 'settings-bir', route: '/settings/pos-setup', title: 'The BIR tab of POS Setup', auth: 'admin',
+    setup: 'posSetupBirTab' },
+  { slug: 'settings-backup', route: '/settings/data-management', title: 'Back-up and restore', auth: 'admin',
+    setup: 'dataBackupTab' },
+  { slug: 'user-activity-logs', route: '/user-management', title: 'Activity logs', auth: 'admin',
+    setup: 'activityLogsTab' },
 
   // Ch.3 Products
   { slug: 'products-list', route: '/products', title: 'The product list', auth: 'admin' },
-  { slug: 'products-bulk-price-update', route: '/products', title: 'Bulk Update Price', auth: 'admin',
-    setup: 'productsBulkPriceDrawer' },
+  { slug: 'products-bulk-price-update', route: '/inventory/pricing', title: 'The Pricing page', auth: 'admin',
+    setup: 'pricingWarehouse' },
 
   // Ch.4 Inventory
   { slug: 'inventory-levels', route: '/inventory', title: 'Stock levels', auth: 'admin' },

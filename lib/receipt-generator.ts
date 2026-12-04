@@ -6,7 +6,11 @@ import { SystemSettings } from './types';
 import { formatSINumber } from './si-number';
 import { resolveEffectiveTaxType } from './tax-utils';
 import { abbreviateUOM, receiptLineQuantity } from './receipt-uom';
-import { lineDiscountAmount, formatLineDiscount } from './discount-format';
+import { formatLineDiscount } from './discount-format';
+import { lineMoney } from './line-money';
+import { buyerSlipLines, resolveBuyer, slipCustomerName } from './buyer';
+import { supplierFooterLines } from './supplier-footer';
+import { accumulatedSales, periodStartLabel, totalVatAdjustment } from './z-reading-period';
 
 // Default for 58mm
 const DEFAULT_COLS = 32;
@@ -102,7 +106,13 @@ export class ReceiptGenerator {
         // it that way. Summing the raw percentages here printed -8.08 for a
         // 8.084...% (= ₱5.00) line — disagreeing with the preview and leaving
         // SUBTOTAL - Discount ≠ AMOUNT DUE on a BIR-significant document.
-        const totalDiscount = items.reduce((acc, item) => acc + lineDiscountAmount(item), 0);
+        const money = (item: POSSaleItem) => lineMoney(
+            { ...item, taxType: item.taxType || (item as any).product?.taxType || 'VAT' },
+            settings?.vatRegistration,
+        );
+        const totalDiscount = items.reduce((acc, item) => acc + money(item).discount, 0);
+        // VAT taken out of SC/PWD/Solo Parent lines before their discount.
+        const totalVatExemption = items.reduce((acc, item) => acc + money(item).vatExemption, 0);
         
         // Calculate tax breakdown if not provided
         let taxBreakdown = sale.taxBreakdown;
@@ -114,7 +124,7 @@ export class ReceiptGenerator {
             let nonVatSales = 0;
 
             items.forEach(item => {
-                const lineTotal = (item.price * item.quantity) - lineDiscountAmount(item);
+                const lineTotal = money(item).net;
                 const baseTaxType = (item as any).taxType || item.taxType || (item as any).product?.taxType || 'VAT';
                 const taxType = resolveEffectiveTaxType(baseTaxType, (item as any).discountType, item.discount, settings?.vatRegistration);
 
@@ -211,7 +221,7 @@ export class ReceiptGenerator {
             enc.line(`Reprinted: ${format(new Date(), 'PP p')}`);
             enc.raw([0x1b, 0x61, 0x30]); // Native Left
         }
-        enc.line(`Cust: ${customer?.name || 'Walk-in'}`);
+        enc.line(`Customer: ${slipCustomerName(customer)}`);
         enc.line(`Cashier: ${sale.cashierName || 'Admin'}`);
         if (sale.terminalName) {
             enc.line(`Terminal: ${sale.terminalName}`);
@@ -300,6 +310,10 @@ export class ReceiptGenerator {
 
         enc.line(padRow('SUBTOTAL:', this.fmt(subTotal)));
 
+        if (totalVatExemption > 0) {
+            enc.line(padRow('Less VAT:', `-${this.fmt(totalVatExemption)}`));
+        }
+
         if (totalDiscount > 0) {
             enc.line(padRow('Discount:', `-${this.fmt(totalDiscount)}`));
         }
@@ -385,6 +399,10 @@ export class ReceiptGenerator {
             }
         }
 
+        // ─── INVOICE BUYER (dashed border above, below any loyalty statement) ─
+        enc.line('-'.repeat(COLS));
+        buyerSlipLines(resolveBuyer(sale as any), COLS).forEach((line) => enc.line(line));
+
         // ─── FOOTER (centered) ────────────────────────────────────────────
         // Matches: text-center mt-6
         enc.newline();
@@ -411,6 +429,11 @@ export class ReceiptGenerator {
             enc.line('PLEASE REQUEST FROM SELLER');
             enc.line('YOUR SALES INVOICE/');
             enc.line('OFFICIAL RECEIPT');
+        }
+        const supplierLines = supplierFooterLines(settings, COLS);
+        if (supplierLines.length) {
+            enc.newline();
+            supplierLines.forEach((line) => enc.line(line));
         }
 
         enc.newline().newline().newline();
@@ -644,12 +667,10 @@ export class ReceiptGenerator {
         // ── DATE SECTION ─────────────────────────────────────────────────────
         // Mirrors: section { marginBottom: 2px } with rows
         const reportDate = data.reportDate ? new Date(data.reportDate) : new Date();
-        const startTime  = new Date(reportDate);
-        startTime.setHours(9, 0, 0, 0);
 
         enc.line(row('Report Date:', format(reportDate, 'MMMM d, yyyy')));
         enc.line(row('Report Time:', format(reportDate, 'h:mm a')));
-        enc.line(row('Start:', format(startTime, 'MM/dd/yy h:mm a')));
+        enc.line(row('Start:', periodStartLabel(data.intervalStartDate)));
         enc.line(row('End:',   format(reportDate, 'MM/dd/yy h:mm a')));
 
         // ── COUNTER SECTION ──────────────────────────────────────────────────
@@ -672,7 +693,7 @@ export class ReceiptGenerator {
         // ── SALES TOTALS ─────────────────────────────────────────────────────
         // Mirrors: DashedLine + section
         enc.line(dash);
-        enc.line(row('Present Sales:',     fmt(data.netSales || 0)));
+        enc.line(row('Present Sales:',     fmt(accumulatedSales(data))));
         enc.line(row('Previous Sales:',    fmt(data.previousReading || 0)));
         enc.bold(true).line(row('Sales for the Day:', fmt(data.netSales || 0))).bold(false);
 
@@ -740,8 +761,8 @@ export class ReceiptGenerator {
         enc.line(dash);
         enc.align('center').bold(true).line('VAT ADJUSTMENT').bold(false).align('left');
         enc.line(row('VAT ADJ. ON SC/PWD :', fmt(data.vatAdjustment || 0)));
-        enc.line(row('VAT ADJ. ON RETURN :', '0.00'));
-        enc.bold(true).line(row('Total VAT Adj. :', fmt(data.vatAdjustment || 0))).bold(false);
+        enc.line(row('VAT ADJ. ON RETURN :', fmt(data.vatOnReturns || 0)));
+        enc.bold(true).line(row('Total VAT Adj. :', fmt(totalVatAdjustment(data)))).bold(false);
 
         // ── TRANSACTION SUMMARY ──────────────────────────────────────────────
         // Mirrors: DashedLine + sectionTitle + section

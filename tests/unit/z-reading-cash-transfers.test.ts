@@ -194,7 +194,8 @@ assert.ok(
   'the z_readings INSERT persists cash_pickup on the filed row',
 );
 assert.ok(
-  /cashPickup:\s*safeParseFloat\(row\.cash_pickup\)/.test(zRoute),
+  // The filed-row mapper is shared with the e-journal.
+  /cashPickup:\s*safeParseFloat\(row\.cash_pickup\)/.test(stripComments(read('lib/z-reading-filed.ts'))),
   'the stored-row read path reports the PERSISTED cash_pickup from the filed ' +
     'row, never a fresh recomputation — a filed report must keep reporting ' +
     'what it reported when it was filed',

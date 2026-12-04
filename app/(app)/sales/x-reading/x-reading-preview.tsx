@@ -1,4 +1,5 @@
 
+import { SupplierFooter } from '@/components/supplier-footer';
 import { format } from 'date-fns';
 import { BusinessSettings } from '../z-reading/z-reading-preview';
 import type { CashTransferLine } from '@/lib/types';
@@ -378,6 +379,7 @@ export function XReadingPreview({ data, printerFormat = '58mm', businessSettings
       <div style={{ ...styles.center, ...styles.bold }}>
          <div>THIS IS NOT AN OFFICIAL RECEIPT</div>
       </div>
+      <SupplierFooter settings={businessSettings} />
 
     </div>
   );

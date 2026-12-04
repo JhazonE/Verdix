@@ -19,6 +19,26 @@ function LogSkeleton() {
   );
 }
 
+const show = (value: unknown) =>
+  value === null || value === undefined || value === '' ? '(blank)'
+    : typeof value === 'object' ? JSON.stringify(value) : String(value);
+
+/** Old and new values of whatever the entry changed. */
+function LogChanges({ changes }: { changes: ActivityLog['changes'] }) {
+  if (!changes) return null;
+  const parsed: Exclude<ActivityLog['changes'], string | null | undefined> =
+    typeof changes === 'string' ? JSON.parse(changes) : changes;
+  return (
+    <ul className="mt-1 max-h-24 overflow-y-auto text-xs text-muted-foreground">
+      {Object.entries(parsed).map(([field, value]) => (
+        <li key={field} className="break-all">
+          <span className="font-medium">{field}</span>: {show(value.old)} → {show(value.new)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 type Props = {
   logs: ActivityLog[];
   isLoading: boolean;
@@ -74,6 +94,7 @@ export function UserLogsTable({ logs, isLoading, total, currentPage, totalPages,
                 </TableCell>
                 <TableCell className="text-sm max-w-xs">
                   <span className="line-clamp-2">{log.description}</span>
+                  <LogChanges changes={log.changes} />
                 </TableCell>
                 <TableCell className="text-xs text-muted-foreground font-mono">
                   {log.reference_id || '—'}

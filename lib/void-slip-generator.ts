@@ -1,5 +1,6 @@
-import { getAppName } from '@/lib/app-name';
+import { slipHeaderLines } from './slip-header';
 import ReceiptPrinterEncoder from '@point-of-sale/receipt-printer-encoder';
+import { supplierFooterLines } from './supplier-footer';
 import { format } from 'date-fns';
 import { SystemSettings } from './types';
 import { formatSINumber } from './si-number';
@@ -37,24 +38,12 @@ export class VoidSlipGenerator {
 
         const enc = this.encoder.initialize().codepage('cp437');
 
-        const bizName = settings?.businessName?.trim() || getAppName().toUpperCase();
-        const address = settings?.address?.trim() || 'General Merchandise';
-        const minNumber = sale.terminalMin || settings?.minNumber || '1234567890';
-        const serialNumber = sale.terminalSerialNumber || settings?.serialNumber || '0987654321-11';
-        const accreditationNo = sale.terminalAccreditationNo;
-        const permitNo = sale.terminalPermitNo;
-        const dateStr = format(new Date(), 'PP p');
+        // printedAt: a copy (the e-journal) carries the time the slip was issued.
+        const dateStr = format(sale.printedAt ? new Date(sale.printedAt) : new Date(), 'PP p');
 
         // ─── HEADER (centered) ───────────────────────────────────────────
         enc.raw([0x1b, 0x61, 0x31]); // Native Center
-        enc.line(bizName);
-        enc.line(address);
-        if (settings?.contactNumber) enc.line(settings.contactNumber);
-        if (settings?.tin)           enc.line(`VAT REG TIN: ${settings.tin}`);
-        enc.line(`MIN: ${minNumber}`);
-        enc.line(`S/N: ${serialNumber}`);
-        if (accreditationNo) enc.line(`ACCR NO: ${accreditationNo}`);
-        if (permitNo)        enc.line(`PTU NO: ${permitNo}`);
+        slipHeaderLines(settings, sale).forEach((line) => enc.line(line));
         enc.line(dateStr);
         enc.raw([0x1b, 0x61, 0x30]); // Native Left
         enc.newline();
@@ -138,7 +127,9 @@ export class VoidSlipGenerator {
         // ─── FOOTER ────────────────────────────
         enc.newline();
         enc.line('Void Transaction Record');
-        enc.line('Pos System by Bhagoh');
+        const supplierLines = supplierFooterLines(settings, COLS);
+        if (supplierLines.length) supplierLines.forEach((line) => enc.line(line));
+        else enc.line('Pos System by Bhagoh');
 
         enc.newline().newline().newline();
         enc.cut();

@@ -66,7 +66,8 @@ assert.ok(
 );
 assert.ok(
   /cashDeposit:\s*safeParseFloat\(cashDeposit\)/.test(stripComments(zRoute)) &&
-    /cashDeposit:\s*safeParseFloat\(row\.cash_deposit\)/.test(stripComments(zRoute)),
+    // The filed-row mapper is shared with the e-journal.
+    /cashDeposit:\s*safeParseFloat\(row\.cash_deposit\)/.test(stripComments(read('lib/z-reading-filed.ts'))),
   'the Z-reading route sends cashDeposit from both its live and filed-row paths',
 );
 assert.ok(

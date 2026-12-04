@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query, withTransaction } from '../../../../lib/mysql';
 import { DEFAULT_UNITS_OF_MEASURE } from '../../../../lib/default-units';
 import { runFactoryReset } from '../../../../lib/factory-reset';
+import { countAccumulatedTotalReset } from '../../../../lib/reset-counter';
+import { actorFrom, userName, writeAudit } from '../../../../lib/audit-log';
 
 export async function POST(request: NextRequest) {
   try {
@@ -12,8 +14,19 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Action is required' }, { status: 400 });
     }
 
+    // Named before anything runs: a factory reset deletes the user itself.
+    const actorId = actorFrom(request, body.userId);
+    const actorName = actorId ? await userName(actorId).catch(() => null) : null;
+    const audit = () => writeAudit({
+      action: 'DATA_RESET', module: 'SETTINGS', actorId, actorName, referenceId: String(action),
+      description: `Data management: ${String(action).replace(/_/g, ' ')}`,
+    });
+
     if (action === 'clear_sales') {
       await withTransaction(async (connection) => {
+        // BIR Reset Counter: emptying the Z-readings resets the accumulated
+        // total. Counted first, while there is still something to count.
+        await countAccumulatedTotalReset(connection);
         await connection.query('SET FOREIGN_KEY_CHECKS = 0');
         
         try {
@@ -68,6 +81,7 @@ export async function POST(request: NextRequest) {
         }
       });
 
+      await audit();
       return NextResponse.json({ success: true, message: 'Sales and transaction data cleared successfully' });
 
     } else if (action === 'clear_purchase_orders') {
@@ -101,6 +115,7 @@ export async function POST(request: NextRequest) {
         }
       });
 
+      await audit();
       return NextResponse.json({ success: true, message: 'Purchase orders and supplier payments cleared' });
 
     } else if (action === 'reset_stock') {
@@ -147,6 +162,7 @@ export async function POST(request: NextRequest) {
         return ins?.affectedRows ?? 0;
       });
 
+      await audit();
       return NextResponse.json({ success: true, message: `Stock reset to zero for ${affected} product(s). Products, prices and stock history were kept.` });
 
     } else if (action === 'reset_references') {
@@ -167,6 +183,7 @@ export async function POST(request: NextRequest) {
          await connection.query('UPDATE pos_terminals SET or_next_reference = "000001", x_counter = 0, z_counter = 0');
       });
 
+      await audit();
       return NextResponse.json({ success: true, message: 'Transaction references and terminal counters reset' });
 
     } else if (action === 'clear_inventory') {
@@ -217,6 +234,7 @@ export async function POST(request: NextRequest) {
         }
       });
       
+      await audit();
       return NextResponse.json({ success: true, message: 'Inventory records and products cleared' });
 
     } else if (action === 'clear_master_data') {
@@ -263,6 +281,7 @@ export async function POST(request: NextRequest) {
         }
       });
 
+      await audit();
       return NextResponse.json({ success: true, message: 'Master data (Customers, Suppliers, Sales Persons, etc.) cleared' });
 
     } else if (action === 'factory_reset') {
@@ -273,6 +292,7 @@ export async function POST(request: NextRequest) {
       const result = await runFactoryReset();
       console.log('[FactoryReset]', result);
 
+      await audit();
       return NextResponse.json({ success: true, message: 'System reset to a fresh install. Log in again with the default admin account.' });
 
     } else {

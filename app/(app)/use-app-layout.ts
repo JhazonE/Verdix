@@ -14,7 +14,7 @@ import { isDesktopApp } from '@/lib/is-desktop-app';
 import { firstAccessibleHref } from '@/lib/landing-page';
 import { canViewPage } from '@/lib/page-permissions';
 
-type AppUser = { email: string; permissions?: string[]; userType?: string };
+type AppUser = { uid?: string; email: string; permissions?: string[]; userType?: string };
 
 export function useAppLayout() {
   const pathname = usePathname();

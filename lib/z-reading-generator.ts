@@ -2,6 +2,8 @@
 import ReceiptPrinterEncoder from '@point-of-sale/receipt-printer-encoder';
 import { format, addYears } from 'date-fns';
 import { ZReadingData } from './types';
+import { supplierFooterLines } from './supplier-footer';
+import { accumulatedSales, periodStartLabel, totalVatAdjustment } from './z-reading-period';
 
 // Characters per line: 58mm thermal paper = 32, 80mm = 48 (matches
 // ReceiptGenerator.getLayout, so a terminal set to 80mm prints every slip
@@ -86,12 +88,10 @@ export class ZReadingGenerator {
 
         // ── DATE SECTION ─────────────────────────────────────────────────────
         const reportDate = data.reportDate ? new Date(data.reportDate) : new Date();
-        const startTime  = new Date(reportDate);
-        startTime.setHours(9, 0, 0, 0);
 
         enc.line(row('Report Date:', format(reportDate, 'MMMM d, yyyy')));
         enc.line(row('Report Time:', format(reportDate, 'h:mm a')));
-        enc.line(row('Start:', format(startTime, 'MM/dd/yy h:mm a')));
+        enc.line(row('Start:', periodStartLabel(data.intervalStartDate)));
         enc.line(row('End:',   format(reportDate, 'MM/dd/yy h:mm a')));
 
         // ── COUNTER SECTION ──────────────────────────────────────────────────
@@ -112,7 +112,7 @@ export class ZReadingGenerator {
 
         // ── SALES TOTALS ─────────────────────────────────────────────────────
         enc.line(dash);
-        enc.line(row('Present Sales:',     fmt(data.netSales || 0)));
+        enc.line(row('Present Sales:',     fmt(accumulatedSales(data))));
         enc.line(row('Previous Sales:',    fmt(data.previousReading || 0)));
         enc.bold(true).line(row('Sales for the Day:', fmt(data.netSales || 0))).bold(false);
 
@@ -181,8 +181,8 @@ export class ZReadingGenerator {
         enc.line(dash);
         enc.align('center').bold(true).line('VAT ADJUSTMENT').bold(false).align('left');
         enc.line(row('VAT ADJ. ON SC/PWD :',  fmt(data.vatAdjustment || 0)));
-        enc.line(row('VAT ADJ. ON RETURN :',  '0.00')); // Placeholder for now
-        enc.bold(true).line(row('Total VAT Adj. :', fmt(data.vatAdjustment || 0))).bold(false);
+        enc.line(row('VAT ADJ. ON RETURN :',  fmt(data.vatOnReturns || 0)));
+        enc.bold(true).line(row('Total VAT Adj. :', fmt(totalVatAdjustment(data)))).bold(false);
 
 
         // ── TRANSACTION SUMMARY ──────────────────────────────────────────────
@@ -220,6 +220,11 @@ export class ZReadingGenerator {
                 ? format(addYears(new Date(data.terminalPermitDateIssued), 5), 'MM/dd/yyyy')
                 : null;
             enc.line(validUntil ? `the permit to use (until ${validUntil}).` : 'the permit to use.');
+        }
+        const supplierLines = supplierFooterLines(settings, W);
+        if (supplierLines.length) {
+            enc.newline();
+            supplierLines.forEach((line) => enc.line(line));
         }
         enc.newline();
         enc.bold(true).line('THIS IS NOT AN OFFICIAL RECEIPT').bold(false);

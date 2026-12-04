@@ -1,10 +1,15 @@
-import { getAppName } from '@/lib/app-name';
+import { SupplierFooter } from '@/components/supplier-footer';
+import { SlipHeader } from '@/components/slip-header';
+import { formatSINumber } from '@/lib/si-number';
+import type { TerminalBirFields } from '@/lib/slip-header';
 import React, { forwardRef } from 'react';
 import { format } from 'date-fns';
 import type { SystemSettings } from '@/lib/types';
 
 export interface ExchangeSlipViewProps {
-  exchangeDetails: {
+  exchangeDetails: TerminalBirFields & {
+    /** SI number of the invoice the exchange adjusts. */
+    originalSiNumber?: string | number | null;
     mcNumber: string | null;
     siNumber: string | null;
     date: string;
@@ -26,19 +31,14 @@ export const ExchangeSlipView = forwardRef<HTMLDivElement, ExchangeSlipViewProps
 
   return (
     <div ref={ref} className="printable-area bg-white text-black p-4 text-[10px] font-mono font-bold w-[58mm] mx-auto print:w-auto print:ml-1 print:mr-6 leading-tight">
-      <div className="text-center mb-4">
-        <div className="font-bold text-lg mb-1">{settings?.businessName || getAppName().toUpperCase()}</div>
-        <div>{settings?.address || 'General Merchandise'}</div>
-        {settings?.contactNumber && <div>{settings.contactNumber}</div>}
-        {settings?.tin && <div>VAT REG TIN: {settings.tin}</div>}
-        <div className="text-[10px]">{format(currentDate, 'PP p')}</div>
-      </div>
+      <SlipHeader settings={settings} terminal={exchangeDetails} date={currentDate} />
 
       <div className="mb-2 border-b border-dashed border-black pb-2">
         <div className="font-bold text-center border-y border-black py-1 mb-1 uppercase">
           Exchange Slip
         </div>
-        {siNumber && <div className="mt-1">SI NO.: {siNumber}</div>}
+        {siNumber && <div className="mt-1">SI NO.: {formatSINumber(siNumber)}</div>}
+        {exchangeDetails.originalSiNumber && <div>Ref SI NO.: {formatSINumber(exchangeDetails.originalSiNumber)}</div>}
         {mcNumber && <div className="font-bold text-xs">MC NO.: {mcNumber}</div>}
         <div>Cust: {customerName}</div>
         <div>Cashier: {cashierName}</div>
@@ -70,6 +70,7 @@ export const ExchangeSlipView = forwardRef<HTMLDivElement, ExchangeSlipViewProps
       <div className="text-center mt-6">
         <div>Exchange Transaction Record</div>
         <div style={{ fontSize: '9px' }}>Printed: {format(new Date(), 'PP p')}</div>
+        <SupplierFooter settings={settings} />
       </div>
     </div>
   );

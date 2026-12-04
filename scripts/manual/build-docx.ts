@@ -34,7 +34,7 @@ import {
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { CHAPTERS, MANUAL_SUBTITLE, MANUAL_TITLE, type Block } from './content';
+import { USER_MANUAL, type Block, type ManualDocument } from './content';
 import { SCREENS } from './screens';
 
 const IMAGES_DIR = path.join(__dirname, '..', '..', 'docs', 'manual', 'images');
@@ -195,19 +195,23 @@ function renderBlock(block: Block, state: BuildState): (Paragraph | Table)[] {
   }
 }
 
-export async function buildManual(outPath: string): Promise<{ figures: number; missing: string[] }> {
+export async function buildManual(
+  outPath: string,
+  book: ManualDocument = USER_MANUAL,
+): Promise<{ figures: number; missing: string[] }> {
+  const chapterWord = book.chapterWord ?? 'Chapter';
   const state: BuildState = { figureN: 0, missing: [] };
 
   const coverChildren: Paragraph[] = [
     new Paragraph({
       alignment: AlignmentType.CENTER,
       spacing: { before: 2400, after: 240 },
-      children: [new TextRun({ text: MANUAL_TITLE, bold: true, size: 56 })],
+      children: [new TextRun({ text: book.title, bold: true, size: 56 })],
     }),
     new Paragraph({
       alignment: AlignmentType.CENTER,
       spacing: { after: 480 },
-      children: [new TextRun({ text: MANUAL_SUBTITLE, size: 28 })],
+      children: [new TextRun({ text: book.subtitle, size: 28 })],
     }),
     new Paragraph({
       alignment: AlignmentType.CENTER,
@@ -235,12 +239,12 @@ export async function buildManual(outPath: string): Promise<{ figures: number; m
   ];
 
   const chapterChildren: (Paragraph | Table)[] = [];
-  for (const chapter of CHAPTERS) {
+  for (const chapter of book.chapters) {
     chapterChildren.push(
       new Paragraph({
         heading: HeadingLevel.HEADING_1,
         pageBreakBefore: true,
-        text: `Chapter ${chapter.number}: ${chapter.title}`,
+        text: `${chapterWord} ${chapter.number}: ${chapter.title}`,
       }),
     );
     chapterChildren.push(new Paragraph({ text: chapter.intro, spacing: { after: 200 } }));

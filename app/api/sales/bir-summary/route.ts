@@ -84,7 +84,11 @@ export async function GET(request: NextRequest) {
         SUM(CASE WHEN pti.discount_type = 'pwd' THEN pti.discount_amount ELSE 0 END)                     AS disc_pwd,
         SUM(CASE WHEN pti.discount_type = 'naac' THEN pti.discount_amount ELSE 0 END)                    AS disc_naac,
         SUM(CASE WHEN pti.discount_type = 'solo_parent' THEN pti.discount_amount ELSE 0 END)             AS disc_solo,
-        SUM(CASE WHEN pti.discount_type NOT IN ('senior','pwd','naac','solo_parent') THEN pti.discount_amount ELSE 0 END) AS disc_other
+        SUM(CASE WHEN pti.discount_type NOT IN ('senior','pwd','naac','solo_parent') THEN pti.discount_amount ELSE 0 END) AS disc_other,
+        -- VAT removed from statutory VAT-exempt lines (lib/line-money.ts).
+        SUM(CASE WHEN pti.discount_type = 'senior' THEN pti.vat_exemption ELSE 0 END)                    AS vex_senior,
+        SUM(CASE WHEN pti.discount_type = 'pwd' THEN pti.vat_exemption ELSE 0 END)                       AS vex_pwd,
+        SUM(CASE WHEN COALESCE(pti.discount_type,'') NOT IN ('senior','pwd') THEN pti.vat_exemption ELSE 0 END) AS vex_other
       FROM pos_transaction_items pti
       JOIN pos_transactions pt ON pti.pos_transaction_id = pt.id
       JOIN sales_transactions st ON pt.sale_id = st.id
@@ -134,6 +138,16 @@ export async function GET(request: NextRequest) {
       voidRows.map((r) => [String(r.report_date), num(r.amount)])
     );
 
+    // Counters: the Z-Counter filed each day, and how often the accumulated
+    // total has been reset. A reset empties the sales these rows are built
+    // from, so the terminals' current counter applies to every day shown.
+    const zRows = (await query(
+      `SELECT DATE(report_date) AS report_date, MAX(z_counter) AS z_counter FROM z_readings GROUP BY DATE(report_date)`
+    )) as any[];
+    const zCounterByDate = new Map<string, number>(zRows.map((r) => [String(r.report_date), num(r.z_counter)]));
+    const [counterRow] = (await query('SELECT MAX(reset_counter) AS reset_counter FROM pos_terminals')) as any[];
+    const resetCounter = num(counterRow?.reset_counter);
+
     // Grand accumulated beginning balance = running total of net sales prior to each day.
     let runningBalance = 0;
     if (startDate) {
@@ -147,8 +161,6 @@ export async function GET(request: NextRequest) {
       const [priorRow] = (await query(priorSql, [startDate])) as any[];
       runningBalance = num(priorRow?.prior_total);
     }
-
-    const pct = (numerator: number) => numerator - numerator / VAT_RATE; // VAT portion of a VAT-inclusive amount
 
     // A day with only a return or only a void has no sale lines, but its
     // deduction still has to be reported, so it gets a row of its own.
@@ -173,15 +185,20 @@ export async function GET(request: NextRequest) {
       const voids = voidsByDate.get(date) || 0;
       const totalDeductions = discSenior + discPwd + discNaac + discSolo + discOther + returns + voids;
 
-      // VAT adjustment = VAT portion of statutory discounts + VAT on returns (these reduce output VAT)
-      const vatAdjSenior = pct(discSenior);
-      const vatAdjPwd = pct(discPwd);
-      const vatAdjOther = pct(discNaac + discSolo + discOther);
+      // VAT adjustment = VAT removed from statutory VAT-exempt sales, plus VAT
+      // on returns. Net sales are gross − total deductions − the VAT removed.
+      const vatAdjSenior = num(r.vex_senior);
+      const vatAdjPwd = num(r.vex_pwd);
+      const vatAdjOther = num(r.vex_other);
       const vatOnReturns = returnVatByDate.get(date) || 0;
       const totalVatAdjustment = vatAdjSenior + vatAdjPwd + vatAdjOther + vatOnReturns;
 
       const vatAmount = num(r.vat_amount);
-      const vatPayable = vatAmount - totalVatAdjustment;
+      // `vatAmount` is summed from VAT lines after their discounts, so neither
+      // the VAT removed from exempt lines nor any discount's VAT is in it;
+      // subtracting those again understated the VAT payable. Only returned VAT
+      // still has to come off.
+      const vatPayable = vatAmount - vatOnReturns;
       // Sale lines after discounts, less the day's refunds (= gross − total
       // deductions). Unchanged from when returns were summed in as lines.
       const netSales = num(r.net_sales) - returns;
@@ -228,8 +245,8 @@ export async function GET(request: NextRequest) {
         netSales,
         salesOverrun: 0,
         totalIncome: netSales,
-        resetCounter: 0,
-        zCounter: 0,
+        resetCounter,
+        zCounter: zCounterByDate.get(date) || 0,
         remarks: '',
       };
     });
@@ -248,8 +265,8 @@ export async function GET(request: NextRequest) {
           pti.discount_holder_name                                                 AS holder_name,
           pti.discount_id_number                                                   AS id_number,
           SUM(pti.quantity * pti.unit_price)                                       AS sales_inclusive_vat,
-          SUM(CASE WHEN COALESCE(pti.tax_type,'VAT') = 'VAT' THEN (pti.quantity * pti.unit_price) - ((pti.quantity * pti.unit_price) / ${VAT_RATE}) ELSE 0 END) AS vat_amount,
-          SUM(CASE WHEN pti.tax_type = 'VAT_EXEMPT' THEN (pti.quantity * pti.unit_price) ELSE (pti.quantity * pti.unit_price) / ${VAT_RATE} END) AS vat_exempt_sales,
+          SUM(CASE WHEN COALESCE(pti.tax_type,'VAT') = 'VAT' THEN (pti.quantity * pti.unit_price) - ((pti.quantity * pti.unit_price) / ${VAT_RATE}) ELSE pti.vat_exemption END) AS vat_amount,
+          SUM(CASE WHEN pti.tax_type = 'VAT_EXEMPT' THEN (pti.quantity * pti.unit_price) - pti.vat_exemption ELSE (pti.quantity * pti.unit_price) / ${VAT_RATE} END) AS vat_exempt_sales,
           MAX(pti.discount_percentage)                                             AS discount_percentage,
           SUM(pti.discount_amount)                                                 AS discount_amount,
           SUM(pti.line_total)                                                      AS net_sales

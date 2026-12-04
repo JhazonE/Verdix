@@ -22,6 +22,15 @@ export type Section = { heading: string; blocks: Block[] };
 
 export type Chapter = { number: number; title: string; intro: string; sections: Section[] };
 
+/** A whole book the builders can print: the user manual, or a BIR narrative. */
+export type ManualDocument = {
+  title: string;
+  subtitle: string;
+  /** What each top-level division is called; "Chapter" unless said otherwise. */
+  chapterWord?: string;
+  chapters: Chapter[];
+};
+
 export const MANUAL_TITLE = 'Vendix POS — User Manual';
 export const MANUAL_SUBTITLE = 'A step-by-step guide for cashiers and back-office staff';
 
@@ -91,6 +100,10 @@ export const CHAPTERS: Chapter[] = [
           {
             kind: 'para',
             text: 'If your account is set up as a Cashier or Employee user type, Vendix will send you straight to the POS screen instead of the back office dashboard — this is expected. Back-office pages are for Admin and Manager accounts.',
+          },
+          {
+            kind: 'para',
+            text: 'The log-in screens show the software name and version number, and an "Online" or "Offline" badge. "Online" means the screen can reach the Vendix server and the server can reach its database. It does not test the public internet. The same name, version and badge appear on the home screen and on the POS screen.',
           },
         ],
       },
@@ -226,6 +239,11 @@ export const CHAPTERS: Chapter[] = [
             kind: 'para',
             text: 'A "Charge to Account" payment requires a customer to be selected first — the system will show a "Select Customer" prompt if you try to charge a walk-in sale. Use the "Customer" button at the bottom of the main POS screen to attach a customer to the sale before tendering.',
           },
+          {
+            kind: 'para',
+            text: 'To put the customer\'s details on the Sales Invoice, open "Invoice Buyer (optional)" on the Tender Payment screen and fill in "Sold To", "Address", "TIN" and "Business Style". Anything left empty prints as a blank ruled line that can be written in by hand. On the receipt, the customer chosen from the customer list ("Walk-in Customer" if none) is printed near the top, and these invoice buyer lines are printed near the bottom, below the loyalty statement when there is one. The large-format invoice does not print the invoice buyer lines; it shows the customer as "Bill To".',
+          },
+          { kind: 'figure', slug: 'pos-invoice-buyer' },
         ],
       },
       {
@@ -247,6 +265,32 @@ export const CHAPTERS: Chapter[] = [
           {
             kind: 'para',
             text: 'If you reprint a receipt that was already printed once, the reprinted copy carries a REPRINT watermark and the time it was reprinted. This marks it clearly as a duplicate so it is never mistaken for the original document during a BIR audit. The same watermark appears on a reprinted Z-Reading.',
+          },
+        ],
+      },
+      {
+        heading: 'Senior Citizen, PWD and Solo Parent discounts',
+        blocks: [
+          {
+            kind: 'para',
+            text: 'On a VAT-able item, a Senior Citizen, PWD or Solo Parent discount first removes the VAT from the selling price and then applies the discount rate to what is left. For example, at 20% a P112.00 item becomes P100.00 without VAT, less P20.00 discount, so the customer pays P80.00. The receipt and the readings show the VAT removed and the discount as separate amounts.',
+          },
+        ],
+      },
+      {
+        heading: 'Voids, returns and exchanges',
+        blocks: [
+          {
+            kind: 'para',
+            text: 'A completed sale is never erased. A mistake is corrected with a document that names the invoice it adjusts.',
+          },
+          {
+            kind: 'steps',
+            items: [
+              'To cancel a whole sale, click "Post Void" at the bottom of the POS screen, choose the sale and follow the prompts. A void slip is produced and the original sale is kept, marked as voided.',
+              'To take goods back, click "Merch Credit", find the sale by SI number or customer, tick the items, and click "Issue Credit". The credit slip carries its own MC number and the SI number of the sale.',
+              'To swap an item, tick it and click "Exchange for Another Item", pick the replacement, and click "Confirm Exchange". The exchange slip shows the original SI number as its reference.',
+            ],
           },
         ],
       },
@@ -301,6 +345,7 @@ export const CHAPTERS: Chapter[] = [
               'When the "Shift Ended Successfully" box appears, click "X-Reading" or "Z-Reading".',
               'Enter admin credentials in the authentication dialog when prompted.',
               'Review the report on screen, then print it using the printer if a hard copy is needed for records.',
+              'To close the day with a Z-Reading, click "Finalize" on the report. This records the reading, which cannot be undone, and Vendix may first ask whether to print it.',
             ],
           },
           { kind: 'figure', slug: 'pos-x-reading' },
@@ -317,6 +362,10 @@ export const CHAPTERS: Chapter[] = [
             kind: 'note',
             variant: 'warning',
             text: 'A Z-Reading closes out the day\'s sales totals for BIR reporting and cannot be run again for that day once completed. An X-Reading is a mid-shift snapshot and does NOT close or reset anything — run as many X-Readings as you like during the day, but only run the Z-Reading once, at the true end of the business day.',
+          },
+          {
+            kind: 'para',
+            text: 'The Z-Reading also shows the Z counter, the Reset Counter (how many times the accumulated sales total has been reset), and the previous, present and accumulated sales.',
           },
         ],
       },
@@ -428,19 +477,19 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'para',
-            text: 'Editing products one at a time is fine for a handful of items, but not for a supplier-wide price increase. The "Bulk Update Price" button at the top of the Products page opens a panel that applies a price, cost, markup, or price-level change to many products in one go.',
+            text: 'Editing products one at a time is fine for a handful of items, but not for a supplier-wide price increase. The Pricing page applies a price, cost, markup, or price-level change to many products in one go. Open it from the "Pricing" button at the top of the Inventory page.',
           },
           {
             kind: 'steps',
             items: [
-              'On the Products page, click "Bulk Update Price".',
-              'Choose the "Warehouse" whose stock you are repricing.',
-              'Choose the "Target Field" — "Selling Price", "Cost", "Recalculate from Markup %", or "Price Level".',
-              'Choose the "Adjustment Type" — "Percentage (%)" to move prices by a percentage, "Fixed Amount (₱)" to add or subtract a peso amount, or "Set Exact Value" to give every selected product the same price.',
-              'Type the amount into the "Value" box. To reduce prices, enter a negative number.',
-              'Find the products using the "Search products by SKU, barcode, or name..." box, then tick the checkbox on each product you want to change.',
-              'Check the preview table, which shows the old and new figures side by side before anything is saved.',
-              'Click the "Update N Product(s)" button at the bottom to apply the change.',
+              'On the Inventory page, click "Pricing".',
+              'In the "Price Configuration" panel on the right, choose the "Warehouse" whose stock you are repricing. Its products appear in the list.',
+              'Choose the "Target Field" — "Selling Price", "Cost", "Recalculate from Markup %", or "Price Level" (which then asks you which price level).',
+              'Choose the "Adjustment Type" — "Percentage (%)" to move prices by a percentage, "Fixed Amount (₱)" to add or subtract a peso amount, or "Set Exact Value" to give every selected item the same figure. "Recalculate from Markup %" needs no adjustment type.',
+              'Type the amount into the "Value" box ("Target Markup %" when recalculating from markup). To reduce prices, enter a negative number.',
+              'Find the products using the "Search products by SKU, barcode, or name..." box, then tick each one you want to change. A product sold in several units has an arrow beside it; open it to tick its other units, such as a case, separately.',
+              'Check the preview table under the list, which shows the old and new figures side by side before anything is saved.',
+              'Click the "Update N Items" button at the bottom to apply the change.',
             ],
           },
           { kind: 'figure', slug: 'products-bulk-price-update' },
@@ -456,23 +505,23 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'para',
-            text: 'When a supplier sends you a new price list, you can load it straight into Vendix instead of typing each price by hand. This is done from the same "Bulk Update Price" panel.',
+            text: 'When a supplier sends you a new price list, you can load it straight into Vendix instead of typing each price by hand. This is done from the "Price List" buttons on the same Pricing page, which appear once a warehouse is chosen.',
           },
           {
             kind: 'steps',
             items: [
-              'Open "Bulk Update Price" and click "Download Template". This gives you an Excel file laid out the way Vendix expects.',
-              'Fill in the new prices in that file, then save it.',
-              'Back in Vendix, click "Upload Excel" and choose your saved file.',
-              'Vendix shows you a preview split into two tables: rows that matched products you already have, and rows it did not recognize.',
-              'Unrecognized rows can be created as brand-new products. Review that second table carefully and confirm before continuing — this is the step that adds products to your system.',
-              'Confirm to apply the price changes and create any new products.',
+              'On the Pricing page, choose the warehouse and click "Template". This gives you an Excel file laid out the way Vendix expects.',
+              'Fill in the "new_price", "new_cost" or "new_markup_pct" column for each item you are changing, then save the file. Add rows for the rest of your items; Vendix matches each row by its "barcode".',
+              'Back in Vendix, click "Upload" and choose your saved file.',
+              'Vendix shows how many products will be updated, how many new products will be created, and how many rows were skipped. "Download skipped rows (CSV)" lists the skipped rows.',
+              'A row whose barcode is not on file can become a new product. Review the list of new products carefully and tick the box confirming it — this is the step that adds products to your system.',
+              'Click the "Submit N Change(s)" button to apply the price changes and create any new products.',
             ],
           },
           {
             kind: 'note',
             variant: 'tip',
-            text: 'A row can only become a new product if it has an SKU. If you leave the SKU blank, Vendix generates one for you. Rows with prices that are not valid numbers are skipped rather than applied, so a typo in the spreadsheet will not corrupt a price.',
+            text: 'Every row needs a barcode. A new product also needs a name, brand, category, unit of measure and new price. Rows missing these, rows repeating a barcode, and rows with prices that are not valid numbers are skipped rather than applied, so a typo in the spreadsheet will not corrupt a price.',
           },
         ],
       },
@@ -598,7 +647,7 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'para',
-            text: 'The Repackaging page converts bulk inventory into individual packs, or merges packs back into bulk — the reverse operation. It has three tabs: "Break Pack" (bulk to packs), "Pack → Bulk" (consolidation, the reverse of Break Pack), and "History" (a log of every repackaging session, including its direction, quantities used and produced, and status).',
+            text: 'The Repackaging page is switched off on a new installation; ask your Vendix supplier to switch it on if your store needs it. The Repackaging page converts bulk inventory into individual packs, or merges packs back into bulk — the reverse operation. It has three tabs: "Break Pack" (bulk to packs), "Pack → Bulk" (consolidation, the reverse of Break Pack), and "History" (a log of every repackaging session, including its direction, quantities used and produced, and status).',
           },
           {
             kind: 'steps',
@@ -888,7 +937,7 @@ export const CHAPTERS: Chapter[] = [
     number: 7,
     title: 'Approvals',
     intro:
-      'Certain changes in Vendix — purchase orders, stock counts, stock transfers, bad orders, and bulk adjustments — do not take effect immediately. They go through an approvals queue first, so a second person can review and confirm the change before it becomes final.',
+      'Certain changes in Vendix — purchase orders, stock counts, stock transfers, bad orders, and bulk adjustments — do not take effect immediately. They go through an approvals queue first, so a second person can review and confirm the change before it becomes final. The Approvals pages are switched off on a new installation; ask your Vendix supplier to switch them on if your store needs them.',
     sections: [
       {
         heading: 'Working the Approvals board',
@@ -1105,6 +1154,52 @@ export const CHAPTERS: Chapter[] = [
         ],
       },
       {
+        heading: 'BIR settings and the electronic journal',
+        blocks: [
+          {
+            kind: 'para',
+            text: 'The "BIR" tab of POS Setup holds the software supplier\'s accreditation details printed at the foot of documents, Training Mode, and the electronic journal. The MIN, serial number, accreditation number and Permit to Use of each machine are entered under Settings → POS Terminals.',
+          },
+          {
+            kind: 'steps',
+            items: [
+              'Go to Settings → POS Setup and open the "BIR" tab.',
+              'Fill in the supplier accreditation details, then click "Save Settings".',
+              'To produce the journal for a day, pick the date beside "Electronic Journal (e-Journal)" and click "Save E-Journal". A message shows the folder where the text files were written.',
+            ],
+          },
+          { kind: 'figure', slug: 'settings-bir' },
+          {
+            kind: 'para',
+            text: 'The journal files are also rewritten automatically after a void, return, exchange, X-Reading or Z-Reading. On an installed computer they are kept in C:\\ProgramData\\Verdix\\EJournals.',
+          },
+          {
+            kind: 'note',
+            variant: 'warning',
+            text: 'Training Mode must be off before real selling. Training transactions get no invoice number and are left out of official totals.',
+          },
+        ],
+      },
+      {
+        heading: 'Backing up and restoring',
+        blocks: [
+          {
+            kind: 'steps',
+            items: [
+              'Go to Settings → Data Management and open the "Backup & Restore" tab.',
+              'Click "Create Backup Now" to make a back-up immediately, or switch on "Enable Scheduled Backups" and choose when.',
+              'Copy back-up files from C:\\ProgramData\\Verdix\\backups to an external drive regularly.',
+            ],
+          },
+          { kind: 'figure', slug: 'settings-backup' },
+          {
+            kind: 'note',
+            variant: 'warning',
+            text: 'Restoring replaces all current records, including the invoice number counters. Follow the Back-up Procedure and Disaster Recovery Plan, and have a technician check the number series before selling again.',
+          },
+        ],
+      },
+      {
         heading: 'Requiring credentials for sensitive actions',
         blocks: [
           {
@@ -1223,8 +1318,15 @@ export const CHAPTERS: Chapter[] = [
             variant: 'tip',
             text: 'Users with a "Cashier" or "Employee" user type are automatically sent to the POS screen on login (Chapter 2), not the back office — this is expected behavior, not an error.',
           },
+          {
+            kind: 'para',
+            text: 'Each activity log entry shows the date and time, the user, what was done and, for changes, the old and new values. The log is kept even when the system is factory reset.',
+          },
+          { kind: 'figure', slug: 'user-activity-logs' },
         ],
       },
     ],
   },
 ];
+
+export const USER_MANUAL: ManualDocument = { title: MANUAL_TITLE, subtitle: MANUAL_SUBTITLE, chapters: CHAPTERS };

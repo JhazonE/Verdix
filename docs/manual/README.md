@@ -12,7 +12,7 @@ the same `content.ts`, so their wording can never drift apart.
 | `npm run manual:build` | Assemble the **Word** document from `content.ts` + committed PNGs. **Offline, no database required.** Common case: edit prose or figures, then rebuild. |
 | `npm run manual:pdf` | Assemble the **PDF** from the same sources, via Playwright's Chromium print-to-PDF. Also offline. |
 | `npm run manual:build:all` | Both documents in one go. Use this after editing prose, so the two formats stay in sync. |
-| `npm run manual:capture` | Playwright script; screenshot all 43 screens to `docs/manual/images/`. **Requires dev server running on port 3100 + test database.** Full run takes ~25 minutes. |
+| `npm run manual:capture` | Playwright script; screenshot all 47 screens to `docs/manual/images/`. **Requires dev server running on port 3100 + test database.** Full run takes ~25 minutes. |
 | `npm run manual` | Capture, then build both documents. Regenerates the entire manual from live app screens. |
 
 **Editing prose? Run `npm run manual:build:all`, not `manual:build`** — the
@@ -62,6 +62,17 @@ $env:DB_NAME='verdix_test'; $env:NEXT_PUBLIC_API_BASE_URL='http://localhost:3100
 **Bash:**
 ```bash
 DB_NAME='verdix_test' NEXT_PUBLIC_API_BASE_URL='http://localhost:3100/api' NEXT_DIST_DIR='.next-test' npx next dev -p 3100
+```
+
+### A full capture: use a production build
+
+The dev server grows to several GB over a full run, and pages then stall until
+screens fail. For all screens, build once and serve the build instead (same
+variables as above):
+
+```bash
+export DB_NAME=verdix_test NEXT_DIST_DIR=.next-test NEXT_PUBLIC_API_BASE_URL=http://localhost:3100/api
+npx next build --webpack && npx next start -p 3100
 ```
 
 ### Capture
@@ -156,8 +167,8 @@ To document a new feature or interface:
 
 ## References
 
-- `scripts/manual/screens.ts` — Registry of all 43 screens, slugs, and callout badges.
-- `scripts/manual/content.ts` — All manual prose: 9 chapters, 43 figures, 23-row report index.
+- `scripts/manual/screens.ts` — Registry of all 47 screens, slugs, and callout badges.
+- `scripts/manual/content.ts` — All manual prose: 9 chapters, 47 figures, 23-row report index.
 - `scripts/manual/build-docx.ts` — Word document assembly (figures, TOC, formatting).
 - `scripts/manual/build-pdf.ts` — PDF assembly from the same content, via Chromium print-to-PDF.
 - `scripts/manual/capture.ts` — Playwright screenshot capture with overlay rendering.

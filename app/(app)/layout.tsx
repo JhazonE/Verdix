@@ -1,6 +1,8 @@
 'use client';
 
 import { getAppName, withPosSuffix } from '@/lib/app-name';
+import { rememberAuditActor } from '@/lib/audit-actor';
+import { ConnectionStatus } from '@/components/connection-status';
 import React, { Suspense } from 'react';
 import { Store, Lock } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -37,6 +39,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   useLicenseHeartbeat();
+
+  // Lets server-written audit entries name the signed-in back-office user.
+  React.useEffect(() => {
+    if (!isUserLoading) rememberAuditActor(user?.uid);
+  }, [isUserLoading, user?.uid]);
 
   // Back-office idle timeout. Completely inactive on POS (own cashier login +
   // open shift) and the unattended price-check kiosk; see use-idle-logout.ts.
@@ -131,6 +138,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                   <div className="hidden sm:block h-6 w-px bg-border/60" />
                 </>
               )}
+              <ConnectionStatus />
               <NotificationsBell user={user} />
               <WindowControls />
             </div>

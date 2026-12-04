@@ -59,6 +59,7 @@ export function ReturnSalesDialog({
     returnedItems,
     returnedTotal,
     mcNumber,
+    returnTerminal,
     recentSales,
     isRecentLoading,
     posSettings,
@@ -272,6 +273,8 @@ export function ReturnSalesDialog({
           <CreditSlipView
             ref={creditSlipRef}
             creditDetails={{
+              ...returnTerminal,
+              originalSiNumber: selectedSale.siNumber,
               // Server-issued MC number; legacy timestamp format only as fallback.
               creditSlipId: mcNumber
                 || `MC-${selectedSale.orderNumber || selectedSale.id.slice(-6)}-${format(new Date(), 'yyMMddHHmm')}`.toUpperCase(),
@@ -290,6 +293,8 @@ export function ReturnSalesDialog({
           <ExchangeSlipView
             ref={exchangeSlipRef}
             exchangeDetails={{
+              ...exchangeResult.terminal,
+              originalSiNumber: selectedSale?.siNumber,
               mcNumber: exchangeResult.mcNumber,
               siNumber: exchangeResult.siNumber,
               date: new Date().toISOString(),

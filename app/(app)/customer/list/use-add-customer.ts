@@ -28,6 +28,8 @@ const customerSchema = z.object({
   discount: z.coerce.number().min(0).max(100, 'Discount must be between 0 and 100'),
   creditLimit: z.coerce.number().min(0, 'Credit limit must be non-negative'),
   priceLevelId: z.string().optional(),
+  tin: z.string().optional(),
+  businessStyle: z.string().optional(),
 });
 
 type CustomerFormValues = z.infer<typeof customerSchema>;
@@ -35,7 +37,7 @@ type CustomerFormValues = z.infer<typeof customerSchema>;
 type Options = {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  onSave: (customerId: string, name: string, contactNumber: string, active: boolean, loyaltyPoints: number, paymentTerms: string, address: string, billingAddress: string, discount: number, creditLimit: number, priceLevelId?: string) => Promise<void>;
+  onSave: (customerId: string, name: string, contactNumber: string, active: boolean, loyaltyPoints: number, paymentTerms: string, address: string, billingAddress: string, discount: number, creditLimit: number, priceLevelId?: string, tin?: string, businessStyle?: string) => Promise<void>;
   customer?: any;
 };
 
@@ -71,6 +73,8 @@ export function useAddCustomer({ open, onOpenChange, onSave, customer }: Options
       discount: 0,
       creditLimit: 0,
       priceLevelId: '',
+      tin: '',
+      businessStyle: '',
     },
   });
 
@@ -144,6 +148,8 @@ export function useAddCustomer({ open, onOpenChange, onSave, customer }: Options
           discount: customer.discount || 0,
           creditLimit: customer.creditLimit || 0,
           priceLevelId: customer.priceLevelId || '',
+          tin: customer.tin || '',
+          businessStyle: customer.businessStyle || '',
         });
       } else {
         const generatedId = 'CUST-' + Math.random().toString(36).substr(2, 9).toUpperCase();
@@ -159,6 +165,8 @@ export function useAddCustomer({ open, onOpenChange, onSave, customer }: Options
           discount: 0,
           creditLimit: 0,
           priceLevelId: '',
+          tin: '',
+          businessStyle: '',
         });
       }
       setSameAsAddress(false);
@@ -179,7 +187,9 @@ export function useAddCustomer({ open, onOpenChange, onSave, customer }: Options
         values.billingAddress || '',
         values.discount,
         values.creditLimit,
-        values.priceLevelId
+        values.priceLevelId,
+        values.tin || '',
+        values.businessStyle || ''
       );
       await logActivity({
         action: customer ? 'UPDATE' : 'CREATE',

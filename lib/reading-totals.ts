@@ -1,9 +1,13 @@
 /**
  * Gross and net sales for a reading (Z-reading, Overall Reading).
  *
- *   gross = everything rung up        = sales + discounts + voids
+ *   gross = everything rung up        = sales + discounts + VAT removed + voids
  *   net   = gross − discounts − voids − returns
  *         = sales − returns
+ *
+ * `vatExemption` is the VAT taken out of SC/PWD/Solo Parent lines before their
+ * discount (lib/line-money.ts): rung up at the shelf price, never collected.
+ * Readings show it as "Less VAT Adjustment".
  *
  * `sales` is SUM(st.total) of the period's non-void sales (already after
  * discounts). `voids` is the value of sales voided in the period — they were
@@ -24,10 +28,11 @@ export function readingTotals(input: {
   discounts: number;
   voids: number;
   returns: number;
+  vatExemption?: number;
 }): { gross: number; net: number } {
   const n = (v: number) => (Number.isFinite(v) ? v : 0);
   const sales = n(input.sales);
-  const gross = sales + n(input.discounts) + n(input.voids);
+  const gross = sales + n(input.discounts) + n(input.vatExemption ?? 0) + n(input.voids);
   const net = sales - n(input.returns);
   return { gross, net };
 }

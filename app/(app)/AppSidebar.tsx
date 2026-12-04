@@ -1,5 +1,6 @@
 'use client';
 
+import { SoftwareVersion } from '@/components/software-version';
 import { useAppName } from '@/hooks/use-app-name';
 import Link from 'next/link';
 import {
@@ -127,6 +128,7 @@ export function AppSidebar({
           <div className="flex flex-col group-data-[collapsible=icon]:hidden">
             <h1 className="max-w-[10rem] truncate text-xl font-extrabold font-headline uppercase tracking-tight text-sidebar-foreground" title={appName}>{appName}</h1>
             <span className="text-[10px] uppercase font-bold text-primary tracking-[0.2em] mt-0.5 opacity-90">Enterprise</span>
+            <SoftwareVersion className="max-w-[10rem] text-[10px] text-sidebar-foreground/60" />
           </div>
         </div>
       </SidebarHeader>

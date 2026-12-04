@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { getConnection } from './mysql';
 import { DEFAULT_HIDDEN_KEYS } from './page-registry';
+import { resetCounterAfterWipe } from './reset-counter';
 
 /**
  * Full Factory Reset — returns the database to exactly what a FRESH INSTALL
@@ -32,11 +33,14 @@ import { DEFAULT_HIDDEN_KEYS } from './page-registry';
  * - `license_state`: the store's licence. A reset wipes the store's data, not
  *   its right to run the software — clearing it drops a hosted install onto the
  *   activation screen.
+ * - `user_activity_logs`: the BIR audit trail. A reset that erased it would let
+ *   anyone remove the record of what they did; entries keep the user's name, so
+ *   they still read correctly once the accounts are gone.
  */
-export const KEEP_TABLES = new Set(['migrations', 'license_state']);
+export const KEEP_TABLES = new Set(['migrations', 'license_state', 'user_activity_logs']);
 
 /** Snapshot tables whose rows are NOT restored (the live copy is authoritative). */
-const SKIP_SNAPSHOT_TABLES = new Set(['migrations', 'license_state']);
+const SKIP_SNAPSHOT_TABLES = new Set(['migrations', 'license_state', 'user_activity_logs']);
 
 const SNAPSHOT_FILE = 'verdix_install.sql';
 
@@ -278,6 +282,12 @@ export async function runFactoryReset(): Promise<FactoryResetResult> {
         return { ...s, keep };
       });
 
+    // The one thing carried over from before the wipe: the BIR Reset Counter,
+    // which records that the accumulated total was reset.
+    const resetCounter = liveColumns.get('pos_terminals')?.has('reset_counter')
+      ? await resetCounterAfterWipe(conn)
+      : 0;
+
     // ── 2. Empty every table except KEEP_TABLES ─────────────────────────────
     await conn.query('SET FOREIGN_KEY_CHECKS = 0');
     let tablesCleared = 0;
@@ -307,6 +317,7 @@ export async function runFactoryReset(): Promise<FactoryResetResult> {
 
     // ── 4. Data steps of migrations newer than the snapshot ─────────────────
     await applyPostSnapshotSeeds(conn, liveColumns);
+    if (resetCounter > 0) await conn.query('UPDATE pos_terminals SET reset_counter = ?', [resetCounter]);
 
     await conn.query('SET FOREIGN_KEY_CHECKS = 1');
     restored = true;

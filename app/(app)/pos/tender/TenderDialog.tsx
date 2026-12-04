@@ -31,6 +31,7 @@ import { LargeInvoicePreviewDialog } from '../receipt/LargeInvoicePreviewDialog'
 import { usePrinter } from '@/lib/use-printer';
 import { ReceiptGenerator, saleOpensDrawer } from '@/lib/receipt-generator';
 import { useTender } from './use-tender';
+import { BuyerDetailsFields } from './BuyerDetailsFields';
 import type { TenderDialogProps } from './tender-types';
 
 
@@ -114,6 +115,8 @@ export function TenderDialog(props: TenderDialogProps) {
         pointsRate,
         creditLimitBlock,
         setCreditLimitBlock,
+        buyer,
+        setBuyer,
     } = useTender(props);
 
 
@@ -608,6 +611,8 @@ export function TenderDialog(props: TenderDialogProps) {
                                     />
                                 </div>
                             )}
+
+                            <BuyerDetailsFields buyer={buyer} onChange={setBuyer} />
 
                             {/* Loyalty Points Redemption (Always available for valid customers with points) */}
                             {customer && (customer as any).id !== 'walk-in' && !(customer as any)?.isExpired && customerPoints > 0 && (

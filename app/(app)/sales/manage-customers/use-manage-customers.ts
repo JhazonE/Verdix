@@ -15,12 +15,12 @@ export function useManageCustomers() {
     customerId: string, name: string, contactNumber: string,
     active: boolean, loyaltyPoints: number, paymentTerms: string,
     address: string, billingAddress: string, discount: number,
-    creditLimit: number, priceLevelId?: string
+    creditLimit: number, priceLevelId?: string, tin?: string, businessStyle?: string
   ) => {
     const response = await fetch(getApiUrl('/customers'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ customerId, name, contactNumber, active, loyaltyPoints, paymentTerms, address, billingAddress, discount, creditLimit, priceLevelId }),
+      body: JSON.stringify({ customerId, name, contactNumber, active, loyaltyPoints, paymentTerms, address, billingAddress, discount, creditLimit, priceLevelId, tin, businessStyle }),
     });
     if (!response.ok) throw new Error('Failed to add customer');
     refetch();
@@ -30,12 +30,12 @@ export function useManageCustomers() {
     customerId: string, name: string, contactNumber: string,
     active: boolean, loyaltyPoints: number, paymentTerms: string,
     address: string, billingAddress: string, discount: number,
-    creditLimit: number, priceLevelId?: string
+    creditLimit: number, priceLevelId?: string, tin?: string, businessStyle?: string
   ) => {
     const response = await fetch(getApiUrl(`/customers/${editingCustomer?.id}`), {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ customerId, name, contactNumber, active, loyaltyPoints, paymentTerms, address, billingAddress, discount, creditLimit, priceLevelId }),
+      body: JSON.stringify({ customerId, name, contactNumber, active, loyaltyPoints, paymentTerms, address, billingAddress, discount, creditLimit, priceLevelId, tin, businessStyle }),
     });
     if (!response.ok) throw new Error('Failed to update customer');
     setEditingCustomer(null);
