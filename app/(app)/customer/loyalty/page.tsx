@@ -40,6 +40,7 @@ import {
 import type { Customer } from '@/lib/types';
 import { format } from 'date-fns';
 import { getApiUrl } from '@/lib/api-config';
+import { matchesCustomerSearch } from '@/lib/customer-search';
 import { AdjustPointsDialog } from './adjust-points-dialog';
 import { LoyaltySettingsDialog } from './loyalty-settings-dialog';
 import { AddLoyaltyCardDialog } from './add-loyalty-card-dialog';
@@ -240,8 +241,7 @@ export default function CustomerLoyaltyPage() {
 
   const filteredCustomers = useMemo(() => {
     if (!searchTerm) return customers;
-    const term = searchTerm.toLowerCase();
-    return customers.filter(c => c.name.toLowerCase().includes(term) || c.contact_number.includes(term));
+    return customers.filter(c => matchesCustomerSearch(searchTerm, c.name, c.contact_number));
   }, [customers, searchTerm]);
 
   // Reset to page 1 when search term changes
@@ -251,6 +251,12 @@ export default function CustomerLoyaltyPage() {
 
   // Calculate pagination
   const totalPages = Math.ceil(filteredCustomers.length / pageSize);
+
+  // Deleting the only card on the last page would otherwise leave an empty page.
+  useEffect(() => {
+    if (totalPages > 0 && currentPage > totalPages) setCurrentPage(totalPages);
+  }, [currentPage, totalPages]);
+
   const startIndex = (currentPage - 1) * pageSize;
   const endIndex = startIndex + pageSize;
   const paginatedCustomers = filteredCustomers.slice(startIndex, endIndex);

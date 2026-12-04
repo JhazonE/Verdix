@@ -34,6 +34,7 @@ export function useMembershipPayment({ isOpen, initialCustomer, userId, shiftId,
 
   const [rfidCode, setRfidCode] = useState('');
   const [pointSetting, setPointSetting] = useState('');
+  const [pointSettings, setPointSettings] = useState<{ id: string; description: string }[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card'>('cash');
   const [amountTendered, setAmountTendered] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -69,17 +70,29 @@ export function useMembershipPayment({ isOpen, initialCustomer, userId, shiftId,
     }
   }, []);
 
+  const fetchPointSettings = useCallback(async () => {
+    try {
+      const res = await fetch(getApiUrl('/loyalty-settings'));
+      if (!res.ok) return;
+      const result = await res.json();
+      if (result.success) setPointSettings(result.data);
+    } catch (e) {
+      console.error('Failed to load point settings:', e);
+    }
+  }, []);
+
   // On open: load settings + customers, reset the form, pre-select initial customer.
   useEffect(() => {
     if (!isOpen) return;
     fetchSettings();
     fetchCustomers();
+    fetchPointSettings();
     setRfidCode('');
     setPointSetting('');
     setPaymentMethod('cash');
     setAmountTendered('');
     setSelectedCustomerId(initialCustomerRef.current?.id ?? '');
-  }, [isOpen, fetchSettings, fetchCustomers]);
+  }, [isOpen, fetchSettings, fetchCustomers, fetchPointSettings]);
 
   // When the selected customer changes, look up their loyalty card.
   useEffect(() => {
@@ -150,7 +163,7 @@ export function useMembershipPayment({ isOpen, initialCustomer, userId, shiftId,
     existingCard, isCardLoading,
     fee, durationMonths,
     rfidCode, setRfidCode,
-    pointSetting, setPointSetting,
+    pointSetting, setPointSetting, pointSettings,
     paymentMethod, setPaymentMethod,
     amountTendered, setAmountTendered,
     isSubmitting,

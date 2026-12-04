@@ -3,6 +3,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { getApiUrl } from '@/lib/api-config';
+import { matchesCustomerSearch } from '@/lib/customer-search';
 
 export interface CustomerWithBalance {
   id: string;
@@ -53,10 +54,7 @@ export function useCustomerBalances() {
 
   const filteredCustomers = useMemo(() => {
     if (!searchTerm) return customersWithBalances;
-    const term = searchTerm.toLowerCase();
-    return customersWithBalances.filter(c =>
-      c.name.toLowerCase().includes(term) || c.contactNumber.includes(term)
-    );
+    return customersWithBalances.filter(c => matchesCustomerSearch(searchTerm, c.name, c.contactNumber));
   }, [customersWithBalances, searchTerm]);
 
   return {

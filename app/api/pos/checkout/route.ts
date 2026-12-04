@@ -17,6 +17,7 @@ import { buyerFromCustomer, hasBuyerDetails, normalizeBuyer } from '@/lib/buyer'
 import { ensureBuyerColumns } from '@/lib/ensure-buyer-columns';
 import { lineMoney, cartTotal } from '@/lib/line-money';
 import { lockCartProducts } from '@/lib/pos/checkout-cart-lock';
+import { findPointsToAward } from '@/lib/pos/loyalty-earning';
 
 // Cached per process — the columns can't disappear once ensured, so don't pay
 // an INFORMATION_SCHEMA round trip on every checkout.
@@ -149,15 +150,11 @@ export async function POST(request: NextRequest) {
     // Written after the commit, without holding up the till.
     let sold: { saleId: string; description: string } | null = null;
     const response = await withTransaction(async (connection) => {
-      // Fetch Loyalty & Training Mode Settings
-      const [loyaltyRows]: any = await connection.query(
-        'SELECT * FROM loyalty_points_settings LIMIT 1'
-      );
+      // Fetch Training Mode Settings
       const [posSettingsRows]: any = await connection.query(
         'SELECT is_training_mode, vat_registration FROM pos_settings LIMIT 1'
       );
 
-      const loyaltySettings = loyaltyRows || [];
       const isTrainingMode = posSettingsRows?.[0]?.is_training_mode || false;
       // A non-VAT-registered store cannot charge output VAT. This is the figure that gets
       // persisted and later read back by Z-readings and BIR reports, so the gate has to be
@@ -796,81 +793,40 @@ export async function POST(request: NextRequest) {
           );
       }
 
-      // 8. Loyalty Points Awarding - ONLY if no points were redeemed
+      // 8. Loyalty Points Awarding - ONLY if no points were redeemed, and only
+      // for a customer whose loyalty card has a Point Setting assigned.
       let totalPointsEarned = 0;
       if (
-        loyaltySettings && 
-        loyaltySettings.length > 0 && 
-        customer && 
+        customer &&
         customer.id !== 'walk-in' &&
         pointsUsedValue === 0 // Skip if points were redeemed
       ) {
-          // Adjust eligible amount
-          const finalEligibleAmount = eligiblePointsAmount;
-          
-          if (finalEligibleAmount > 0) {
-              const settings = loyaltySettings[0];
-          // Calculate points: (Eligible Amount / Amount Threshold) * Equivalent Points
-          // Defaulting to 0 if settings are missing to avoid NaN
-          const threshold = parseFloat(settings.amount) || 0;
-          const equivalent = parseFloat(settings.equivalent) || 0;
-          
-          console.log('Loyalty Debug:', { eligiblePointsAmount, threshold, equivalent, settings });
+          const award = await findPointsToAward(connection, customer.id, eligiblePointsAmount);
+          if (award) {
+              totalPointsEarned = award.points;
+              await connection.query(
+                  'UPDATE customer_loyalty SET current_points = current_points + ?, updated_at = NOW() WHERE id = ?',
+                  [award.points, award.loyaltyId]
+              );
 
-          if (threshold > 0 && equivalent > 0) {
-              const pointsEarned = Math.floor(finalEligibleAmount / threshold) * equivalent;
-              console.log('Points Earned Calculated:', pointsEarned, 'on basis:', finalEligibleAmount);
+              // Record history
+              const historyId = `PH-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
+              await connection.query(`
+                  INSERT INTO point_history (
+                      id, customer_loyalty_id, transaction_type, points,
+                      reason, transaction_reference, created_at
+                  ) VALUES (?, ?, 'purchase', ?, ?, ?, NOW())
+              `, [
+                  historyId,
+                  award.loyaltyId,
+                  award.points,
+                  `Earned from Sale ${saleId}`,
+                  saleId
+              ]);
 
-              if (pointsEarned > 0) {
-                  totalPointsEarned = pointsEarned;
-                  // Check for existing loyalty record
-                  const [loyaltyRecord]: any = await connection.query(
-                      'SELECT id, current_points FROM customer_loyalty WHERE customer_id = ? LIMIT 1',
-                      [customer.id]
-                  );
-
-                  let loyaltyId = '';
-                  let previousPoints = 0;
-
-                  if (loyaltyRecord && loyaltyRecord.length > 0) {
-                       loyaltyId = loyaltyRecord[0].id;
-                       previousPoints = loyaltyRecord[0].current_points;
-                       
-                       // Update existing
-                       await connection.query(
-                           'UPDATE customer_loyalty SET current_points = current_points + ?, updated_at = NOW() WHERE id = ?',
-                           [pointsEarned, loyaltyId]
-                       );
-                  } else {
-                       // Create new
-                       loyaltyId = `LOY-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
-                       await connection.query(
-                           'INSERT INTO customer_loyalty (id, customer_id, current_points, created_at, updated_at) VALUES (?, ?, ?, NOW(), NOW())',
-                           [loyaltyId, customer.id, pointsEarned]
-                       );
-                  }
-
-                  // Record history
-                  const historyId = `PH-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
-                  await connection.query(`
-                      INSERT INTO point_history (
-                          id, customer_loyalty_id, transaction_type, points, 
-                          reason, transaction_reference, created_at
-                      ) VALUES (?, ?, 'purchase', ?, ?, ?, NOW())
-                  `, [
-                      historyId,
-                      loyaltyId,
-                      pointsEarned,
-                      `Earned from Sale ${saleId}`,
-                      saleId
-                  ]);
-                  
-                  // Log debug
-                  console.log(`Awarded ${pointsEarned} points to customer ${customer.id} for sale ${saleId}`);
-              }
+              console.log(`Awarded ${award.points} points to customer ${customer.id} for sale ${saleId}`);
           }
       }
-  }
 
       // 8. Log successful payment
       await connection.query(`

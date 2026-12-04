@@ -7,7 +7,10 @@ export async function GET(request: NextRequest) {
   try {
     console.log('GET /api/customer-loyalty called');
     const { searchParams } = new URL(request.url);
-    const limit = parseInt(searchParams.get('limit') || '10');
+    // No `limit` means every card: the Customer Loyalty page searches and
+    // paginates in the browser, so a default cap silently hides older cards.
+    const limitParam = searchParams.get('limit');
+    const limit = limitParam ? parseInt(limitParam) : null;
     const offset = parseInt(searchParams.get('offset') || '0');
     const search = searchParams.get('search');
     const customerId = searchParams.get('customerId');
@@ -42,12 +45,14 @@ export async function GET(request: NextRequest) {
       params.push(customerId);
     }
 
-    sql += ' ORDER BY cl.created_at DESC LIMIT ? OFFSET ?';
-    params.push(limit, offset);
+    sql += ' ORDER BY cl.created_at DESC';
+    if (limit !== null) {
+      sql += ' LIMIT ? OFFSET ?';
+      params.push(limit, offset);
+    }
 
     console.log('Executing query:', sql, params);
     const customersRaw: any[] = await query(sql, params);
-    console.log('Query result:', customersRaw);
 
     // Add isExpired flag
     const customers = customersRaw.map(c => ({
@@ -80,7 +85,7 @@ export async function GET(request: NextRequest) {
         total,
         limit,
         offset,
-        hasMore: offset + limit < total
+        hasMore: limit !== null && offset + limit < total
       },
       timestamp: new Date().toISOString()
     });

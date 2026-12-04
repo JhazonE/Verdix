@@ -44,7 +44,7 @@ export function MembershipPaymentDialog({
     existingCard, isCardLoading,
     fee, durationMonths,
     rfidCode, setRfidCode,
-    pointSetting, setPointSetting,
+    pointSetting, setPointSetting, pointSettings,
     paymentMethod, setPaymentMethod,
     amountTendered, setAmountTendered,
     isSubmitting,
@@ -154,8 +154,16 @@ export function MembershipPaymentDialog({
                 <Input id="mbr-rfid" placeholder="Scan or type RFID / card number" value={rfidCode} onChange={(e) => setRfidCode(e.target.value)} autoFocus />
               </div>
               <div className="grid gap-1.5">
-                <Label htmlFor="mbr-point">Point Setting (optional)</Label>
-                <Input id="mbr-point" placeholder="e.g. default" value={pointSetting} onChange={(e) => setPointSetting(e.target.value)} />
+                <Label htmlFor="mbr-point">Point Setting</Label>
+                <Select value={pointSetting} onValueChange={setPointSetting}>
+                  <SelectTrigger id="mbr-point"><SelectValue placeholder="Select point setting" /></SelectTrigger>
+                  <SelectContent>
+                    {pointSettings.map((s) => (
+                      <SelectItem key={s.id} value={s.description}>{s.description}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">Without a point setting this card earns no points.</p>
               </div>
             </div>
           )}

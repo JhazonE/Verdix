@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { query } from '../../../../lib/mysql';
+import { query, withTransaction } from '../../../../lib/mysql';
 
 // PUT endpoint to update a loyalty setting
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -34,7 +34,22 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       WHERE id = ?
     `;
 
-    const result = await query(sql, [description, base || 0, amount || 0, equivalent || 0, id]);
+    // Cards point at a setting by its description, and a card whose setting
+    // cannot be found earns nothing — so a rename has to carry them along.
+    const result = await withTransaction(async (connection) => {
+      const [before]: any = await connection.query(
+        'SELECT description FROM loyalty_points_settings WHERE id = ? FOR UPDATE',
+        [id]
+      );
+      const [updated]: any = await connection.query(sql, [description, base || 0, amount || 0, equivalent || 0, id]);
+      if (before.length > 0 && before[0].description !== description) {
+        await connection.query(
+          'UPDATE customer_loyalty SET point_setting = ? WHERE point_setting = ?',
+          [description, before[0].description]
+        );
+      }
+      return updated;
+    });
 
     if (result.affectedRows === 0) {
       return NextResponse.json(

@@ -176,12 +176,15 @@ import './selling-unit-autoprice-adopt-saved.test';
 import './warehouse-filter-accepts-name.test';
 import './picked-level-survives-repricing.test';
 import './pool-limit-floor.test';
+import './customer-search.test';
 // DB-backed: each inserts its own uniquely-keyed rows and removes them (or
 // rolls back) in a finally block, so they leave the database as they found it.
 import './concurrent-checkout-deadlock.test';
 import './concurrent-product-edit.test';
 import './concurrent-stock-race.test';
 import './unit-of-measure-cascade.test';
+import './customer-loyalty-list.test';
+import './loyalty-earning.test';
 // Creates and drops its own throwaway database rather than touching DB_NAME.
 import './base-unit-backfill-price.test';
 //
