@@ -19,7 +19,7 @@
 ; Build:  "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=x.y.z preflight.iss
 
 #ifndef AppVersion
-  #define AppVersion "1.20.17"
+  #define AppVersion "1.20.18"
 #endif
 
 [Setup]
