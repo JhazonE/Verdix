@@ -152,8 +152,13 @@ export class XReadingGenerator {
                 [
                     ['Beg. SI #:', minSaleId || '000000'],
                     ['End. SI #:', maxSaleId || '000000'],
-                    ['Beg. OR #:', minSaleOrId || 'OR-000000'],
-                    ['End. OR #:', maxSaleOrId || 'OR-000000']
+                    // OR lines only for Official Receipts filed before OR issuance stopped.
+                    ...((minSaleOrId || maxSaleOrId)
+                        ? [
+                            ['Beg. OR #:', minSaleOrId || 'OR-000000'],
+                            ['End. OR #:', maxSaleOrId || 'OR-000000'],
+                        ]
+                        : []),
                 ]
             )
             .newline()

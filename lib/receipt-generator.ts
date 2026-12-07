@@ -677,16 +677,23 @@ export class ReceiptGenerator {
         // Mirrors: second section block (no separator from date section, just margin)
         enc.line(row('Beg. SI #:',        stripLead(data.minSaleId)));
         enc.line(row('End. SI #:',        stripLead(data.maxSaleId)));
-        enc.line(row('Beg. OR #:',        stripLead(data.minSaleOrId || 'OR-000000')));
-        enc.line(row('End. OR #:',        stripLead(data.maxSaleOrId || 'OR-000000')));
+        // OR lines only for Official Receipts filed before OR issuance stopped.
+        if (data.minSaleOrId || data.maxSaleOrId) {
+            enc.line(row('Beg. OR #:',        stripLead(data.minSaleOrId || 'OR-000000')));
+            enc.line(row('End. OR #:',        stripLead(data.maxSaleOrId || 'OR-000000')));
+        }
         enc.line(row('Beg. VOID #:',      stripLead(data.minVoidId)));
         enc.line(row('End. VOID #:',      stripLead(data.maxVoidId)));
-        enc.line(row('Beg. VOID OR #:',   stripLead(data.minVoidOrId || 'OR-000000')));
-        enc.line(row('End. VOID OR #:',   stripLead(data.maxVoidOrId || 'OR-000000')));
+        if (data.minVoidOrId || data.maxVoidOrId) {
+            enc.line(row('Beg. VOID OR #:',   stripLead(data.minVoidOrId || 'OR-000000')));
+            enc.line(row('End. VOID OR #:',   stripLead(data.maxVoidOrId || 'OR-000000')));
+        }
         enc.line(row('Beg. RETURN #:',    stripLead(data.minReturnId || '0')));
         enc.line(row('End. RETURN #:',    stripLead(data.maxReturnId || '0')));
-        enc.line(row('Beg. RETURN OR #:', stripLead(data.minReturnOrId || 'OR-000000')));
-        enc.line(row('End. RETURN OR #:', stripLead(data.maxReturnOrId || 'OR-000000')));
+        if (data.minReturnOrId || data.maxReturnOrId) {
+            enc.line(row('Beg. RETURN OR #:', stripLead(data.minReturnOrId || 'OR-000000')));
+            enc.line(row('End. RETURN OR #:', stripLead(data.maxReturnOrId || 'OR-000000')));
+        }
         enc.line(row('Reset Counter No.', stripLead(data.resetCounter)));
         enc.line(row('Z Counter No. :',   stripLead(data.zCounter)));
 

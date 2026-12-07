@@ -60,8 +60,8 @@ assert.ok(printed.includes('000100') && printed.includes('OR-000010'), 'SI and O
 const { minSaleOrId, maxSaleOrId, ...withoutOr } = xData;
 
 const noOrPrinted = decode(gen.generate(withoutOr));
-assert.ok(noOrPrinted.includes('Beg. OR #:'), 'OR label still prints even when OR fields are absent');
-assert.ok(noOrPrinted.includes('OR-000000'), 'defaults absent OR fields to OR-000000, not bare 000000');
+assert.ok(!noOrPrinted.includes('OR #:'), 'no OR lines print when the period has no Official Receipts');
+assert.ok(!noOrPrinted.includes('OR-000000'), 'no OR-000000 placeholder is printed');
 assert.ok(noOrPrinted.includes('Beg. SI #:') && noOrPrinted.includes('000100'), 'SI range still prints unaffected when OR fields are absent');
 
 console.log('✓ x-reading-or-range');

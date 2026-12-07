@@ -127,8 +127,9 @@ const zWithoutOrRangesHtml = renderToStaticMarkup(
     businessSettings: null,
   }),
 );
-// When OR fields are missing, defaults should be 'OR-000000'
+// When OR fields are missing (OR issuance stopped), no OR lines render
 const defaultOrCount = (zWithoutOrRangesHtml.match(/OR-000000/g) || []).length;
-assert.ok(defaultOrCount >= 6, `Z-reading preview renders default OR-000000 at least 6 times (got ${defaultOrCount})`);
+assert.equal(defaultOrCount, 0, `Z-reading preview renders no OR-000000 placeholder (got ${defaultOrCount})`);
+assert.ok(!zWithoutOrRangesHtml.includes('OR #:'), 'Z-reading preview renders no OR lines');
 
 console.log('✓ reprint-watermark-browser (ZReadingPreview OR-range defaults)');

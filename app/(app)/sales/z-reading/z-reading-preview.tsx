@@ -222,6 +222,7 @@ export const ZReadingPreview = React.forwardRef<HTMLDivElement, ZReadingPreviewP
           <span>End. SI #:</span>
           <span>{maxSi}</span>
         </div>
+        {(data.minSaleOrId || data.maxSaleOrId) && (<>
         <div style={styles.row}>
           <span>Beg. OR #:</span>
           <span>{minSiOr}</span>
@@ -230,6 +231,7 @@ export const ZReadingPreview = React.forwardRef<HTMLDivElement, ZReadingPreviewP
           <span>End. OR #:</span>
           <span>{maxSiOr}</span>
         </div>
+        </>)}
         <div style={styles.row}>
           <span>Beg. VOID #:</span>
           <span>{minVoid}</span>
@@ -238,6 +240,7 @@ export const ZReadingPreview = React.forwardRef<HTMLDivElement, ZReadingPreviewP
           <span>End. VOID #:</span>
           <span>{maxVoid}</span>
         </div>
+        {(data.minVoidOrId || data.maxVoidOrId) && (<>
         <div style={styles.row}>
           <span>Beg. VOID OR #:</span>
           <span>{minVoidOr}</span>
@@ -246,6 +249,7 @@ export const ZReadingPreview = React.forwardRef<HTMLDivElement, ZReadingPreviewP
           <span>End. VOID OR #:</span>
           <span>{maxVoidOr}</span>
         </div>
+        </>)}
          <div style={styles.row}>
           <span>Beg. RETURN #:</span>
           <span>{minReturn}</span>
@@ -254,6 +258,7 @@ export const ZReadingPreview = React.forwardRef<HTMLDivElement, ZReadingPreviewP
           <span>End. RETURN #:</span>
           <span>{maxReturn}</span>
         </div>
+        {(data.minReturnOrId || data.maxReturnOrId) && (<>
         <div style={styles.row}>
           <span>Beg. RETURN OR #:</span>
           <span>{minReturnOr}</span>
@@ -262,6 +267,7 @@ export const ZReadingPreview = React.forwardRef<HTMLDivElement, ZReadingPreviewP
           <span>End. RETURN OR #:</span>
           <span>{maxReturnOr}</span>
         </div>
+        </>)}
          <div style={styles.row}>
           <span>Reset Counter No.</span>
           <span>{data.resetCounter || 0}</span>

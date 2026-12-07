@@ -175,6 +175,7 @@ export function XReadingPreview({ data, printerFormat = '58mm', businessSettings
           <span>End. SI #:</span>
           <span>{data.maxSaleId || '000000'}</span>
         </div>
+        {(data.minSaleOrId || data.maxSaleOrId) && (<>
         <div style={styles.row}>
           <span>Beg. OR #:</span>
           <span>{data.minSaleOrId || 'OR-000000'}</span>
@@ -183,6 +184,7 @@ export function XReadingPreview({ data, printerFormat = '58mm', businessSettings
           <span>End. OR #:</span>
           <span>{data.maxSaleOrId || 'OR-000000'}</span>
         </div>
+        </>)}
         <div style={styles.row}>
             <span>Opening Fund:</span>
             <span>{formatCurrency(data.startingCash)}</span>

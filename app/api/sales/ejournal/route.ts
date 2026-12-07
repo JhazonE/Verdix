@@ -143,8 +143,12 @@ export async function GET(request: NextRequest) {
     content += `${bar}\n`;
     content += `Beginning SI#            : ${beginSI}\n`;
     content += `Ending SI#               : ${endSI}\n`;
-    content += `Beginning OR#            : ${beginOR}\n`;
-    content += `Ending OR#               : ${endOR}\n`;
+    // Official Receipts are no longer issued; list a range only when the day
+    // holds ones filed earlier.
+    if (orNumbers.length) {
+      content += `Beginning OR#            : ${beginOR}\n`;
+      content += `Ending OR#               : ${endOR}\n`;
+    }
     content += `No. of Sales Invoices    : ${validTxns.length}\n`;
     content += `Voided / Cancelled       : ${voidTxns.length}\n`;
     content += `\n`;

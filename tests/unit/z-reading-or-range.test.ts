@@ -95,11 +95,11 @@ for (const label of ['Beg. OR #:', 'End. OR #:', 'Beg. VOID OR #:', 'End. VOID O
 const { minSaleOrId, maxSaleOrId, minVoidOrId, maxVoidOrId, minReturnOrId, maxReturnOrId, ...withoutOr } = zData;
 
 const noOrPrinted = decode(receiptGen.generateZReadingReceipt(withoutOr, null));
-assert.ok(noOrPrinted.includes('Beg. OR #:'), 'OR label still prints even when OR fields are absent');
-assert.ok(noOrPrinted.includes('OR-000000'), 'ESC/POS path defaults absent OR fields to OR-000000, not bare 000000');
+assert.ok(!noOrPrinted.includes('OR #:'), 'no OR lines print when the period has no Official Receipts');
+assert.ok(!noOrPrinted.includes('OR-000000'), 'ESC/POS path prints no OR-000000 placeholder');
 
 const noOrBrowserPrinted = decode(browserGen.generate(withoutOr, null));
-assert.ok(noOrBrowserPrinted.includes('Beg. OR #:'), 'browser path: OR label still prints even when OR fields are absent');
-assert.ok(noOrBrowserPrinted.includes('OR-000000'), 'browser path defaults absent OR fields to OR-000000, not bare 000000');
+assert.ok(!noOrBrowserPrinted.includes('OR #:'), 'browser path: no OR lines print when the period has no Official Receipts');
+assert.ok(!noOrBrowserPrinted.includes('OR-000000'), 'browser path prints no OR-000000 placeholder');
 
 console.log('✓ z-reading-or-range');
