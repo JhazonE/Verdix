@@ -354,8 +354,12 @@ test.describe('POST /api/sales/exchanges — drawer, tender and training mode', 
     const x = await readXReading(request);
     expect(x.cashSales).toBe(0);
     expect(x.cashInDrawer).toBe(STARTING_CASH);
-    // The replacement is still a real ₱50 sale, paid by the returned item's value.
-    expect(x.netSales).toBe(50);
+    // The replacement is still a real ₱50 sale, paid by the returned item's value —
+    // and the return it was paid with is deducted, so net is sales less returns
+    // (lib/reading-totals.ts), not the ₱50 this once expected.
+    expect(x.grossSales).toBe(50);
+    expect(x.returns).toBe(50);
+    expect(x.netSales).toBe(0);
     const credit = x.paymentMethods.find((p: any) => p.name === 'EXCHANGE CREDIT');
     expect(credit?.amount).toBe(50);
 
