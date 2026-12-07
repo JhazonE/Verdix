@@ -2,7 +2,7 @@ import { writeAudit } from '@/lib/audit-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { withTransaction, query } from '@/lib/mysql';
 import { isTerminalLockedSameDay, SHIFT_START_BLOCKED_MESSAGE } from '@/app/api/pos/checkout/terminal-lock-check';
-import { returnOnLiveSaleSql, merchandiseCreditSlipSql, VOIDED_SALE_STATUSES_SQL } from '@/lib/pos/return-scope';
+import { returnOnLiveSaleSql, merchandiseCreditSlipSql, slipHeldOutOfDrawer, VOIDED_SALE_STATUSES_SQL } from '@/lib/pos/return-scope';
 
 export async function GET(request: NextRequest) {
   try {
@@ -101,7 +101,8 @@ export async function GET(request: NextRequest) {
             ${returnOnLiveSaleSql('pt')}`,
         [shiftId]
       );
-      const merchandiseCreditSlip = parseFloat(slipRow?.total || 0);
+      // Capped at the cash sales: see slipHeldOutOfDrawer.
+      const merchandiseCreditSlip = slipHeldOutOfDrawer(parseFloat(slipRow?.total || 0), totalCashSales);
       const [voidRow]: any = await query(
         `SELECT COALESCE(SUM(st.total), 0) AS total, COUNT(*) AS n
            FROM pos_transactions pt

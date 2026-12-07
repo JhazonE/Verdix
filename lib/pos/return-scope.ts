@@ -49,3 +49,20 @@ export function returnOnLiveSaleSql(returnAlias = 'pt'): string {
 export function merchandiseCreditSlipSql(returnAlias = 'pt'): string {
   return `${returnAlias}.exchange_group_id IS NULL`;
 }
+
+/**
+ * How much of the slips to hold out of the expected cash.
+ *
+ * A slip is spent on a later purchase that the cashier rings up as cash, so the
+ * most that purchase can have added to the drawer's expected cash is the cash
+ * sales of the period. Holding out more than that — a slip issued but not yet
+ * spent, a return on a Charge or card sale, a return of an earlier day's sale —
+ * took the expected cash BELOW what the drawer could ever hold and printed a
+ * negative Expected Transfer. So the deduction never exceeds the cash sales (and
+ * never goes below zero).
+ */
+export function slipHeldOutOfDrawer(slipTotal: number, cashSales: number): number {
+  const slip = Math.max(0, Number(slipTotal) || 0);
+  const cap = Math.max(0, Number(cashSales) || 0);
+  return Math.round(Math.min(slip, cap) * 100) / 100;
+}

@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/mysql';
 import { format, startOfDay } from 'date-fns';
 import { readingTotals } from '@/lib/reading-totals';
-import { returnOnLiveSaleSql, merchandiseCreditSlipSql } from '@/lib/pos/return-scope';
+import { returnOnLiveSaleSql, merchandiseCreditSlipSql, slipHeldOutOfDrawer } from '@/lib/pos/return-scope';
 
 const safeParseFloat = (val: any): number => {
     if (val === null || val === undefined) return 0;
@@ -409,7 +409,7 @@ export async function GET(request: NextRequest) {
     const cashSales    = safeParseFloat(cashSalesObj?.amount);
     // A Merchandise Credit slip is spent later, so its value is held out of the
     // expected cash (the End Shift dialog does the same).
-    const cashInDrawer = startingCash + cashSales - merchandiseCreditSlip;
+    const cashInDrawer = startingCash + cashSales - slipHeldOutOfDrawer(merchandiseCreditSlip, cashSales);
 
     const data = {
         terminalId: isAllTerminals ? 'ALL TERMINALS' : terminalId,

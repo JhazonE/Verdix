@@ -5,7 +5,7 @@ import { format } from 'date-fns';
 import { saveEJournalFiles } from '@/lib/ejournal/ejournal-writer';
 import { ensureXReadingSnapshotColumn } from '@/lib/ensure-x-reading-snapshot';
 import { readingTotals } from '@/lib/reading-totals';
-import { returnOnLiveSaleSql, merchandiseCreditSlipSql } from '@/lib/pos/return-scope';
+import { returnOnLiveSaleSql, merchandiseCreditSlipSql, slipHeldOutOfDrawer } from '@/lib/pos/return-scope';
 
 // x_readings historically had its columns added ad-hoc via a one-off script
 // (scripts/update_reading_schemas.ts) rather than a numbered migration or an
@@ -441,7 +441,8 @@ export async function GET(request: NextRequest) {
         // startingCash + cashSales + membershipCash + deposits - pickups.
         // A Merchandise Credit slip is spent later, so its value is held out of
         // the expected cash — the same figure the End Shift dialog deducts.
-        const cashInDrawer = parseFloat(shift.starting_cash) + cashSales + membershipCash + cashDeposit - cashPickup - (parseFloat(shift.mc_slip_amount) || 0);
+        const mcSlipHeldOut = slipHeldOutOfDrawer(parseFloat(shift.mc_slip_amount) || 0, cashSales);
+        const cashInDrawer = parseFloat(shift.starting_cash) + cashSales + membershipCash + cashDeposit - cashPickup - mcSlipHeldOut;
         const overShort = parseFloat(shift.actual_cash) - cashInDrawer;
 
       return {
@@ -503,7 +504,7 @@ export async function GET(request: NextRequest) {
         cashDeposit: cashDeposit,
         cashPickup: cashPickup,
         // The slips held out of cashInDrawer, so the printed reading can show the line.
-        merchandiseCreditSlip: parseFloat(shift.mc_slip_amount) || 0,
+        merchandiseCreditSlip: mcSlipHeldOut,
         cashTransfers: cashTransferItemsByShift.get(rowKey) ?? [],
         overShort: overShort,
         cashDenominations: typeof shift.cash_denominations === 'string' 

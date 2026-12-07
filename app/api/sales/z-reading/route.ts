@@ -5,7 +5,7 @@ import { format } from 'date-fns';
 import { saveEJournalFiles } from '@/lib/ejournal/ejournal-writer';
 import { sendZReadingToStaLucia } from '@/lib/integrations/sta-lucia/send-z-reading';
 import { readingTotals } from '@/lib/reading-totals';
-import { returnOnLiveSaleSql, merchandiseCreditSlipSql } from '@/lib/pos/return-scope';
+import { returnOnLiveSaleSql, merchandiseCreditSlipSql, slipHeldOutOfDrawer } from '@/lib/pos/return-scope';
 import { safeParseFloat, safeInt, firstTransactionAt, loadFiledZReadings } from '@/lib/z-reading-filed';
 
 async function ensureZReadingsSchema() {
@@ -486,7 +486,7 @@ export async function GET(request: NextRequest) {
         // pickup report a phantom SHORT for exactly the amount picked up.
         // A Merchandise Credit slip is spent later, so its value is held out of
         // the expected cash (the End Shift dialog does the same).
-        const cashInDrawer = startingCash + cashSales + membershipCash + cashDeposit - cashPickup - merchandiseCreditSlip;
+        const cashInDrawer = startingCash + cashSales + membershipCash + cashDeposit - cashPickup - slipHeldOutOfDrawer(merchandiseCreditSlip, cashSales);
         const runningTotal = previousReading + finalNetSales;
 
         const paymentMethods = paymentResults.map((p: any) => ({
@@ -879,7 +879,7 @@ export async function POST(request: NextRequest) {
 
         // A pickup takes cash OUT of the drawer; a deposit puts cash in.
         // Omitting them made every period with a pickup report a phantom SHORT.
-        const cashInDrawer = startingCash + cashSales + cashDeposit - cashPickup - merchandiseCreditSlip;
+        const cashInDrawer = startingCash + cashSales + cashDeposit - cashPickup - slipHeldOutOfDrawer(merchandiseCreditSlip, cashSales);
 
         const paymentMethods = paymentResults.map((p: any) => ({ name: p.payment_method || 'Unknown', amount: parseFloat(p.amount) }));
         const [termResult] = await query(`SELECT min_number, serial_number, permit_no, accreditation_no, permit_date_issued, z_counter, reset_counter FROM pos_terminals WHERE id = ?`, [terminalId]) as any[];

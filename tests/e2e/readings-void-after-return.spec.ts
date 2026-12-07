@@ -246,4 +246,62 @@ test.describe('readings after a sale is returned and then voided', () => {
     expect(z.cashInDrawer, 'Z-reading agrees with End Shift').toBe(100);
     expect(o.cashInDrawer, 'Overall reading agrees with End Shift').toBe(100);
   });
+
+  test('a slip never takes the expected cash below what the cash sales could hold (no negative Expected Transfer)', async ({ request }) => {
+    await testQuery(
+      `INSERT INTO products (id, name, price, cost, stock, sku, availability, type)
+       VALUES (?, 'Void After Return', 100, 60, 50, 'SKU-VOID-AFTER-RETURN', 'Available', 'standard')`,
+      [PRODUCT_ID]
+    );
+    await testQuery(
+      `INSERT INTO product_selling_units (id, product_id, name, factor, cost, price, is_base)
+       VALUES ('psu-void-after-return', ?, 'Piece', 1, 60, 100, 1)`,
+      [PRODUCT_ID]
+    );
+    await testQuery(
+      `INSERT INTO inventory_batches
+         (id, product_id, received_date, quantity_in, quantity_remaining, unit_cost, selling_price, source_type)
+       VALUES ('batch-void-after-return', ?, CURDATE(), 50, 50, 60, 100, 'purchase')`,
+      [PRODUCT_ID]
+    );
+    await testQuery(
+      `INSERT INTO shifts (id, user_id, terminal_id, status, start_time, starting_cash)
+       VALUES (?, ?, ?, 'active', NOW(), 0)`,
+      [SHIFT_ID, ADMIN_UID, TERMINAL_ID]
+    );
+    await testQuery('DELETE FROM customers WHERE id = ?', ['CUST-CHARGE-RETURN']);
+    await testQuery("INSERT INTO customers (id, name, credit_limit) VALUES ('CUST-CHARGE-RETURN', 'Charge Return Customer', 0)");
+
+    // A Charge sale: no cash taken. Returning part of it issues a slip, but there
+    // is no cash sale for that slip to have been spent against.
+    const charge = await request.post('/api/pos/checkout', {
+      data: {
+        items: [{ id: PRODUCT_ID, name: 'Void After Return', quantity: 3, price: 100, discount: 0 }],
+        customer: { id: 'CUST-CHARGE-RETURN', name: 'Charge Return Customer' },
+        paymentMethod: 'Charge', totalDue: 300, subtotal: 300,
+        userId: ADMIN_UID, shiftId: SHIFT_ID, terminalId: TERMINAL_ID,
+        amountTendered: 0, change: 0, payments: [{ method: 'Charge', amount: 300 }],
+      },
+    });
+    const saleId = (await charge.json()).data.saleId as string;
+    await request.post('/api/sales/returns', {
+      data: {
+        saleId, items: [{ productId: PRODUCT_ID, productName: 'Void After Return', quantity: 1, price: 100 }],
+        terminalId: TERMINAL_ID, userId: ADMIN_UID, shiftId: SHIFT_ID, reason: 'Merchandise Credit',
+      },
+    });
+
+    const shift = (await (await request.get(`/api/pos/shifts?shiftId=${SHIFT_ID}`)).json()).data;
+    expect(shift.merchandiseCredit, 'the Merchandise Credit is still reported').toBe(100);
+    expect(shift.cashSales).toBe(0);
+    expect(shift.merchandiseCreditSlip, 'but nothing is held out of a drawer that took no cash').toBe(0);
+    expect(shift.expectedCash, 'Expected Transfer is never negative').toBe(0);
+
+    const today = new Date();
+    const ymd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const x = (await (await request.get(`/api/sales/x-reading?startDate=${ymd}&endDate=${ymd}`)).json()).data.find((r: any) => r.shiftId === SHIFT_ID);
+    expect(x.cashInDrawer, 'X-reading cash in drawer is not negative').toBe(0);
+    const z = (await (await request.get(`/api/sales/z-reading?mode=current&terminalId=${TERMINAL_ID}`)).json()).data[0];
+    expect(z.cashInDrawer, 'Z-reading cash in drawer is not negative').toBe(0);
+  });
 });

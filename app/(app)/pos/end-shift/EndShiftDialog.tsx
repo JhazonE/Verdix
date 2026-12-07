@@ -151,12 +151,6 @@ export function EndShiftDialog({ isOpen, onOpenChange, onShiftEnd, startingCash,
                   <span className="text-slate-500 dark:text-slate-400 text-sm">Cash Sales</span>
                   <span className="font-mono font-medium text-emerald-600 dark:text-emerald-400">+₱{fmt(cashSales)}</span>
                 </div>
-                {merchandiseCreditSlip > 0 && (
-                  <div className="flex justify-between items-center">
-                    <span className="text-slate-500 dark:text-slate-400 text-sm">Less: Merchandise Credit (slips)</span>
-                    <span className="font-mono font-medium text-red-600 dark:text-red-400">-₱{fmt(merchandiseCreditSlip)}</span>
-                  </div>
-                )}
                 {membershipCash > 0 && (
                   <div className="flex justify-between items-center">
                     <span className="text-slate-500 dark:text-slate-400 text-sm">Membership Fees (cash)</span>
@@ -210,13 +204,13 @@ export function EndShiftDialog({ isOpen, onOpenChange, onShiftEnd, startingCash,
                   <span className="text-base font-black font-mono dark:text-slate-100">₱{fmt(totalSales)}</span>
                 </div>
 
-                {/* Merchandise Credit returns and Post Voids, so the cashier sees what
-                    came off the sales. The slips are also held out of Expected Transfer
-                    above (they are spent later); a voided sale is already left out of the
-                    totals, so Post Void is for reference only. */}
+                {/* Sales summary: what Merchandise Credit took off, and Post Void for
+                    reference. Amounts are shown plain (the "Less:" label already says they
+                    come off). The slips are held out of Expected Transfer above — that is
+                    explained by the note below rather than repeated as another line. */}
                 <div className="flex justify-between items-center">
                   <span className="text-slate-500 dark:text-slate-400 text-sm">Less: Merchandise Credit</span>
-                  <span className="font-mono font-medium text-red-600 dark:text-red-400">-₱{fmt(merchandiseCredit)}</span>
+                  <span className="font-mono font-medium text-red-600 dark:text-red-400">₱{fmt(merchandiseCredit)}</span>
                 </div>
                 <div className="flex justify-between items-center py-1">
                   <span className="text-slate-800 dark:text-slate-100 font-bold uppercase text-xs tracking-widest">Net Sales</span>
@@ -227,7 +221,7 @@ export function EndShiftDialog({ isOpen, onOpenChange, onShiftEnd, startingCash,
                   <span className="font-mono font-medium text-red-600 dark:text-red-400">₱{fmt(postVoid)}</span>
                 </div>
                 <p className="text-[11px] text-slate-400 dark:text-slate-500 italic">
-                  Post Void is already left out of the sales above. Merchandise Credit slips are held out of Expected Transfer; an exchange is not.
+                  Expected Transfer already has the Merchandise Credit slips taken out (an exchange is not). Post Void is already left out of the sales above.
                 </p>
 
                 <div className="rounded-xl bg-slate-900 text-slate-50 p-5 mt-2 shadow-lg">
