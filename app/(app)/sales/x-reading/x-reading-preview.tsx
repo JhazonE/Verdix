@@ -36,6 +36,7 @@ export type XReadingData = {
   }>;
   cashDeposit?: number;
   cashPickup?: number;
+  merchandiseCreditSlip?: number;
   cashTransfers?: CashTransferLine[];
   cashCountTotal?: number;
   overShort?: number;
@@ -329,6 +330,15 @@ export function XReadingPreview({ data, printerFormat = '58mm', businessSettings
            <span>{formatCurrency(data.cashPickup || 0)}</span>
          </div>
 
+         {/* A Merchandise Credit slip is held out of Cash In Drawer (it is spent
+             later), so the line is shown or the figures above would not foot. */}
+         {(data.merchandiseCreditSlip ?? 0) > 0 && (
+           <div style={styles.row}>
+             <span>Less Merch. Credit:</span>
+             <span>{formatCurrency(data.merchandiseCreditSlip || 0)}</span>
+           </div>
+         )}
+
          <div style={{ ...styles.row, ...styles.bold, marginTop: '2px' }}>
              <span>Payments Received:</span>
             <span>{formatCurrency((data.paymentMethods || []).reduce((acc, m) => acc + m.amount, 0))}</span>
@@ -349,7 +359,17 @@ export function XReadingPreview({ data, printerFormat = '58mm', businessSettings
              </div>
          ))}
          {(!data.cashDenominations || data.cashDenominations.length === 0) && (
-             <div style={{ ...styles.center, fontStyle: 'italic', fontSize: '10px' }}>No denomination data</div>
+             (data.cashCountTotal ?? 0) > 0 ? (
+               // Counted as one exact figure: there is no breakdown to list, but the
+               // amount counted must still appear or the SHORT/OVER has nothing to
+               // be measured against.
+               <div style={styles.row}>
+                 <span>Counted (exact amount)</span>
+                 <span>{formatCurrency(data.cashCountTotal || 0)}</span>
+               </div>
+             ) : (
+               <div style={{ ...styles.center, fontStyle: 'italic', fontSize: '10px' }}>No denomination data</div>
+             )
          )}
       </div>
 

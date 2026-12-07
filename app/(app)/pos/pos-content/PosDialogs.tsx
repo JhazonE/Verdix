@@ -193,6 +193,9 @@ export function PosDialogs(pos: Props) {
         cashSales={pos.cashSales}
         otherPaymentMethods={pos.otherPaymentMethods}
         membershipCash={pos.membershipCash}
+        merchandiseCredit={pos.merchandiseCredit}
+        merchandiseCreditSlip={pos.merchandiseCreditSlip}
+        postVoid={pos.postVoid}
         cashIn={pos.cashDeposits}
         cashOut={pos.cashPickups}
         onShiftEnd={pos.handleConfirmEndShift}

@@ -150,6 +150,9 @@ export function usePOS() {
   const [cashSales, setCashSales] = useState(0);
   const [otherPaymentMethods, setOtherPaymentMethods] = useState<{ name: string; amount: number }[]>([]);
   const [membershipCash, setMembershipCash] = useState(0);
+  const [merchandiseCredit, setMerchandiseCredit] = useState(0);
+  const [merchandiseCreditSlip, setMerchandiseCreditSlip] = useState(0);
+  const [postVoid, setPostVoid] = useState(0);
   const [isPosLoggedIn, setIsPosLoggedIn] = useState(false);
   const [isCustomerSelectOpen, setIsCustomerSelectOpen] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(WALK_IN_CUSTOMER);
@@ -1540,6 +1543,9 @@ export function usePOS() {
         setCashSales(result.data.cashSales);
         setOtherPaymentMethods(result.data.otherPaymentMethods ?? []);
         setMembershipCash(result.data.membershipCash ?? 0);
+        setMerchandiseCredit(result.data.merchandiseCredit ?? 0);
+        setMerchandiseCreditSlip(result.data.merchandiseCreditSlip ?? 0);
+        setPostVoid(result.data.postVoid ?? 0);
         setCashDeposits(result.data.cashDeposits);
         setCashPickups(result.data.cashPickups);
       }
@@ -1983,7 +1989,7 @@ export function usePOS() {
     isCashCountAuthOpen, setIsCashCountAuthOpen,
     cashCountAuthCredentials,
     isEndShiftOpen, setIsEndShiftOpen,
-    startingCash, cashSales, otherPaymentMethods, membershipCash, cashDeposits, cashPickups,
+    startingCash, cashSales, otherPaymentMethods, membershipCash, merchandiseCredit, merchandiseCreditSlip, postVoid, cashDeposits, cashPickups,
     isCashTransferOpen, setIsCashTransferOpen,
     isCashTransferPreAuthOpen, setIsCashTransferPreAuthOpen,
     handleOpenCashTransfer,

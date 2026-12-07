@@ -2,6 +2,7 @@ import { writeAudit } from '@/lib/audit-log';
 import { NextRequest, NextResponse } from 'next/server';
 import { withTransaction, query } from '@/lib/mysql';
 import { isTerminalLockedSameDay, SHIFT_START_BLOCKED_MESSAGE } from '@/app/api/pos/checkout/terminal-lock-check';
+import { returnOnLiveSaleSql, merchandiseCreditSlipSql, VOIDED_SALE_STATUSES_SQL } from '@/lib/pos/return-scope';
 
 export async function GET(request: NextRequest) {
   try {
@@ -77,6 +78,39 @@ export async function GET(request: NextRequest) {
         .filter((p: any) => p.name?.toUpperCase() !== 'CASH')
         .map((p: any) => ({ name: p.name || 'Unknown', amount: parseFloat(p.amount || 0) }));
 
+      // Merchandise Credit returns and Post Voids of this shift, for the End
+      // Shift summary. A voided sale is already left out of the tender totals
+      // above, so Post Void is informational; a Merchandise Credit slip is held
+      // out of expectedCash below.
+      // Returns are stored negative (hence ABS) and skip a sale that was later
+      // voided, which the void already took off in full (lib/pos/return-scope.ts).
+      const [mcRow]: any = await query(
+        `SELECT COALESCE(ABS(SUM(pt.total_amount)), 0) AS total, COUNT(*) AS n
+           FROM pos_transactions pt
+          WHERE pt.shift_id = ? AND pt.transaction_type = 'return' AND pt.is_training = 0
+            ${returnOnLiveSaleSql('pt')}`,
+        [shiftId]
+      );
+      // The part of it that is a slip (not an exchange leg): this one IS held
+      // back out of the expected drawer cash. See merchandiseCreditSlipSql.
+      const [slipRow]: any = await query(
+        `SELECT COALESCE(ABS(SUM(pt.total_amount)), 0) AS total
+           FROM pos_transactions pt
+          WHERE pt.shift_id = ? AND pt.transaction_type = 'return' AND pt.is_training = 0
+            AND ${merchandiseCreditSlipSql('pt')}
+            ${returnOnLiveSaleSql('pt')}`,
+        [shiftId]
+      );
+      const merchandiseCreditSlip = parseFloat(slipRow?.total || 0);
+      const [voidRow]: any = await query(
+        `SELECT COALESCE(SUM(st.total), 0) AS total, COUNT(*) AS n
+           FROM pos_transactions pt
+           JOIN sales_transactions st ON st.id = pt.sale_id
+          WHERE pt.shift_id = ? AND pt.transaction_type = 'sale' AND pt.is_training = 0
+            AND st.status IN (${VOIDED_SALE_STATUSES_SQL})`,
+        [shiftId]
+      );
+
       // 3. Get Cash Transfers
       const transfersResult = await query(
         `SELECT 
@@ -108,9 +142,16 @@ export async function GET(request: NextRequest) {
           cashSales: totalCashSales,
           otherPaymentMethods,
           membershipCash,
+          merchandiseCredit: parseFloat(mcRow?.total || 0),
+          merchandiseCreditSlip,
+          merchandiseCreditCount: parseInt(mcRow?.n || 0, 10),
+          postVoid: parseFloat(voidRow?.total || 0),
+          postVoidCount: parseInt(voidRow?.n || 0, 10),
           cashDeposits: totalDeposits,
           cashPickups: totalPickups,
-          expectedCash: startingCash + totalCashSales + membershipCash + totalDeposits - totalPickups,
+          // A Merchandise Credit slip is spent later, so its value is held out of
+          // the drawer now (merchandiseCreditSlip).
+          expectedCash: startingCash + totalCashSales + membershipCash + totalDeposits - totalPickups - merchandiseCreditSlip,
           userId: shiftResult[0].user_id,
           status: shiftResult[0].status
         }

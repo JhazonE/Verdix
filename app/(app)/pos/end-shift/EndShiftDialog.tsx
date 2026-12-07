@@ -21,15 +21,16 @@ import type { EndShiftDialogProps } from './end-shift-types';
 
 const fmt = (n: number) => new Intl.NumberFormat('en-PH', { minimumFractionDigits: 2 }).format(n);
 
-export function EndShiftDialog({ isOpen, onOpenChange, onShiftEnd, startingCash, cashSales, otherPaymentMethods = [], membershipCash = 0, cashIn = 0, cashOut = 0 }: EndShiftDialogProps) {
+export function EndShiftDialog({ isOpen, onOpenChange, onShiftEnd, startingCash, cashSales, otherPaymentMethods = [], membershipCash = 0, merchandiseCredit = 0, merchandiseCreditSlip = 0, postVoid = 0, cashIn = 0, cashOut = 0 }: EndShiftDialogProps) {
   const {
     mode, setMode,
     counts, exactAmount, countedCash, expectedCash, variance,
     handleCountChange, handleExactAmountChange, handleEndShift,
-  } = useEndShift({ isOpen, onShiftEnd, startingCash, cashSales, membershipCash, cashIn, cashOut });
+  } = useEndShift({ isOpen, onShiftEnd, startingCash, cashSales, merchandiseCreditSlip, membershipCash, cashIn, cashOut });
 
   const otherPaymentMethodsTotal = otherPaymentMethods.reduce((acc, pm) => acc + pm.amount, 0);
   const totalSales = cashSales + otherPaymentMethodsTotal;
+  const netSales = totalSales - merchandiseCredit;
 
   return (
     <Sheet open={isOpen} onOpenChange={onOpenChange}>
@@ -137,8 +138,11 @@ export function EndShiftDialog({ isOpen, onOpenChange, onShiftEnd, startingCash,
               <h3 className="font-bold text-slate-700 dark:text-slate-200 text-lg">Shift Settlement</h3>
             </div>
 
-            <div className="space-y-0 relative overflow-hidden rounded-2xl border shadow-sm bg-white dark:bg-slate-800/60 pt-2">
-              <div className="px-6 py-4 space-y-4">
+            {/* shrink-0: this card is clipped (overflow-hidden) and sits in a flex column, so
+                 without it a taller summary was squeezed instead of letting the panel scroll,
+                 cutting off the Cash Shortage / Overage banner. */}
+            <div className="shrink-0 space-y-0 relative overflow-hidden rounded-2xl border shadow-sm bg-white dark:bg-slate-800/60 pt-2">
+              <div className="px-6 py-4 space-y-3">
                 <div className="flex justify-between items-center">
                   <span className="text-slate-500 dark:text-slate-400 text-sm">Beginning Balance</span>
                   <span className="font-mono font-medium dark:text-slate-100">₱{fmt(startingCash)}</span>
@@ -147,6 +151,12 @@ export function EndShiftDialog({ isOpen, onOpenChange, onShiftEnd, startingCash,
                   <span className="text-slate-500 dark:text-slate-400 text-sm">Cash Sales</span>
                   <span className="font-mono font-medium text-emerald-600 dark:text-emerald-400">+₱{fmt(cashSales)}</span>
                 </div>
+                {merchandiseCreditSlip > 0 && (
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-500 dark:text-slate-400 text-sm">Less: Merchandise Credit (slips)</span>
+                    <span className="font-mono font-medium text-red-600 dark:text-red-400">-₱{fmt(merchandiseCreditSlip)}</span>
+                  </div>
+                )}
                 {membershipCash > 0 && (
                   <div className="flex justify-between items-center">
                     <span className="text-slate-500 dark:text-slate-400 text-sm">Membership Fees (cash)</span>
@@ -200,6 +210,26 @@ export function EndShiftDialog({ isOpen, onOpenChange, onShiftEnd, startingCash,
                   <span className="text-base font-black font-mono dark:text-slate-100">₱{fmt(totalSales)}</span>
                 </div>
 
+                {/* Merchandise Credit returns and Post Voids, so the cashier sees what
+                    came off the sales. The slips are also held out of Expected Transfer
+                    above (they are spent later); a voided sale is already left out of the
+                    totals, so Post Void is for reference only. */}
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500 dark:text-slate-400 text-sm">Less: Merchandise Credit</span>
+                  <span className="font-mono font-medium text-red-600 dark:text-red-400">-₱{fmt(merchandiseCredit)}</span>
+                </div>
+                <div className="flex justify-between items-center py-1">
+                  <span className="text-slate-800 dark:text-slate-100 font-bold uppercase text-xs tracking-widest">Net Sales</span>
+                  <span className="text-base font-black font-mono dark:text-slate-100">₱{fmt(netSales)}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500 dark:text-slate-400 text-sm">Post Void</span>
+                  <span className="font-mono font-medium text-red-600 dark:text-red-400">₱{fmt(postVoid)}</span>
+                </div>
+                <p className="text-[11px] text-slate-400 dark:text-slate-500 italic">
+                  Post Void is already left out of the sales above. Merchandise Credit slips are held out of Expected Transfer; an exchange is not.
+                </p>
+
                 <div className="rounded-xl bg-slate-900 text-slate-50 p-5 mt-2 shadow-lg">
                   <div className="flex justify-between items-center mb-1">
                     <span className="text-slate-400 text-xs font-bold uppercase tracking-widest">Actual Counted</span>
@@ -239,7 +269,7 @@ export function EndShiftDialog({ isOpen, onOpenChange, onShiftEnd, startingCash,
               </div>
             </div>
 
-            <div className="p-4 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-dashed border-slate-300 dark:border-slate-700">
+            <div className="shrink-0 p-4 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-dashed border-slate-300 dark:border-slate-700">
               <div className="flex gap-3 text-xs text-slate-500 dark:text-slate-400 italic">
                 <ArrowRight className="w-3 h-3 mt-0.5 flex-shrink-0" />
                 <p>Total counted cash will be transferred to the main vault upon submission. Please re-verify any shortage exceeding ₱50.00.</p>

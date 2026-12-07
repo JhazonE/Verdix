@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/mysql';
 import { format, startOfDay } from 'date-fns';
 import { readingTotals } from '@/lib/reading-totals';
-import { returnOnLiveSaleSql } from '@/lib/pos/return-scope';
+import { returnOnLiveSaleSql, merchandiseCreditSlipSql } from '@/lib/pos/return-scope';
 
 const safeParseFloat = (val: any): number => {
     if (val === null || val === undefined) return 0;
@@ -302,6 +302,12 @@ export async function GET(request: NextRequest) {
         ${returnsDateCondition.replace(/st\.updated_at/g, 'pt.created_at')}
     `;
     const [returnsResult] = await query(returnsSql, [...terminalParams, ...returnsParams]) as any[];
+    // Merchandise Credit slips (not exchange legs): held out of the drawer below.
+    const [slipResult] = await query(
+        returnsSql.replace("WHERE pt.transaction_type = 'return'", `WHERE ${merchandiseCreditSlipSql('pt')} AND pt.transaction_type = 'return'`),
+        [...terminalParams, ...returnsParams]
+    ) as any[];
+    const merchandiseCreditSlip = safeParseFloat(slipResult?.total_returns);
 
     const voidSql = `
         SELECT SUM(st.total) as total_void, COUNT(*) as void_count
@@ -401,7 +407,9 @@ export async function GET(request: NextRequest) {
 
     const cashSalesObj = paymentResults.find((p: any) => p.payment_method?.toUpperCase() === 'CASH');
     const cashSales    = safeParseFloat(cashSalesObj?.amount);
-    const cashInDrawer = startingCash + cashSales;
+    // A Merchandise Credit slip is spent later, so its value is held out of the
+    // expected cash (the End Shift dialog does the same).
+    const cashInDrawer = startingCash + cashSales - merchandiseCreditSlip;
 
     const data = {
         terminalId: isAllTerminals ? 'ALL TERMINALS' : terminalId,

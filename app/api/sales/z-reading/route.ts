@@ -5,7 +5,7 @@ import { format } from 'date-fns';
 import { saveEJournalFiles } from '@/lib/ejournal/ejournal-writer';
 import { sendZReadingToStaLucia } from '@/lib/integrations/sta-lucia/send-z-reading';
 import { readingTotals } from '@/lib/reading-totals';
-import { returnOnLiveSaleSql } from '@/lib/pos/return-scope';
+import { returnOnLiveSaleSql, merchandiseCreditSlipSql } from '@/lib/pos/return-scope';
 import { safeParseFloat, safeInt, firstTransactionAt, loadFiledZReadings } from '@/lib/z-reading-filed';
 
 async function ensureZReadingsSchema() {
@@ -219,6 +219,9 @@ export async function GET(request: NextRequest) {
             ${terminalCondition}
         `;
         const [returnsResult] = await query(returnsSql, dateParams) as any[];
+        // Merchandise Credit slips (not exchange legs): held out of the drawer below.
+        const [slipResult] = await query(returnsSql.replace("WHERE pt.transaction_type = 'return'", `WHERE ${merchandiseCreditSlipSql('pt')} AND pt.transaction_type = 'return'`), dateParams) as any[];
+        const merchandiseCreditSlip = parseFloat(slipResult?.total_returns || 0);
         const vatOnReturns = await vatOnReturnedLines(
             `${dateCondition.replace(/st.created_at/g, 'pt.created_at')} ${terminalCondition}`,
             dateParams,
@@ -481,7 +484,9 @@ export async function GET(request: NextRequest) {
         // A pickup takes cash OUT of the drawer, so expected cash falls by it;
         // a deposit puts cash in. Omitting them made every period containing a
         // pickup report a phantom SHORT for exactly the amount picked up.
-        const cashInDrawer = startingCash + cashSales + membershipCash + cashDeposit - cashPickup;
+        // A Merchandise Credit slip is spent later, so its value is held out of
+        // the expected cash (the End Shift dialog does the same).
+        const cashInDrawer = startingCash + cashSales + membershipCash + cashDeposit - cashPickup - merchandiseCreditSlip;
         const runningTotal = previousReading + finalNetSales;
 
         const paymentMethods = paymentResults.map((p: any) => ({
@@ -686,6 +691,8 @@ export async function POST(request: NextRequest) {
             ${dateCondition.replace(/st\.created_at/g, 'pt.created_at')}
             AND pt.terminal_id = ?`;
         const [returnsResult] = await query(returnsSql, salesParams) as any[];
+        const [slipResult] = await query(returnsSql.replace("WHERE pt.transaction_type = 'return'", `WHERE ${merchandiseCreditSlipSql('pt')} AND pt.transaction_type = 'return'`), salesParams) as any[];
+        const merchandiseCreditSlip = parseFloat(slipResult?.total_returns || 0);
         const vatOnReturns = await vatOnReturnedLines(
             `${dateCondition.replace(/st.created_at/g, 'pt.created_at')} AND pt.terminal_id = ?`,
             salesParams,
@@ -872,7 +879,7 @@ export async function POST(request: NextRequest) {
 
         // A pickup takes cash OUT of the drawer; a deposit puts cash in.
         // Omitting them made every period with a pickup report a phantom SHORT.
-        const cashInDrawer = startingCash + cashSales + cashDeposit - cashPickup;
+        const cashInDrawer = startingCash + cashSales + cashDeposit - cashPickup - merchandiseCreditSlip;
 
         const paymentMethods = paymentResults.map((p: any) => ({ name: p.payment_method || 'Unknown', amount: parseFloat(p.amount) }));
         const [termResult] = await query(`SELECT min_number, serial_number, permit_no, accreditation_no, permit_date_issued, z_counter, reset_counter FROM pos_terminals WHERE id = ?`, [terminalId]) as any[];

@@ -6,6 +6,12 @@ export interface EndShiftDialogProps {
   cashSales: number;
   otherPaymentMethods?: { name: string; amount: number }[];
   membershipCash?: number;
+  /** Merchandise Credit returns this shift — reported, never deducted from the drawer. */
+  merchandiseCredit?: number;
+  /** The slips among them (not exchange legs): this part is held out of Expected Transfer. */
+  merchandiseCreditSlip?: number;
+  /** Sales post-voided this shift — already excluded from the totals above. */
+  postVoid?: number;
   cashIn?: number;
   cashOut?: number;
 }

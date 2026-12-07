@@ -66,6 +66,8 @@ export class XReadingGenerator {
             membershipRenewalCount,
             cashPickup,
             cashDeposit,
+            merchandiseCreditSlip,
+            cashCountTotal,
             cashTransfers,
             overShort,
             minSaleId,
@@ -246,6 +248,7 @@ export class XReadingGenerator {
                     ['Opening Fund:', formatCurrency(startingCash)],
                     ['Add Deposit:', formatCurrency(cashDeposit || 0)],
                     ['Less Withdrawal:', formatCurrency(cashPickup || 0)],
+                    ...((merchandiseCreditSlip || 0) > 0 ? [['Less Merch. Credit:', formatCurrency(merchandiseCreditSlip || 0)]] : []),
                     ['Payments Received:', formatCurrency(paymentMethods.reduce((acc, m) => acc + m.amount, 0))]
                 ]
             )
@@ -262,7 +265,13 @@ export class XReadingGenerator {
              );
         
         if (!cashDenominations || cashDenominations.length === 0) {
-            enc.line('No denomination data');
+            // Counted as one exact figure: show it, or SHORT/OVER has nothing to be
+            // measured against.
+            if ((cashCountTotal || 0) > 0) {
+                enc.table(cols(20, 12), [['Counted (exact):', formatCurrency(cashCountTotal || 0)]]);
+            } else {
+                enc.line('No denomination data');
+            }
         }
 
         enc

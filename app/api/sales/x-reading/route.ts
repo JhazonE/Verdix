@@ -5,7 +5,7 @@ import { format } from 'date-fns';
 import { saveEJournalFiles } from '@/lib/ejournal/ejournal-writer';
 import { ensureXReadingSnapshotColumn } from '@/lib/ensure-x-reading-snapshot';
 import { readingTotals } from '@/lib/reading-totals';
-import { returnOnLiveSaleSql } from '@/lib/pos/return-scope';
+import { returnOnLiveSaleSql, merchandiseCreditSlipSql } from '@/lib/pos/return-scope';
 
 // x_readings historically had its columns added ad-hoc via a one-off script
 // (scripts/update_reading_schemas.ts) rather than a numbered migration or an
@@ -90,6 +90,7 @@ export async function GET(request: NextRequest) {
         COALESCE(sales.discounts, 0) as discounts,
         COALESCE(sales.vat_exemption, 0) as vat_exemption,
         COALESCE(sales.returns_amount, 0) as returns_amount,
+        COALESCE(sales.mc_slip_amount, 0) as mc_slip_amount,
         COALESCE(sales.transaction_count, 0) as transaction_count,
         COALESCE(sales.cash_sales, 0) as cash_sales,
         sales.min_sale_id,
@@ -136,6 +137,8 @@ export async function GET(request: NextRequest) {
               -- A return on a sale that was later voided is not counted: the void
               -- already removed that sale in full (lib/pos/return-scope.ts).
               ABS(SUM(CASE WHEN pt.transaction_type = 'return' ${returnOnLiveSaleSql('pt')} THEN pt.total_amount ELSE 0 END)) as returns_amount,
+              -- The slips among them (not an exchange leg): held out of the drawer.
+              ABS(SUM(CASE WHEN pt.transaction_type = 'return' AND ${merchandiseCreditSlipSql('pt')} ${returnOnLiveSaleSql('pt')} THEN pt.total_amount ELSE 0 END)) as mc_slip_amount,
               COUNT(CASE WHEN pt.transaction_type = 'sale' AND COALESCE(st.status, '') NOT IN ('Void', 'Voided', 'Cancelled', 'Returned') THEN 1 END) as transaction_count,
               -- Placeholder — pt.payment_method collapses split-tender sales to the
               -- literal string 'MULTIPLE', which would hide the real cash portion
@@ -436,7 +439,9 @@ export async function GET(request: NextRequest) {
         // blamed for cash that had been removed on purpose and recorded.
         // Matches the End Shift dialog's expectedCash, which has always been
         // startingCash + cashSales + membershipCash + deposits - pickups.
-        const cashInDrawer = parseFloat(shift.starting_cash) + cashSales + membershipCash + cashDeposit - cashPickup;
+        // A Merchandise Credit slip is spent later, so its value is held out of
+        // the expected cash — the same figure the End Shift dialog deducts.
+        const cashInDrawer = parseFloat(shift.starting_cash) + cashSales + membershipCash + cashDeposit - cashPickup - (parseFloat(shift.mc_slip_amount) || 0);
         const overShort = parseFloat(shift.actual_cash) - cashInDrawer;
 
       return {
@@ -497,6 +502,8 @@ export async function GET(request: NextRequest) {
         cashCountTotal: parseFloat(shift.actual_cash || 0),
         cashDeposit: cashDeposit,
         cashPickup: cashPickup,
+        // The slips held out of cashInDrawer, so the printed reading can show the line.
+        merchandiseCreditSlip: parseFloat(shift.mc_slip_amount) || 0,
         cashTransfers: cashTransferItemsByShift.get(rowKey) ?? [],
         overShort: overShort,
         cashDenominations: typeof shift.cash_denominations === 'string' 

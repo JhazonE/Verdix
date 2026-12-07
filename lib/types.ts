@@ -768,6 +768,8 @@ export interface XReadingData {
   }>;
   cashDeposit?: number;
   cashPickup?: number;
+  /** Merchandise Credit slips held out of cashInDrawer (not exchange legs). */
+  merchandiseCreditSlip?: number;
   // Each pickup/deposit behind the cashPickup/cashDeposit totals, oldest first.
   cashTransfers?: CashTransferLine[];
   cashCountTotal?: number;

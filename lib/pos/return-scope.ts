@@ -35,3 +35,17 @@ export function returnOnLiveSaleSql(returnAlias = 'pt'): string {
                AND vs.status IN (${VOIDED_SALE_STATUSES_SQL})
           )`;
 }
+
+/**
+ * A Merchandise Credit SLIP: a return that is not one leg of an exchange.
+ *
+ * The cashier takes the goods back and hands over a slip, so the sale's cash
+ * stays in the drawer until the slip is spent — the drawer is expected to hold
+ * it back out, which is what the readings and the End Shift summary deduct.
+ * An exchange's return leg is excluded: the replacement is paid for with
+ * EXCHANGE CREDIT (lib/pos/exchange-tender.ts), a non-cash tender, so nothing
+ * ever left the drawer for it. The caller still has to add returnOnLiveSaleSql.
+ */
+export function merchandiseCreditSlipSql(returnAlias = 'pt'): string {
+  return `${returnAlias}.exchange_group_id IS NULL`;
+}

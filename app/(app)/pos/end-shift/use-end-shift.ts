@@ -8,6 +8,8 @@ type Options = {
   onShiftEnd: (data: { actualCash: number; cashDifference: number; notes: string; cashDenominations: any[] }) => void;
   startingCash: number;
   cashSales: number;
+  /** Merchandise Credit slips this shift (not exchange legs) — held out of the expected cash. */
+  merchandiseCreditSlip?: number;
   membershipCash: number;
   cashIn: number;
   cashOut: number;
@@ -20,7 +22,7 @@ export type CashCountMode = 'denominations' | 'exact';
 const EXACT_AMOUNT_PATTERN = /^\d*(\.\d{0,2})?$/;
 const MODE_STORAGE_KEY = 'pos_end_shift_mode';
 
-export function useEndShift({ isOpen, onShiftEnd, startingCash, cashSales, membershipCash, cashIn, cashOut }: Options) {
+export function useEndShift({ isOpen, onShiftEnd, startingCash, cashSales, merchandiseCreditSlip = 0, membershipCash, cashIn, cashOut }: Options) {
   const [mode, setMode] = useState<CashCountMode>('denominations');
   const [counts, setCounts] = useState<Record<number, number>>({});
   // Kept as the raw string the cashier typed: a number re-parsed on every
@@ -42,8 +44,8 @@ export function useEndShift({ isOpen, onShiftEnd, startingCash, cashSales, membe
   const countedCash = mode === 'exact' ? exactTotal : denominationTotal;
 
   const expectedCash = useMemo(
-    () => startingCash + cashSales + membershipCash + cashIn - cashOut,
-    [startingCash, cashSales, membershipCash, cashIn, cashOut]
+    () => startingCash + cashSales + membershipCash + cashIn - cashOut - merchandiseCreditSlip,
+    [startingCash, cashSales, membershipCash, cashIn, cashOut, merchandiseCreditSlip]
   );
 
   const variance = useMemo(() => countedCash - expectedCash, [countedCash, expectedCash]);

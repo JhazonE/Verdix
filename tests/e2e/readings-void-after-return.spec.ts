@@ -130,6 +130,16 @@ test.describe('readings after a sale is returned and then voided', () => {
     expect(o.netSales, 'Overall net').toBe(200);
     expect(o.returnAmount, 'Overall returns').toBe(0);
     expect(o.voidAmount, 'Overall void').toBe(300);
+
+    // End Shift summary: B was returned then voided, so the return is not a
+    // Merchandise Credit line any more; the void is.
+    const shift = (await (await request.get(`/api/pos/shifts?shiftId=${SHIFT_ID}`)).json()).data;
+    expect(shift.merchandiseCredit, 'End Shift: return on a voided sale is not listed').toBe(0);
+    expect(shift.postVoid, 'End Shift: Post Void').toBe(300);
+    expect(shift.cashSales, 'End Shift: cash sales exclude the voided sale').toBe(200);
+    expect(shift.merchandiseCreditSlip, 'no slip is held out: the return was on a voided sale').toBe(0);
+    expect(shift.expectedCash, 'End Shift: expected cash is just the live cash sale').toBe(200);
+    expect(x.cashInDrawer, 'X cash in drawer agrees with End Shift').toBe(200);
   });
 
   test('a return on a CHARGE sale lowers what the customer owes, and the breakdowns net returns', async ({ request }) => {
@@ -221,5 +231,19 @@ test.describe('readings after a sale is returned and then voided', () => {
     const z = (await (await request.get(`/api/sales/z-reading?mode=current&terminalId=${TERMINAL_ID}`)).json()).data[0];
     const zSum = Math.round(z.cashierBreakdown.reduce((a: number, r: any) => a + r.salesTotal, 0) * 100) / 100;
     expect(zSum, 'Z cashier breakdown adds up to net').toBe(z.netSales);
+
+    // End Shift summary: the live cash sale's return is the Merchandise Credit
+    // (the charge sale's was voided with it), and the charge sale is the Post Void.
+    const shift = (await (await request.get(`/api/pos/shifts?shiftId=${SHIFT_ID}`)).json()).data;
+    expect(shift.merchandiseCredit, 'End Shift: Merchandise Credit').toBe(100);
+    expect(shift.postVoid, 'End Shift: Post Void').toBe(300);
+    // The slip is spent later, so its value is held out of the drawer: 200 cash sale - 100 slip.
+    expect(shift.merchandiseCreditSlip, 'End Shift: slip held out').toBe(100);
+    expect(shift.expectedCash, 'End Shift: expected cash less the slip').toBe(100);
+    const xr = (await (await request.get(`/api/sales/x-reading?startDate=${ymd}&endDate=${ymd}`)).json()).data.find((r: any) => r.shiftId === SHIFT_ID);
+    expect(xr.cashInDrawer, 'X-reading agrees with End Shift').toBe(100);
+    expect(xr.merchandiseCreditSlip, 'X-reading reports the slip line so Cash In Drawer foots').toBe(100);
+    expect(z.cashInDrawer, 'Z-reading agrees with End Shift').toBe(100);
+    expect(o.cashInDrawer, 'Overall reading agrees with End Shift').toBe(100);
   });
 });
