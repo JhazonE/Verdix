@@ -125,7 +125,7 @@ export function ProductTransactionHistory({
                 <TableHeader>
                   <TableRow className="bg-muted hover:bg-muted">
                     <TableHead className="font-semibold">Date</TableHead>
-                    <TableHead className="font-semibold">OR # / SI No.</TableHead>
+                    <TableHead className="font-semibold">SI No.</TableHead>
                     <TableHead className="font-semibold">Customer</TableHead>
                     <TableHead className="font-semibold text-right">Qty</TableHead>
                     <TableHead className="font-semibold text-right">Price</TableHead>
@@ -158,16 +158,10 @@ export function ProductTransactionHistory({
                         // would otherwise share a key.
                         <TableRow key={tx.posTransactionId ?? tx.id} className="hover:bg-muted/50 border-0">
                           <TableCell>{format(new Date(tx.date), 'MMM dd, yyyy HH:mm')}</TableCell>
-                          {/* Both numbers, not one: an SI number can repeat
-                              across orders, so the order number is what
-                              identifies the row. */}
                           <TableCell>
-                            {/* A back-office invoice has no POS order number; its
-                                number (the invoice reference) is shown alone. */}
-                            {tx.transactionSource === 'Backoffice' ? tx.siNumber : tx.orderNumber}
-                            {tx.transactionSource !== 'Backoffice' && tx.siNumber ? (
-                              <span className="text-muted-foreground"> / {tx.siNumber}</span>
-                            ) : null}
+                            {tx.siNumber
+                              ? (tx.transactionSource === 'Backoffice' ? tx.siNumber : String(tx.siNumber).padStart(6, '0'))
+                              : (tx.orderNumber || '-')}
                             <BackofficeBadge source={tx.transactionSource} className="ml-1.5" />
                           </TableCell>
                           <TableCell>{tx.customer?.name || '—'}</TableCell>

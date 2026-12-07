@@ -87,7 +87,7 @@ const money = (n: number) =>
 
 /** Column headers of the detail block, in order. */
 export const DETAIL_HEADERS = [
-  'Date', 'OR # / SI No.', 'Customer', 'Qty', 'Price', 'Cost Price', 'Total', 'Total Cost', 'Profit',
+  'Date', 'SI No.', 'Customer', 'Qty', 'Price', 'Cost Price', 'Total', 'Total Cost', 'Profit',
 ];
 
 /**
@@ -97,7 +97,8 @@ export const DETAIL_HEADERS = [
 export function detailCells(line: ProductTransactionLine): string[] {
   return [
     format(new Date(line.date), 'MMM dd, yyyy HH:mm'),
-    line.siNumber ? `${line.orderNumber} / ${line.siNumber}` : line.orderNumber,
+    // SI only, as on screen; the order number only when a line has no SI.
+    line.siNumber ? (/^\d+$/.test(String(line.siNumber)) ? String(line.siNumber).padStart(6, '0') : String(line.siNumber)) : (line.orderNumber || '-'),
     line.customerName,
     String(line.quantity),
     money(line.price),
