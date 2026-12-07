@@ -5,6 +5,7 @@ import { format } from 'date-fns';
 import { saveEJournalFiles } from '@/lib/ejournal/ejournal-writer';
 import { ensureXReadingSnapshotColumn } from '@/lib/ensure-x-reading-snapshot';
 import { readingTotals } from '@/lib/reading-totals';
+import { returnOnLiveSaleSql } from '@/lib/pos/return-scope';
 
 // x_readings historically had its columns added ad-hoc via a one-off script
 // (scripts/update_reading_schemas.ts) rather than a numbered migration or an
@@ -132,7 +133,9 @@ export async function GET(request: NextRequest) {
               -- route: money owed back to the customer), so ABS() is what makes
               -- the RETURNS line print as a positive magnitude like VOID does,
               -- instead of reading as "RETURNS -1,254.15".
-              ABS(SUM(CASE WHEN pt.transaction_type = 'return' THEN pt.total_amount ELSE 0 END)) as returns_amount,
+              -- A return on a sale that was later voided is not counted: the void
+              -- already removed that sale in full (lib/pos/return-scope.ts).
+              ABS(SUM(CASE WHEN pt.transaction_type = 'return' ${returnOnLiveSaleSql('pt')} THEN pt.total_amount ELSE 0 END)) as returns_amount,
               COUNT(CASE WHEN pt.transaction_type = 'sale' AND COALESCE(st.status, '') NOT IN ('Void', 'Voided', 'Cancelled', 'Returned') THEN 1 END) as transaction_count,
               -- Placeholder — pt.payment_method collapses split-tender sales to the
               -- literal string 'MULTIPLE', which would hide the real cash portion
@@ -149,7 +152,10 @@ export async function GET(request: NextRequest) {
               -- which nothing in this codebase ever writes and which therefore
               -- made this figure structurally always 0.00. Same source of truth
               -- as z-reading's voidSeqSql, so the two reports cannot disagree.
-              SUM(CASE WHEN st.status IN ('Void', 'Voided', 'Cancelled') THEN st.total ELSE 0 END) as void_amount,
+              -- Only the sale's own row: st.total is repeated on every
+              -- pos_transactions row sharing the sale_id, so a voided sale that
+              -- also had a return (a second row) was counted twice here.
+              SUM(CASE WHEN pt.transaction_type = 'sale' AND st.status IN ('Void', 'Voided', 'Cancelled') THEN st.total ELSE 0 END) as void_amount,
               SUM(CASE WHEN pt.transaction_type = 'refund' THEN pt.total_amount ELSE 0 END) as refund_amount
           FROM pos_transactions pt
           LEFT JOIN sales_transactions st ON pt.sale_id = st.id

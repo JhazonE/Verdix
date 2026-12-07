@@ -133,3 +133,46 @@ export function calculateVoidRefund(input: VoidRefundInput): VoidRefundResult {
     shouldRefund: totalCreditRestored > 0,
   };
 }
+
+/**
+ * `customer_payments.payment_type` of the row written when a Merchandise
+ * Credit return is applied against a charge invoice
+ * (lib/pos/return-charge-credit.ts). It is a REAL payment type on purpose: the
+ * SOA credits it and the invoice's amount_paid rises, exactly as for money.
+ */
+export const RETURN_CREDIT_PAYMENT_TYPE = 'Merchandise Credit';
+
+export interface TypedAllocation extends VoidRefundAllocation {
+  /** customer_payments.payment_type of the payment the allocation belongs to. */
+  paymentType?: string | null;
+}
+
+/**
+ * Takes the return credit out of a charge invoice's payment picture before a
+ * void is refunded.
+ *
+ * A return applied to a charge invoice raises amount_paid and leaves an
+ * allocation, just like a payment — but it is not money the customer handed
+ * over, it is the goods coming back. If the sale is then voided, the whole
+ * invoice is cancelled (the returned goods included), so the return credit
+ * must not be handed back as account credit a second time. Without this,
+ * calculateVoidRefund sees the allocation as real money and the leftover
+ * amount_paid as spent credit, and credits the customer for both.
+ */
+export function withoutReturnCredit(
+  amountPaid: number | string | null | undefined,
+  allocations: TypedAllocation[],
+): { amountPaid: number; allocations: VoidRefundAllocation[] } {
+  const isReturn = (a: TypedAllocation) =>
+    String(a.paymentType ?? '').toLowerCase() === RETURN_CREDIT_PAYMENT_TYPE.toLowerCase();
+  const returnCredit = allocations
+    .filter(isReturn)
+    .reduce((sum, a) => centavos(sum + (Number(a.amount) || 0)), 0);
+  const paid = Number(amountPaid ?? 0);
+  return {
+    amountPaid: centavos(Math.max(0, (Number.isFinite(paid) ? paid : 0) - returnCredit)),
+    allocations: allocations
+      .filter((a) => !isReturn(a))
+      .map(({ paymentId, amount }) => ({ paymentId, amount })),
+  };
+}

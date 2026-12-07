@@ -5,6 +5,7 @@ import { format } from 'date-fns';
 import { saveEJournalFiles } from '@/lib/ejournal/ejournal-writer';
 import { sendZReadingToStaLucia } from '@/lib/integrations/sta-lucia/send-z-reading';
 import { readingTotals } from '@/lib/reading-totals';
+import { returnOnLiveSaleSql } from '@/lib/pos/return-scope';
 import { safeParseFloat, safeInt, firstTransactionAt, loadFiledZReadings } from '@/lib/z-reading-filed';
 
 async function ensureZReadingsSchema() {
@@ -79,6 +80,22 @@ async function ensureZReadingsSchema() {
     }
 }
 
+// What each cashier refunded (Merchandise Credit) in the Z-reading's window,
+// charged to the cashier who GAVE the refund — the return row has its own
+// user_id. Dated and scoped exactly like the reading's own returns figure
+// (the return's created_at, the same terminal condition), and a return on a
+// sale that was later voided is not counted (lib/pos/return-scope.ts).
+function cashierReturnsSql(dateCondition: string, terminalSql: string): string {
+    return `
+        SELECT pt.user_id, ABS(COALESCE(SUM(pt.total_amount), 0)) AS returns_total
+        FROM pos_transactions pt
+        WHERE pt.transaction_type = 'return' ${returnOnLiveSaleSql('pt')}
+        AND pt.is_training = 0
+        ${dateCondition.replace(/st.created_at/g, 'pt.created_at')}
+        ${terminalSql}
+        GROUP BY pt.user_id`;
+}
+
 // VAT reversed by the period's returns, by each returned line's own tax type, so
 // a returned VAT-exempt item reverses none. Informational: the refund itself is
 // already deducted as "Less Return".
@@ -88,7 +105,7 @@ async function vatOnReturnedLines(scopeSql: string, params: any[]): Promise<numb
                     THEN pti.line_total - (pti.line_total / 1.12) ELSE 0 END), 0)) AS vat
          FROM pos_transaction_items pti
          JOIN pos_transactions pt ON pti.pos_transaction_id = pt.id
-         WHERE pt.transaction_type = 'return' AND pt.is_training = 0 ${scopeSql}`,
+         WHERE pt.transaction_type = 'return' ${returnOnLiveSaleSql('pt')} AND pt.is_training = 0 ${scopeSql}`,
         params,
     ) as any[];
     return Math.round(safeParseFloat(row?.vat) * 100) / 100;
@@ -196,7 +213,7 @@ export async function GET(request: NextRequest) {
         const returnsSql = `
             SELECT ABS(COALESCE(SUM(pt.total_amount), 0)) as total_returns
             FROM pos_transactions pt
-            WHERE pt.transaction_type = 'return'
+            WHERE pt.transaction_type = 'return' ${returnOnLiveSaleSql('pt')}
             AND pt.is_training = 0
             ${dateCondition.replace(/st\.created_at/g, 'pt.created_at')}
             ${terminalCondition}
@@ -232,7 +249,7 @@ export async function GET(request: NextRequest) {
                 MAX(CASE WHEN st.bir_or_number IS NOT NULL THEN st.bir_or_number END) as max_return_or_id
            FROM pos_transactions pt
            LEFT JOIN sales_transactions st ON pt.sale_id = st.id
-           WHERE pt.transaction_type = 'return'
+           WHERE pt.transaction_type = 'return' ${returnOnLiveSaleSql('pt')}
            AND pt.is_training = 0
            ${dateCondition.replace(/st\.created_at/g, 'pt.created_at')}
            ${terminalCondition}
@@ -350,10 +367,13 @@ export async function GET(request: NextRequest) {
             GROUP BY pt.user_id
         `;
         const cashierSalesResults = await query(cashierSalesSql, dateParams) as any[];
+        // Less the refunds each cashier gave in the same window.
+        const cashierReturnResults = await query(cashierReturnsSql(dateCondition, terminalCondition), dateParams) as any[];
 
         const cashierUserIds = Array.from(new Set([
             ...cashierShiftCountResults.map((r: any) => r.user_id),
             ...cashierSalesResults.map((r: any) => r.user_id),
+            ...cashierReturnResults.map((r: any) => r.user_id),
         ].filter(Boolean)));
         let cashierNames: Record<string, string> = {};
         if (cashierUserIds.length > 0) {
@@ -366,12 +386,15 @@ export async function GET(request: NextRequest) {
         const cashierBreakdown = cashierUserIds.map((uid) => {
             const shiftRow = cashierShiftCountResults.find((r: any) => r.user_id === uid);
             const salesRow = cashierSalesResults.find((r: any) => r.user_id === uid);
+            const returnRow = cashierReturnResults.find((r: any) => r.user_id === uid);
             return {
                 userId: uid,
                 cashierName: cashierNames[uid] || 'Unknown',
                 shiftCount: safeInt(shiftRow?.shift_count),
                 transactionCount: safeInt(salesRow?.transaction_count),
-                salesTotal: safeParseFloat(salesRow?.sales_total),
+                // Net of the refunds this cashier gave, so the rows add up to the
+                // reading's own net sales.
+                salesTotal: Math.round((safeParseFloat(salesRow?.sales_total) - safeParseFloat(returnRow?.returns_total)) * 100) / 100,
             };
         }).sort((a, b) => b.salesTotal - a.salesTotal);
 
@@ -658,7 +681,7 @@ export async function POST(request: NextRequest) {
         const returnsSql = `
             SELECT ABS(COALESCE(SUM(pt.total_amount), 0)) as total_returns
             FROM pos_transactions pt
-            WHERE pt.transaction_type = 'return'
+            WHERE pt.transaction_type = 'return' ${returnOnLiveSaleSql('pt')}
             AND pt.is_training = 0
             ${dateCondition.replace(/st\.created_at/g, 'pt.created_at')}
             AND pt.terminal_id = ?`;
@@ -702,7 +725,7 @@ export async function POST(request: NextRequest) {
         const [voidSeqResult] = await query(voidSeqSql, salesParams) as any[];
         const voidAmount = parseFloat(voidSeqResult?.void_amount || 0);
 
-        const returnSeqSql = `SELECT MIN(st.si_number) as min_return_id, MAX(st.si_number) as max_return_id, MIN(CASE WHEN st.bir_or_number IS NOT NULL THEN st.bir_or_number END) as min_return_or_id, MAX(CASE WHEN st.bir_or_number IS NOT NULL THEN st.bir_or_number END) as max_return_or_id FROM pos_transactions pt LEFT JOIN sales_transactions st ON pt.sale_id = st.id WHERE pt.transaction_type = 'return' AND pt.is_training = 0 ${dateCondition.replace(/st\.created_at/g, 'pt.created_at')} AND pt.terminal_id = ?`;
+        const returnSeqSql = `SELECT MIN(st.si_number) as min_return_id, MAX(st.si_number) as max_return_id, MIN(CASE WHEN st.bir_or_number IS NOT NULL THEN st.bir_or_number END) as min_return_or_id, MAX(CASE WHEN st.bir_or_number IS NOT NULL THEN st.bir_or_number END) as max_return_or_id FROM pos_transactions pt LEFT JOIN sales_transactions st ON pt.sale_id = st.id WHERE pt.transaction_type = 'return' ${returnOnLiveSaleSql('pt')} AND pt.is_training = 0 ${dateCondition.replace(/st\.created_at/g, 'pt.created_at')} AND pt.terminal_id = ?`;
         const [returnSeqResult] = await query(returnSeqSql, salesParams) as any[];
 
         // Detailed Summaries for POST
@@ -774,10 +797,13 @@ export async function POST(request: NextRequest) {
             GROUP BY pt.user_id
         `;
         const cashierSalesResults = await query(cashierSalesSql, salesParams) as any[];
+        // Less the refunds each cashier gave in the same window.
+        const cashierReturnResults = await query(cashierReturnsSql(dateCondition, 'AND pt.terminal_id = ?'), salesParams) as any[];
 
         const cashierUserIds = Array.from(new Set([
             ...cashierShiftCountResults.map((r: any) => r.user_id),
             ...cashierSalesResults.map((r: any) => r.user_id),
+            ...cashierReturnResults.map((r: any) => r.user_id),
         ].filter(Boolean)));
         let cashierNames: Record<string, string> = {};
         if (cashierUserIds.length > 0) {
@@ -790,12 +816,15 @@ export async function POST(request: NextRequest) {
         const cashierBreakdown = cashierUserIds.map((uid) => {
             const shiftRow = cashierShiftCountResults.find((r: any) => r.user_id === uid);
             const salesRow = cashierSalesResults.find((r: any) => r.user_id === uid);
+            const returnRow = cashierReturnResults.find((r: any) => r.user_id === uid);
             return {
                 userId: uid,
                 cashierName: cashierNames[uid] || 'Unknown',
                 shiftCount: safeInt(shiftRow?.shift_count),
                 transactionCount: safeInt(salesRow?.transaction_count),
-                salesTotal: safeParseFloat(salesRow?.sales_total),
+                // Net of the refunds this cashier gave, so the rows add up to the
+                // reading's own net sales.
+                salesTotal: Math.round((safeParseFloat(salesRow?.sales_total) - safeParseFloat(returnRow?.returns_total)) * 100) / 100,
             };
         }).sort((a, b) => b.salesTotal - a.salesTotal);
 

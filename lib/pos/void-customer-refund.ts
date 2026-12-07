@@ -1,4 +1,4 @@
-import { calculateVoidRefund, type VoidRefundResult } from '@/lib/void-refund';
+import { calculateVoidRefund, withoutReturnCredit, type VoidRefundResult } from '@/lib/void-refund';
 
 /**
  * Return what a customer had paid on an invoice that is being voided, as
@@ -59,12 +59,16 @@ export async function refundVoidedInvoiceToAccount(
     let allocations: any[] = [];
     try {
         const [allocRows]: any = await connection.query(
-            'SELECT payment_id, amount_allocated FROM payment_allocations WHERE invoice_id = ?',
+            `SELECT pa.payment_id, pa.amount_allocated, cp.payment_type
+               FROM payment_allocations pa
+               LEFT JOIN customer_payments cp ON cp.id = pa.payment_id
+              WHERE pa.invoice_id = ?`,
             [invoice.id]
         );
         allocations = (allocRows || []).map((row: any) => ({
             paymentId: row.payment_id,
             amount: row.amount_allocated,
+            paymentType: row.payment_type,
         }));
     } catch {
         // payment_allocations may not exist on a fresh DB. With no allocation
@@ -73,10 +77,14 @@ export async function refundVoidedInvoiceToAccount(
         allocations = [];
     }
 
+    // A Merchandise Credit return applied to this invoice is not money the
+    // customer paid; the void cancels the returned goods along with the rest,
+    // so it must not come back as account credit (see withoutReturnCredit).
+    const real = withoutReturnCredit(invoice.amount_paid, allocations);
     const refund = calculateVoidRefund({
         invoiceTotal: invoice.total,
-        amountPaid: invoice.amount_paid,
-        allocations,
+        amountPaid: real.amountPaid,
+        allocations: real.allocations,
     });
     if (!refund.shouldRefund) return refund;
 

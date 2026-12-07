@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/mysql';
 import { format, startOfDay } from 'date-fns';
 import { readingTotals } from '@/lib/reading-totals';
+import { returnOnLiveSaleSql } from '@/lib/pos/return-scope';
 
 const safeParseFloat = (val: any): number => {
     if (val === null || val === undefined) return 0;
@@ -137,6 +138,49 @@ export async function GET(request: NextRequest) {
     `;
     const cashiers = await query(cashierBreakdownSql, breakdownParams) as any[];
 
+    // The two breakdowns above are SALES per till / per cashier. The overall
+    // net is sales less returns, so each breakdown must give back the refunds
+    // too or its rows add up to more than the figure printed above them (700
+    // against a net of 500 once a Merchandise Credit was issued). A refund is
+    // charged to the till and the cashier that GAVE it — the return row carries
+    // its own terminal_id and user_id, which need not be the sale's. Same
+    // window and shift scope as the breakdowns themselves, and returns on a
+    // sale that was later voided are skipped like everywhere else.
+    const returnsBreakdownWhere = `
+        WHERE pt.transaction_type = 'return'
+        ${returnOnLiveSaleSql('pt')}
+        AND pt.is_training = 0
+        ${terminalCondition}
+        ${ptDateCondition}
+        ${shiftCondition}`;
+    const terminalReturns = await query(
+        `SELECT pt.terminal_id, t.name AS terminal_name, ABS(COALESCE(SUM(pt.total_amount), 0)) AS returns_total
+           FROM pos_transactions pt
+           LEFT JOIN pos_terminals t ON pt.terminal_id = t.id
+           ${returnsBreakdownWhere}
+          GROUP BY pt.terminal_id, t.name`,
+        breakdownParams
+    ) as any[];
+    const cashierReturns = await query(
+        `SELECT u.display_name AS cashier_name, u.uid AS cashier_id, ABS(COALESCE(SUM(pt.total_amount), 0)) AS returns_total
+           FROM pos_transactions pt
+           LEFT JOIN users u ON pt.user_id = u.uid
+           ${returnsBreakdownWhere}
+          GROUP BY u.uid, u.display_name`,
+        breakdownParams
+    ) as any[];
+    const netOfReturns = (rows: any[], refunds: any[], same: (a: any, b: any) => boolean) => {
+        for (const r of refunds) {
+            const refund = parseFloat(r.returns_total) || 0;
+            if (refund === 0) continue;
+            const row = rows.find((x) => same(x, r));
+            if (row) row.net_sales = Math.round(((parseFloat(row.net_sales) || 0) - refund) * 100) / 100;
+            else rows.push({ ...r, net_sales: -refund, transaction_count: 0 });
+        }
+    };
+    netOfReturns(terminalResults, terminalReturns, (a, b) => a.terminal_id === b.terminal_id);
+    netOfReturns(cashiers, cashierReturns, (a, b) => a.cashier_id === b.cashier_id);
+
     // ── 4. Payment method breakdown ───────────────────────────────────────────
     // st.payment_method collapses split-tender sales (part Cash + part GCash,
     // etc.) to the literal string 'MULTIPLE' — see use-tender.ts. The real
@@ -253,6 +297,7 @@ export async function GET(request: NextRequest) {
         FROM pos_transactions pt
         WHERE pt.transaction_type = 'return'
         AND pt.is_training = 0
+        ${returnOnLiveSaleSql('pt')}
         ${terminalCondition}
         ${returnsDateCondition.replace(/st\.updated_at/g, 'pt.created_at')}
     `;

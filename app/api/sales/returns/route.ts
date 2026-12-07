@@ -9,6 +9,9 @@ import { ensureReturnApproverColumns, resolveReturnApprover, writeReturnApprover
 import { refundsInOrder } from '@/lib/pos/refund-amount';
 import { REFUND_ROWS_SQL, toRefundRows } from '@/lib/pos/refund-rows';
 import { toCents } from '@/lib/line-allocation';
+import { applyReturnToChargeInvoice } from '@/lib/pos/return-charge-credit';
+import { ensurePaymentAllocationsTable } from '@/lib/invoice-payment-db';
+import { ensureCustomerCreditColumn } from '@/lib/ensure-customer-credit';
 
 export async function POST(request: NextRequest) {
   try {
@@ -33,6 +36,10 @@ export async function POST(request: NextRequest) {
 
     // Before the transaction: adding a missing column commits implicitly.
     const canRecordApprover = await ensureReturnApproverColumns();
+    // Same reason: a return on a charge sale is applied to its invoice and may
+    // add account credit, and both tables are created lazily (DDL).
+    await ensurePaymentAllocationsTable();
+    await ensureCustomerCreditColumn();
 
     const result = await withTransaction(async (connection) => {
       // Serialise returns against this sale: the refund below is computed from
@@ -178,6 +185,11 @@ export async function POST(request: NextRequest) {
       if (canRecordApprover) {
         await writeReturnApprover(connection, posTransId, await resolveReturnApprover(connection, body));
       }
+
+      // A return on a CHARGE sale takes the refunded amount off what the
+      // customer owes (lib/pos/return-charge-credit.ts). No-op for any sale
+      // paid at the counter.
+      await applyReturnToChargeInvoice(connection, { saleId, refundedTotal, mcNumber });
 
       // 3. Update original sale status if needed (Optional: could mark as 'Returned' or keep it as 'Paid' but has return links)
       // For now, let's keep it simple and just record the return transaction.

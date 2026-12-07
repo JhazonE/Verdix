@@ -25,6 +25,7 @@ import './z-reading-or-range.test';
 import './z-reading-record-before-print.test';
 import './z-reading-period.test';
 import './z-reading-return-vat.test';
+import './return-credit-void-refund.test';
 import './terminal-identity-resolve.test';
 import './discount-line-targeting.test';
 import './receipt-discount-amount.test';
