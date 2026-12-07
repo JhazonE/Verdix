@@ -4,6 +4,7 @@ import { sumLineCostExpr, unitCostExpr } from '@/lib/cost-of-sale';
 import { profitOf, lineDateExpr } from '@/lib/profit';
 import { parseTaxType, taxTypeFilterSql } from '@/lib/tax-utils';
 import { backofficeInvoiceSql } from '@/lib/backoffice-sales';
+import { posSaleSql } from '@/lib/pos-sales';
 import { parseSalesSource } from '@/lib/sales-source';
 import { saleItemRevenueSql } from '@/lib/sale-item-revenue';
 
@@ -61,6 +62,7 @@ export async function GET(request: NextRequest) {
              COUNT(DISTINCT pt.id) as number_of_sales,
              AVG(si.price) as avg_price_per_unit
            FROM sale_items si
+           JOIN sales_transactions st ON si.sale_id = st.id
            JOIN pos_transactions pt ON si.sale_id = pt.sale_id
            LEFT JOIN users u ON pt.user_id = u.uid
            JOIN pos_transaction_items pti ON pti.sale_item_id = si.id
@@ -68,6 +70,7 @@ export async function GET(request: NextRequest) {
            LEFT JOIN product_selling_units su ON su.product_id = p.id AND su.is_base = 1
            WHERE pt.terminal_id = ?
            AND (pt.transaction_type = 'sale')
+           AND ${posSaleSql('st')}
          `;
          params.push(terminalId);
          // A terminal's sales are POS by definition: no back-office sale
@@ -171,6 +174,8 @@ export async function GET(request: NextRequest) {
             LEFT JOIN products p_cost ON soi.product_id = p_cost.id
             WHERE so.status = 'Paid'`;
 
+        // Invoice shipping arrives through invoiceLeg as a "Shipping Fee"
+        // service line (lib/shipping-line.ts), so it needs no leg of its own.
         const nonPosLegs = taxScopedToPos || source === 'pos' ? '' : invoiceLeg + orderLeg;
 
         // ORDER MATTERS: this placeholder sits inside the CTE in baseQueryStr,
@@ -220,7 +225,10 @@ export async function GET(request: NextRequest) {
             LEFT JOIN pos_transactions pt ON st.id = pt.sale_id AND pt.transaction_type = 'sale'
             LEFT JOIN users u ON pt.user_id = u.uid
             LEFT JOIN pos_transaction_items pti ON pti.sale_item_id = si.id
-            WHERE st.status = 'Paid'${source === 'backoffice' ? ' AND 1=0' : ''}
+            -- Not status = 'Paid': that dropped Charge sales (Pending, or
+            -- 'Partially Paid' once account credit part-settles one) which Sales
+            -- Transactions counts. See lib/pos-sales.ts.
+            WHERE ${posSaleSql('st')}${source === 'backoffice' ? ' AND 1=0' : ''}
             ${posTaxFilter}${nonPosLegs}
           )
           SELECT
@@ -304,7 +312,9 @@ export async function GET(request: NextRequest) {
       totalRevenue: aggRevenue,
       totalDiscount: aggDiscount,
       totalCost: aggCost,
-      totalProfit: profitOf(aggRevenue - aggDiscount, aggCost),
+      // Revenue is already net of the discount (sale_items.price and
+      // line_total are the discounted amounts), so it is NOT deducted again.
+      totalProfit: profitOf(aggRevenue, aggCost),
       unitsSold: parseInt(totalsRow.unitsSold) || 0,
     };
 
@@ -354,10 +364,7 @@ export async function GET(request: NextRequest) {
       totalRevenue: parseFloat(row.total_revenue),
       totalDiscount: parseFloat(row.total_discount || 0),
       totalCost: parseFloat(row.total_cost || 0),
-      totalProfit: profitOf(
-        parseFloat(row.total_revenue) - parseFloat(row.total_discount || 0),
-        parseFloat(row.total_cost || 0),
-      ),
+      totalProfit: profitOf(parseFloat(row.total_revenue), parseFloat(row.total_cost || 0)),
       numberOfSales: parseInt(row.number_of_sales),
       avgPricePerUnit: parseFloat(row.avg_price_per_unit),
     }));

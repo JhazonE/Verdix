@@ -3,7 +3,9 @@ import { query } from '@/lib/mysql';
 import { unitCostExpr } from '@/lib/cost-of-sale';
 import { profitOf, lineDateExpr } from '@/lib/profit';
 import { backofficeInvoiceSql } from '@/lib/backoffice-sales';
+import { posSaleSql } from '@/lib/pos-sales';
 import { parseSalesSource } from '@/lib/sales-source';
+import { saleItemRevenueSql } from '@/lib/sale-item-revenue';
 
 /**
  * Every sold LINE in range, one row per transaction per product — the detail
@@ -50,6 +52,8 @@ export async function GET(request: NextRequest) {
           si.product_id,
           si.quantity,
           si.price,
+          -- The amount charged, already net of the line discount.
+          ${saleItemRevenueSql('si')} as line_revenue,
           ${unitCostExpr('si', 'p_cost', { hasCostAtSale: true })} as unit_cost,
           GREATEST(0, COALESCE(pti.discount_amount, 0)) as discount_amount,
           ${lineDateExpr('si', 'st.invoice_date')} as transaction_date,
@@ -74,7 +78,8 @@ export async function GET(request: NextRequest) {
         LEFT JOIN users u ON pt.user_id = u.uid
         LEFT JOIN customers c ON st.customer_id = c.id
         LEFT JOIN pos_transaction_items pti ON pti.sale_item_id = si.id
-        WHERE st.status = 'Paid'${noPos}
+        -- Not status = 'Paid', which dropped Charge sales. See lib/pos-sales.ts.
+        WHERE ${posSaleSql('st')}${noPos}
 
         UNION ALL
 
@@ -83,6 +88,7 @@ export async function GET(request: NextRequest) {
           sii.product_id,
           sii.quantity,
           sii.price,
+          sii.price * sii.quantity as line_revenue,
           ${unitCostExpr('sii', 'p_cost', { hasCostAtSale: true })} as unit_cost,
           0 as discount_amount,
           sinv.invoice_date as transaction_date,
@@ -106,6 +112,7 @@ export async function GET(request: NextRequest) {
           soi.product_id,
           soi.quantity,
           soi.price,
+          soi.price * soi.quantity as line_revenue,
           ${unitCostExpr('soi', 'p_cost', { hasCostAtSale: false })} as unit_cost,
           0 as discount_amount,
           so.order_date as transaction_date,
@@ -129,6 +136,7 @@ export async function GET(request: NextRequest) {
         al.customer_name,
         al.quantity,
         al.price,
+        al.line_revenue,
         COALESCE(al.unit_cost, 0) as unit_cost,
         al.discount_amount
       FROM all_lines al
@@ -180,10 +188,10 @@ export async function GET(request: NextRequest) {
       const price = parseFloat(r.price) || 0;
       const unitCost = parseFloat(r.unit_cost) || 0;
       const discount = parseFloat(r.discount_amount) || 0;
-      // Discount is deducted ONCE, here, to form the line total; profit is then
-      // total - cost. Subtracting it again at profit time would double-count it
-      // against the Sales Discount column on the product row.
-      const total = price * quantity - discount;
+      // sale_items.price and line_total are ALREADY net of the line discount
+      // (lib/pos/process-sale-leg.ts), so the charged amount is the total as
+      // is. The discount is shown beside it, never deducted from it again.
+      const total = parseFloat(r.line_revenue) || 0;
       return {
         productId: r.product_id,
         productName: r.product_name,

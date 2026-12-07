@@ -1,7 +1,13 @@
 import { SaleRepository } from '../domain/ISaleRepository';
 import { SaleEntity, SaleItemEntity } from '../domain/Sale';
 import { InventorySyncService } from '../../../infrastructure/services/InventorySyncService';
-import { getNextReference, getNextReceiptNumber } from '../../../../lib/mysql';
+import { getNextReference, getNextReceiptNumber, query } from '../../../../lib/mysql';
+import {
+  SHIPPING_PRODUCT_ID,
+  SHIPPING_PRODUCT_NAME,
+  ensureShippingProduct,
+  shippingAmount,
+} from '../../../../lib/shipping-line';
 import { PoolConnection } from 'mysql2/promise';
 import { deductFromBatches, getBatchCostingSettings } from '../../../../lib/batch-deduction';
 import { baseQuantity } from '../../../../lib/selling-units';
@@ -41,6 +47,27 @@ export class CreateSaleUseCase {
     );
 
     const saleId = `inv_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+
+    // Shipping is billed as a "Shipping Fee" item line, not the header field,
+    // so reports that sum invoice lines include it. Not VATable, so the total
+    // is unchanged. See lib/shipping-line.ts.
+    const shippingFee = shippingAmount(request.shipping);
+    if (shippingFee > 0) {
+      await ensureShippingProduct({ query });
+      request = {
+        ...request,
+        shipping: 0,
+        items: [
+          ...request.items,
+          {
+            product: { id: SHIPPING_PRODUCT_ID, name: SHIPPING_PRODUCT_NAME },
+            quantity: 1,
+            price: shippingFee,
+            vatable: false,
+          },
+        ],
+      };
+    }
 
     // Prices are VAT-exclusive here — a VATable line adds 12% on top rather
     // than having VAT backed out of an inclusive price the way POS does.
@@ -146,10 +173,21 @@ export class CreateSaleUseCase {
         );
       }
 
+      // Services (the Shipping Fee line among them) sell without stock: no
+      // availability check, no FIFO batch, no stock movement. See
+      // lib/product-type.ts.
+      const ids = Array.from(new Set(request.items.map((item) => item.product.id)));
+      const [serviceRows]: any = await connection.query(
+        "SELECT id FROM products WHERE id IN (?) AND type = 'service'",
+        [ids]
+      );
+      const serviceIds = new Set<string>((serviceRows || []).map((r: any) => String(r.id)));
+
       // 1. Check and deduct inventory for each item
       for (let i = 0; i < request.items.length; i++) {
         const item = request.items[i];
         const productId = item.product.id;
+        if (serviceIds.has(String(productId))) continue;
         const factor = Number(item.sellingUnitFactor) > 0 ? Number(item.sellingUnitFactor) : 1;
         const qtyInBase = baseQuantity(item.quantity, factor);
         const saleItemId = `${saleId}_item_${i + 1}`;

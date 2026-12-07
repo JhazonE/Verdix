@@ -10,7 +10,17 @@ import { SO_CUSTOMER, SO_PRODUCT } from './fixtures/test-data';
  * nga ang view/print mo-pakita ug SHIPPING 0.00 ug GRAND TOTAL nga kulang. Ug
  * ang invoice gikan sa Sales Order mo-kopya sa total sa order — nga WALAY
  * shipping — mao nga ang shipping wala gyud ma-charge.
+ *
+ * Sukad 2026-12-07 ang shipping ma-bill isip "Shipping Fee" nga item line
+ * (lib/shipping-line.ts) aron maapil sa Sales by Product; ang header nga
+ * `shipping` column magpabilin nga 0, ug ang total wala mausab.
  */
+
+const shippingLines = (invoiceId: string) =>
+  testQuery(
+    "SELECT quantity, price, vatable FROM sales_invoice_items WHERE sales_invoice_id = ? AND product_id = 'shipping-fee'",
+    [invoiceId],
+  );
 
 const line = (quantity: number) => ({
   product: { id: SO_PRODUCT.id, name: SO_PRODUCT.name },
@@ -20,7 +30,7 @@ const line = (quantity: number) => ({
 });
 
 test.describe('Sales invoice shipping', () => {
-  test('Add Invoice: ang shipping ma-save ug ma-uli sa GET /api/sales', async ({ request }) => {
+  test('Add Invoice: ang shipping ma-bill isip Shipping Fee nga linya', async ({ request }) => {
     const res = await request.post('/api/sales', {
       data: {
         customer: { id: SO_CUSTOMER.id, name: SO_CUSTOMER.name },
@@ -37,11 +47,12 @@ test.describe('Sales invoice shipping', () => {
 
     const rows: any = await testQuery('SELECT total, shipping FROM sales_invoices WHERE id = ?', [id]);
     expect(Number(rows[0].total)).toBe(2 * SO_PRODUCT.price + 50);
-    expect(Number(rows[0].shipping)).toBe(50);
+    expect(Number(rows[0].shipping)).toBe(0);
+    const ship: any = await shippingLines(id);
+    expect(ship.map((l: any) => [Number(l.quantity), Number(l.price), Number(l.vatable)])).toEqual([[1, 50, 0]]);
 
     const list = await (await request.get('/api/sales')).json();
     const inv = list.data.find((s: any) => s.id === id);
-    expect(inv.shipping).toBe(50);
     expect(inv.total).toBe(2 * SO_PRODUCT.price + 50);
   });
 
@@ -69,10 +80,12 @@ test.describe('Sales invoice shipping', () => {
 
     const order: any = await testQuery('SELECT total FROM sales_orders WHERE id = ?', [orderId]);
     const rows: any = await testQuery(
-      'SELECT total, shipping FROM sales_invoices WHERE sales_order_id = ?',
+      'SELECT id, total, shipping FROM sales_invoices WHERE sales_order_id = ?',
       [orderId],
     );
-    expect(Number(rows[0].shipping)).toBe(75);
+    expect(Number(rows[0].shipping)).toBe(0);
+    const ship: any = await shippingLines(rows[0].id);
+    expect(ship.map((l: any) => [Number(l.quantity), Number(l.price), Number(l.vatable)])).toEqual([[1, 75, 0]]);
     expect(Number(rows[0].total)).toBe(Number(order[0].total) + 75);
     expect(invRes.data.total).toBe(Number(order[0].total) + 75);
   });

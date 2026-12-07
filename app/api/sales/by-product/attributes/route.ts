@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { query } from '@/lib/mysql';
 import { backofficeInvoiceSql } from '@/lib/backoffice-sales';
+import { posSaleSql } from '@/lib/pos-sales';
 
 // GET /api/sales/by-product/attributes — category/brand filter options for the
 // Sales by Product/Service report. Scoped to products that actually have a
@@ -9,7 +10,7 @@ import { backofficeInvoiceSql } from '@/lib/backoffice-sales';
 const SOLD_PRODUCT_IDS = `
   SELECT si.product_id FROM sale_items si
   JOIN sales_transactions st ON si.sale_id = st.id
-  WHERE st.status = 'Paid'
+  WHERE ${posSaleSql('st')}
   UNION
   SELECT sii.product_id FROM sales_invoice_items sii
   JOIN sales_invoices sinv ON sii.sales_invoice_id = sinv.id

@@ -133,13 +133,21 @@ export async function POST(
             // query for all rows): 2a already restored both its wrapped part and
             // its components from the snapshot.
             if (!saleAlreadyVoided && items && items.length > 0) {
-                const [pkgRows]: any = await connection.query(
-                    "SELECT id FROM products WHERE id IN (?) AND type = 'package'",
+                const [typeRows]: any = await connection.query(
+                    "SELECT id, type FROM products WHERE id IN (?) AND type IN ('package', 'service')",
                     [Array.from(new Set(items.map((i: any) => i.product_id)))]
                 );
-                const packageProductIds = new Set<string>((pkgRows || []).map((r: any) => String(r.id)));
+                const packageProductIds = new Set<string>(
+                    (typeRows || []).filter((r: any) => r.type === 'package').map((r: any) => String(r.id))
+                );
+                // A service line (the Shipping Fee among them) took no stock, so
+                // a void gives none back. See lib/shipping-line.ts.
+                const serviceProductIds = new Set<string>(
+                    (typeRows || []).filter((r: any) => r.type === 'service').map((r: any) => String(r.id))
+                );
 
                 for (const item of items) {
+                    if (serviceProductIds.has(String(item.product_id))) continue;
                     if (packageProductIds.has(String(item.product_id))) {
                         // With no linked sale, 2a restored nothing for this row:
                         // its components stay deducted. Packages are refused

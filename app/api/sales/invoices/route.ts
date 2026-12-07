@@ -4,6 +4,12 @@ import { v4 as uuidv4 } from 'uuid';
 import { withTransaction, query } from '../../../../lib/mysql';
 import { assertNoPackages } from '@/lib/package-components-db';
 import { PACKAGE_SALES_REFUSAL, isPackageRefusal } from '@/lib/package-components';
+import {
+  SHIPPING_PRODUCT_ID,
+  SHIPPING_PRODUCT_NAME,
+  ensureShippingProduct,
+  shippingAmount,
+} from '@/lib/shipping-line';
 
 export async function POST(request: NextRequest) {
   try {
@@ -65,8 +71,12 @@ export async function POST(request: NextRequest) {
       // A sales order's `total` excludes shipping (it lives in its own column
       // there), while an invoice's total is what the customer owes — so the
       // shipping is added here, the same way Add Invoice folds it in.
-      const shipping = Number(order.shipping) > 0 ? Number(order.shipping) : 0;
+      // On the invoice it is billed as a "Shipping Fee" item line (written
+      // with the other lines below), so the header's shipping column stays 0.
+      // See lib/shipping-line.ts.
+      const shipping = shippingAmount(order.shipping);
       const invoiceTotal = Number(order.total || 0) + shipping;
+      if (shipping > 0) await ensureShippingProduct(conn);
       // The order's total already includes its VAT; carry the amount across
       // so the invoice can show it. Without it the invoice view and prints
       // rebuilt GRAND TOTAL as items + shipping and dropped the VAT.
@@ -84,7 +94,7 @@ export async function POST(request: NextRequest) {
           dueDate,
           invoiceTotal,
           vatAmount,
-          shipping,
+          0,
           order.payment_method || 'CASH',
           order.sales_person_id || null,
           'Pending',
@@ -96,7 +106,18 @@ export async function POST(request: NextRequest) {
       // sales_order_items already records it — so a later void of this
       // invoice restocks by the right factor instead of assuming base units.
       // `vatable` comes across too, so each line's VAT box matches the order.
-      for (const item of items as any[]) {
+      // The order's shipping is appended as a non-VATable Shipping Fee line.
+      const invoiceLines: any[] = shipping > 0
+        ? [...(items as any[]), {
+            product_id: SHIPPING_PRODUCT_ID,
+            product_name: SHIPPING_PRODUCT_NAME,
+            unit_of_measure: null,
+            quantity: 1,
+            price: shipping,
+            vatable: 0,
+          }]
+        : (items as any[]);
+      for (const item of invoiceLines) {
         const itemId = `INV-ITEM-${uuidv4()}`;
         await conn.execute(
           `INSERT INTO sales_invoice_items (
@@ -134,7 +155,7 @@ export async function POST(request: NextRequest) {
           },
           invoiceDate,
           reference: invoiceReference,
-          items: (items as any[]).map((item: any) => ({
+          items: invoiceLines.map((item: any) => ({
             product: {
               id: item.product_id,
               name: item.product_name,
@@ -152,7 +173,8 @@ export async function POST(request: NextRequest) {
           dueDate,
           salesPerson: order.sales_person || 'N/A',
           notes: order.notes || '',
-          shipping,
+          // Billed as the Shipping Fee line above, not as a header amount.
+          shipping: 0,
         },
       };
     });

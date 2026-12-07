@@ -236,4 +236,44 @@ for (const rel of ['app/api/sales/z-reading/route.ts', 'app/api/sales/overall-re
     'Sales Transactions must exclude training sales');
 }
 
+// Sales by Product (and its drill-down and filter options) read POS sales with
+// `st.status = 'Paid'`, which drops Charge sales part-settled by account
+// credit ('Partially Paid') and Pending charges, while Sales Transactions
+// counts them: 2026 showed 31,501 vs 31,661 (60 of it part-paid charges).
+// It also subtracted the line discount from profit a second time, although
+// sale_items.price / line_total are already net of it.
+for (const rel of [
+  'app/api/sales/by-product/route.ts',
+  'app/api/sales/product-transactions/route.ts',
+  'app/api/sales/by-product/attributes/route.ts',
+]) {
+  const src = stripComments(read(rel));
+  assert.ok(src.includes('posSaleSql('), `${rel} must scope POS sales with posSaleSql`);
+  assert.ok(!/st\.status\s*=\s*'Paid'/.test(src), `${rel} must not keep only status = 'Paid' POS sales`);
+}
+{
+  const bp = stripComments(read('app/api/sales/by-product/route.ts'));
+  assert.ok(!/profitOf\([^)]*-\s*(aggDiscount|parseFloat\(row\.total_discount)/.test(bp),
+    'by-product must not deduct the discount from profit again (revenue is already net)');
+  const pt = stripComments(read('app/api/sales/product-transactions/route.ts'));
+  assert.ok(!/price \* quantity - discount/.test(pt),
+    'product-transactions must not deduct the discount from an already-discounted price');
+}
+
+// Sales Transactions counts a back-office invoice's TOTAL, shipping included;
+// the product-level reports sum item lines. So shipping is BILLED as a
+// "Shipping Fee" service line (lib/shipping-line.ts), never left in the header
+// column, by both ways an invoice is written. The service line takes no stock
+// and a void gives none back.
+{
+  const create = stripComments(read('src/core/sales/application/CreateSaleUseCase.ts'));
+  assert.ok(/SHIPPING_PRODUCT_ID/.test(create) && /shipping: 0/.test(create),
+    'Add Invoice must bill shipping as a Shipping Fee line');
+  assert.ok(/type = 'service'/.test(create), 'Add Invoice must not deduct stock for service lines');
+  const fromOrder = stripComments(read('app/api/sales/invoices/route.ts'));
+  assert.ok(/SHIPPING_PRODUCT_ID/.test(fromOrder), 'order → invoice must bill shipping as a Shipping Fee line');
+  const voidRoute = stripComments(read('app/api/sales/invoices/[id]/void/route.ts'));
+  assert.ok(/serviceProductIds\.has/.test(voidRoute), 'invoice void must not restock service lines');
+}
+
 console.log('✓ report-cards-agree');
