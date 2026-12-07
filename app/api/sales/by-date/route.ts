@@ -132,7 +132,7 @@ export async function GET(request: NextRequest) {
     // (sales_transactions is joined on its primary key, so it cannot fan out,
     // and is a LEFT JOIN so a sale whose row is missing is still reported).
     //
-    // si_number / bir_or_number are NULL on the invoice leg: those are BIR
+    // si_number is NULL on the invoice leg: that is a BIR
     // series issued at a terminal, so the "invoice range" column stays an
     // honest POS-only range rather than mixing in INV-000123 style numbers.
     //
@@ -148,7 +148,6 @@ export async function GET(request: NextRequest) {
             CASE WHEN pt.transaction_type = 'sale' THEN 1 ELSE 0 END AS is_sale,
             0 AS is_backoffice,
             CASE WHEN pt.transaction_type = 'sale' THEN pt.si_number END AS si_number,
-            CASE WHEN pt.transaction_type = 'sale' THEN pt.bir_or_number END AS bir_or_number,
             pt.total_amount AS total_amount,
             pt.discount_amount AS discount_amount,
             pt.tax_amount AS tax_amount,
@@ -174,7 +173,6 @@ export async function GET(request: NextRequest) {
             1 AS is_sale,
             1 AS is_backoffice,
             NULL AS si_number,
-            NULL AS bir_or_number,
             sinv.total AS total_amount,
             0 AS discount_amount,
             COALESCE(sinv.vat_amount, 0) AS tax_amount,
@@ -238,13 +236,6 @@ export async function GET(request: NextRequest) {
             -- wrong to file against. A day with no SI numbers shows "-".
             MIN(si_number) as start_or,
             MAX(si_number) as end_or,
-            -- BIR OR numbers, kept in their own MIN/MAX pair rather than
-            -- merged into the SI range above: si_number (goods) and
-            -- bir_or_number (services) are independent BIR numbering
-            -- sequences, so mixing them into one range would misrepresent
-            -- either series when filing. A day with no OR numbers shows "-".
-            MIN(bir_or_number) as start_bir_or,
-            MAX(bir_or_number) as end_bir_or,
             SUM(total_amount) as total_revenue,
             SUM(discount_amount) as total_discount,
             SUM(tax_amount) as total_tax,
@@ -298,8 +289,6 @@ export async function GET(request: NextRequest) {
             backofficeRevenue: parseFloat(row.backoffice_revenue) || 0,
             startOR: row.start_or,
             endOR: row.end_or,
-            startBirOr: row.start_bir_or,
-            endBirOr: row.end_bir_or,
             totalRevenue,
             totalDiscount,
             vatableSales,

@@ -60,20 +60,6 @@ export function AddPosTerminalDialog({ onTerminalAdded }: Props) {
                 </FormItem>
               )} />
 
-              <FormField control={form.control} name="printOfficialReceipt" render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Print Official Receipt</FormLabel>
-                  <Select onValueChange={field.onChange} defaultValue={field.value}>
-                    <FormControl><SelectTrigger><SelectValue placeholder="Select option" /></SelectTrigger></FormControl>
-                    <SelectContent>
-                      <SelectItem value="No">No</SelectItem>
-                      <SelectItem value="Yes">Yes</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )} />
-
               <FormField control={form.control} name="inventoryLocation" render={({ field }) => (
                 <FormItem>
                   <FormLabel>Inventory Location</FormLabel>

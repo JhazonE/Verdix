@@ -135,18 +135,6 @@ export function useByDateTable({ filteredSalesData, totalPages, formatDate, form
         enableSorting: false,
       },
       {
-        id: 'birOrRange',
-        header: 'OR No. Range',
-        cell: ({ row }) =>
-          row.original.startBirOr && row.original.endBirOr ? (
-            <div className="flex flex-col text-xs text-muted-foreground">
-              <span>{row.original.startBirOr}</span>
-              <span>{row.original.endBirOr}</span>
-            </div>
-          ) : '-',
-        enableSorting: false,
-      },
-      {
         // How much of the row was a back-office sales invoice (already inside
         // Revenue and the transaction count, shown so it is not invisible).
         id: 'backoffice',
