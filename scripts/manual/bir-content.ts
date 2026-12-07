@@ -323,7 +323,7 @@ export const BACKUP_AND_RECOVERY: ManualDocument = {
             {
               kind: 'steps',
               items: [
-                'Write down the last SI, OR and MC numbers actually printed and the last Z counter of each terminal, from the printed documents or e-journal files.',
+                'Write down the last SI and MC numbers actually printed and the last Z counter of each terminal, from the printed documents or e-journal files.',
                 'Make a back-up of the current state if the database still answers.',
                 'If the file to restore is on external storage, copy it into C:\\ProgramData\\Verdix\\backups.',
                 'Open Settings → Data Management → "Backup & Restore" and click the restore icon beside the file.',
