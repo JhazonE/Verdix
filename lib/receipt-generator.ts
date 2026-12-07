@@ -11,6 +11,7 @@ import { lineMoney } from './line-money';
 import { buyerSlipLines, resolveBuyer, slipCustomerName } from './buyer';
 import { supplierFooterLines } from './supplier-footer';
 import { accumulatedSales, periodStartLabel, totalVatAdjustment } from './z-reading-period';
+import { hasOrRange } from './or-range';
 
 // Default for 58mm
 const DEFAULT_COLS = 32;
@@ -678,19 +679,19 @@ export class ReceiptGenerator {
         enc.line(row('Beg. SI #:',        stripLead(data.minSaleId)));
         enc.line(row('End. SI #:',        stripLead(data.maxSaleId)));
         // OR lines only for Official Receipts filed before OR issuance stopped.
-        if (data.minSaleOrId || data.maxSaleOrId) {
+        if (hasOrRange(data.minSaleOrId, data.maxSaleOrId)) {
             enc.line(row('Beg. OR #:',        stripLead(data.minSaleOrId || 'OR-000000')));
             enc.line(row('End. OR #:',        stripLead(data.maxSaleOrId || 'OR-000000')));
         }
         enc.line(row('Beg. VOID #:',      stripLead(data.minVoidId)));
         enc.line(row('End. VOID #:',      stripLead(data.maxVoidId)));
-        if (data.minVoidOrId || data.maxVoidOrId) {
+        if (hasOrRange(data.minVoidOrId, data.maxVoidOrId)) {
             enc.line(row('Beg. VOID OR #:',   stripLead(data.minVoidOrId || 'OR-000000')));
             enc.line(row('End. VOID OR #:',   stripLead(data.maxVoidOrId || 'OR-000000')));
         }
         enc.line(row('Beg. RETURN #:',    stripLead(data.minReturnId || '0')));
         enc.line(row('End. RETURN #:',    stripLead(data.maxReturnId || '0')));
-        if (data.minReturnOrId || data.maxReturnOrId) {
+        if (hasOrRange(data.minReturnOrId, data.maxReturnOrId)) {
             enc.line(row('Beg. RETURN OR #:', stripLead(data.minReturnOrId || 'OR-000000')));
             enc.line(row('End. RETURN OR #:', stripLead(data.maxReturnOrId || 'OR-000000')));
         }

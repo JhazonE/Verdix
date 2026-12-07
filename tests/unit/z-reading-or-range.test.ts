@@ -102,4 +102,18 @@ const noOrBrowserPrinted = decode(browserGen.generate(withoutOr, null));
 assert.ok(!noOrBrowserPrinted.includes('OR #:'), 'browser path: no OR lines print when the period has no Official Receipts');
 assert.ok(!noOrBrowserPrinted.includes('OR-000000'), 'browser path prints no OR-000000 placeholder');
 
+
+// ─── the readings API fills 'OR-000000' when a period has no OR; that
+// placeholder (also stored on already-filed Z-readings) must print nothing. ──
+{
+  const placeholder = {
+    ...withoutOr,
+    minSaleOrId: 'OR-000000', maxSaleOrId: 'OR-000000',
+    minVoidOrId: 'OR-000000', maxVoidOrId: 'OR-000000',
+    minReturnOrId: 'OR-000000', maxReturnOrId: 'OR-000000',
+  };
+  assert.ok(!decode(receiptGen.generateZReadingReceipt(placeholder, null)).includes('OR #:'), 'ESC/POS: placeholder prints no OR lines');
+  assert.ok(!decode(browserGen.generate(placeholder, null)).includes('OR #:'), 'browser: placeholder prints no OR lines');
+}
+
 console.log('✓ z-reading-or-range');

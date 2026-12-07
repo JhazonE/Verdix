@@ -3,6 +3,7 @@ import { SupplierFooter } from '@/components/supplier-footer';
 import { format } from 'date-fns';
 import { BusinessSettings } from '../z-reading/z-reading-preview';
 import type { CashTransferLine } from '@/lib/types';
+import { hasOrRange } from '@/lib/or-range';
 
 export type XReadingData = {
   id: string;
@@ -175,7 +176,7 @@ export function XReadingPreview({ data, printerFormat = '58mm', businessSettings
           <span>End. SI #:</span>
           <span>{data.maxSaleId || '000000'}</span>
         </div>
-        {(data.minSaleOrId || data.maxSaleOrId) && (<>
+        {hasOrRange(data.minSaleOrId, data.maxSaleOrId) && (<>
         <div style={styles.row}>
           <span>Beg. OR #:</span>
           <span>{data.minSaleOrId || 'OR-000000'}</span>

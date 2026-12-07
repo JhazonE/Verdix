@@ -3,6 +3,7 @@ import ReceiptPrinterEncoder from '@point-of-sale/receipt-printer-encoder';
 import { supplierFooterLines } from './supplier-footer';
 import { format } from 'date-fns';
 import { XReadingData } from './types';
+import { hasOrRange } from './or-range';
 
 // Characters per line: 58mm thermal paper = 32, 80mm = 48 (matches
 // ReceiptGenerator.getLayout). Column widths below are written for 32; on
@@ -153,7 +154,7 @@ export class XReadingGenerator {
                     ['Beg. SI #:', minSaleId || '000000'],
                     ['End. SI #:', maxSaleId || '000000'],
                     // OR lines only for Official Receipts filed before OR issuance stopped.
-                    ...((minSaleOrId || maxSaleOrId)
+                    ...(hasOrRange(minSaleOrId, maxSaleOrId)
                         ? [
                             ['Beg. OR #:', minSaleOrId || 'OR-000000'],
                             ['End. OR #:', maxSaleOrId || 'OR-000000'],

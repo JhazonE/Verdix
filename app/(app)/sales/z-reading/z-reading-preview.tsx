@@ -2,6 +2,7 @@ import React from 'react';
 import { format } from 'date-fns';
 import { SupplierFooter } from '@/components/supplier-footer';
 import { accumulatedSales, periodStartLabel, totalVatAdjustment } from '@/lib/z-reading-period';
+import { hasOrRange } from '@/lib/or-range';
 
 export type ZReadingData = {
   id: string;
@@ -222,7 +223,7 @@ export const ZReadingPreview = React.forwardRef<HTMLDivElement, ZReadingPreviewP
           <span>End. SI #:</span>
           <span>{maxSi}</span>
         </div>
-        {(data.minSaleOrId || data.maxSaleOrId) && (<>
+        {hasOrRange(data.minSaleOrId, data.maxSaleOrId) && (<>
         <div style={styles.row}>
           <span>Beg. OR #:</span>
           <span>{minSiOr}</span>
@@ -240,7 +241,7 @@ export const ZReadingPreview = React.forwardRef<HTMLDivElement, ZReadingPreviewP
           <span>End. VOID #:</span>
           <span>{maxVoid}</span>
         </div>
-        {(data.minVoidOrId || data.maxVoidOrId) && (<>
+        {hasOrRange(data.minVoidOrId, data.maxVoidOrId) && (<>
         <div style={styles.row}>
           <span>Beg. VOID OR #:</span>
           <span>{minVoidOr}</span>
@@ -258,7 +259,7 @@ export const ZReadingPreview = React.forwardRef<HTMLDivElement, ZReadingPreviewP
           <span>End. RETURN #:</span>
           <span>{maxReturn}</span>
         </div>
-        {(data.minReturnOrId || data.maxReturnOrId) && (<>
+        {hasOrRange(data.minReturnOrId, data.maxReturnOrId) && (<>
         <div style={styles.row}>
           <span>Beg. RETURN OR #:</span>
           <span>{minReturnOr}</span>

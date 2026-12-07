@@ -4,6 +4,7 @@ import { format, addYears } from 'date-fns';
 import { ZReadingData } from './types';
 import { supplierFooterLines } from './supplier-footer';
 import { accumulatedSales, periodStartLabel, totalVatAdjustment } from './z-reading-period';
+import { hasOrRange } from './or-range';
 
 // Characters per line: 58mm thermal paper = 32, 80mm = 48 (matches
 // ReceiptGenerator.getLayout, so a terminal set to 80mm prints every slip
@@ -99,19 +100,19 @@ export class ZReadingGenerator {
         enc.line(row('End. SI #:',        String(data.maxSaleId || '000000')));
         // OR lines only when the period holds Official Receipts filed before OR
         // issuance stopped; otherwise they would print a meaningless OR-000000.
-        if (data.minSaleOrId || data.maxSaleOrId) {
+        if (hasOrRange(data.minSaleOrId, data.maxSaleOrId)) {
             enc.line(row('Beg. OR #:',        String(data.minSaleOrId || 'OR-000000')));
             enc.line(row('End. OR #:',        String(data.maxSaleOrId || 'OR-000000')));
         }
         enc.line(row('Beg. VOID #:',      String(data.minVoidId || '000000')));
         enc.line(row('End. VOID #:',      String(data.maxVoidId || '000000')));
-        if (data.minVoidOrId || data.maxVoidOrId) {
+        if (hasOrRange(data.minVoidOrId, data.maxVoidOrId)) {
             enc.line(row('Beg. VOID OR #:',   String(data.minVoidOrId || 'OR-000000')));
             enc.line(row('End. VOID OR #:',   String(data.maxVoidOrId || 'OR-000000')));
         }
         enc.line(row('Beg. RETURN #:',    String(data.minReturnId || '000000')));
         enc.line(row('End. RETURN #:',    String(data.maxReturnId || '000000')));
-        if (data.minReturnOrId || data.maxReturnOrId) {
+        if (hasOrRange(data.minReturnOrId, data.maxReturnOrId)) {
             enc.line(row('Beg. RETURN OR #:', String(data.minReturnOrId || 'OR-000000')));
             enc.line(row('End. RETURN OR #:', String(data.maxReturnOrId || 'OR-000000')));
         }

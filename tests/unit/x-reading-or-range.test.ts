@@ -64,4 +64,12 @@ assert.ok(!noOrPrinted.includes('OR #:'), 'no OR lines print when the period has
 assert.ok(!noOrPrinted.includes('OR-000000'), 'no OR-000000 placeholder is printed');
 assert.ok(noOrPrinted.includes('Beg. SI #:') && noOrPrinted.includes('000100'), 'SI range still prints unaffected when OR fields are absent');
 
+
+// ─── the readings API fills 'OR-000000' when a period has no OR; that
+// placeholder must read as "no OR", not as a range to print. ─────────────
+{
+  const withPlaceholder = decode(gen.generate({ ...withoutOr, minSaleOrId: 'OR-000000', maxSaleOrId: 'OR-000000' } as any));
+  assert.ok(!withPlaceholder.includes('OR #:'), 'placeholder OR-000000 range prints no OR lines');
+}
+
 console.log('✓ x-reading-or-range');
