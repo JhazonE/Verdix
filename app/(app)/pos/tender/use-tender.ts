@@ -11,6 +11,7 @@ import type { SaleItem } from '../pos-content/pos-types';
 import { mapVatStatusToTaxType as mapTax } from '../pos-content/pos-types';
 import { resolveEffectiveTaxType } from '@/lib/tax-utils';
 import { lineMoney } from '@/lib/line-money';
+import { formatSINumber } from '@/lib/si-number';
 import type { Customer, SystemSettings } from '@/lib/types';
 import type { ViewType, Payment, CompletedSale } from './tender-types';
 
@@ -46,7 +47,7 @@ type Options = {
   printMode: 'browser' | 'escpos' | 'usb' | 'native';
   settings?: SystemSettings | null;
   onTriggerCustomerSelection?: () => void;
-  onCheckoutComplete?: (change: number, orNumber: string) => void;
+  onCheckoutComplete?: (change: number, siNumber: string) => void;
 };
 
 export function useTender({
@@ -441,7 +442,8 @@ export function useTender({
       };
 
       setCompletedSale(saleDetails);
-      onCheckoutComplete?.(change, result.data.orderNumber.toString());
+      // Training sales take no SI number, so the customer display shows none.
+      onCheckoutComplete?.(change, result.data.siNumber ? formatSINumber(result.data.siNumber) : '');
 
       // Receipt prompt comes first; the Change Due screen (when there is
       // change) is shown after the receipt is printed or skipped.

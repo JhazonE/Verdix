@@ -215,7 +215,7 @@ export default function BirSalesSummaryPage() {
 
   const bookPdfSection = (key: TabKey): PdfSection => ({
     title: SECTION_LABELS[key],
-    headers: ['Date', 'Name', 'ID No.', 'TIN', 'SI/OR No.', 'Sales (Incl VAT)', 'VAT', 'VAT Exempt', 'Discount', 'Net Sales'],
+    headers: ['Date', 'Name', 'ID No.', 'TIN', 'SI No.', 'Sales (Incl VAT)', 'VAT', 'VAT Exempt', 'Discount', 'Net Sales'],
     widths: [20, 42, 28, 22, 24, 28, 22, 28, 24, 28],
     rows: bookByKey(key).map((r) => [
       r.date ? format(new Date(r.date), 'yyyy-MM-dd') : '—',
@@ -242,7 +242,7 @@ export default function BirSalesSummaryPage() {
   });
 
   const bookSheetSection = (key: TabKey): SheetSection => ({
-    headers: ['Date', 'Name', 'ID No.', 'TIN', 'SI/OR No.', 'Sales (Inclusive of VAT)', 'VAT Amount', 'VAT Exempt Sales', 'Discount', 'Net Sales'],
+    headers: ['Date', 'Name', 'ID No.', 'TIN', 'SI No.', 'Sales (Inclusive of VAT)', 'VAT Amount', 'VAT Exempt Sales', 'Discount', 'Net Sales'],
     rows: bookByKey(key).map((r) => [
       r.date ? format(new Date(r.date), 'yyyy-MM-dd') : '',
       r.holderName, r.idNumber, r.tin || '', r.siOrNumber,
@@ -457,7 +457,7 @@ export default function BirSalesSummaryPage() {
             <TableHead className="py-2 px-2">Name</TableHead>
             <TableHead className="py-2 px-2">ID No.</TableHead>
             <TableHead className="py-2 px-2">TIN</TableHead>
-            <TableHead className="py-2 px-2">SI/OR No.</TableHead>
+            <TableHead className="py-2 px-2">SI No.</TableHead>
             <TableHead className="py-2 px-2 text-right">Sales (Incl. VAT)</TableHead>
             <TableHead className="py-2 px-2 text-right">VAT Amount</TableHead>
             <TableHead className="py-2 px-2 text-right">VAT Exempt Sales</TableHead>

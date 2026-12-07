@@ -8,7 +8,7 @@ export type CustomerDisplayEvent =
   | { type: 'CART_UPDATE'; items: SaleItem[]; subtotal: number; discount: number; total: number; currency: string }
   | { type: 'PAYMENT_START'; total: number; tendered: number; currency: string }
   | { type: 'PAYMENT_UPDATE'; tendered: number; change: number; currency: string }
-  | { type: 'PAYMENT_COMPLETE'; change: number; orNumber: string; currency: string }
+  | { type: 'PAYMENT_COMPLETE'; change: number; siNumber: string; currency: string }
   | { type: 'SETTINGS'; message: string; showLogo: boolean; logoPath: string | null; businessName: string }
   | { type: 'THEME'; theme: 'light' | 'dark' }
   | { type: 'READY' };

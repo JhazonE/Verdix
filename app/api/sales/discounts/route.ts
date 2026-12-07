@@ -73,8 +73,9 @@ export async function GET(request: NextRequest) {
       saleId: r.sale_id,
       reference: r.reference,
       receiptNumber: r.receipt_number,
-      // The BIR number the "OR/SI No." column should carry: SI for goods, OR
-      // for services. order_number (shown before) is an internal counter.
+      // The BIR number the "SI No." column should carry: SI, or the OR of a
+      // sale filed as an Official Receipt before OR issuance stopped.
+      // order_number (shown before) is an internal counter.
       siOrNumber:
         r.si_number != null
           ? String(r.si_number).padStart(6, '0')

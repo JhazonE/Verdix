@@ -59,6 +59,8 @@ type PaymentFilter = 'all' | 'split';
 interface SalesTransaction {
   id: string;
   posTransactionId?: string;
+  /** SI number from /sales/transactions (falls back to legacy fields there). */
+  siNumber?: string;
   orderNumber: string;
   transactionSource?: string;
   date: string;
@@ -236,7 +238,7 @@ export default function SalesSummaryPage() {
         { label: 'Total Discount', value: formatCurrency(pdfTotals.discount) },
       ],
       columns: [
-        { header: 'OR No.', width: 22, cell: (r) => r.orderNumber || 'N/A' },
+        { header: 'SI No.', width: 22, cell: (r) => r.siNumber || r.orderNumber || 'N/A' },
         { header: 'Date/Time', width: 28, cell: (r) => r.date ? format(new Date(r.date), 'MM/dd/yy hh:mma') : '-' },
         { header: 'Customer', width: 30, cell: (r) => r.customer?.name || 'Walk-in' },
         { header: 'Cashier', width: 25, cell: (r) => r.cashier || 'N/A' },
@@ -270,7 +272,7 @@ export default function SalesSummaryPage() {
       title: paymentFilter === 'split' ? 'Sales Summary Report - Split Payments' : 'Sales Summary Report',
       subtitle: `From: ${fromDate ? format(fromDate, 'yyyy-MM-dd') : 'N/A'} To: ${toDate ? format(toDate, 'yyyy-MM-dd') : 'N/A'}`,
       columns: [
-        { header: 'OR No.', cell: (r) => r.orderNumber || 'N/A' },
+        { header: 'SI No.', cell: (r) => r.siNumber || r.orderNumber || 'N/A' },
         { header: 'Date/Time', cell: (r) => r.date ? format(new Date(r.date), 'MM/dd/yy hh:mma') : '-' },
         { header: 'Customer', cell: (r) => r.customer?.name || 'Walk-in' },
         { header: 'Cashier', cell: (r) => r.cashier || 'N/A' },
@@ -543,7 +545,7 @@ export default function SalesSummaryPage() {
                     <CardHeader className="pb-2">
                       <div className="flex items-center justify-between">
                         <div>
-                          <CardTitle className="text-base text-primary">{record.orderNumber} <BackofficeBadge source={record.transactionSource} className="ml-1" /></CardTitle>
+                          <CardTitle className="text-base text-primary">{record.siNumber || record.orderNumber} <BackofficeBadge source={record.transactionSource} className="ml-1" /></CardTitle>
                           <CardDescription className="text-xs">{record.date ? format(new Date(record.date), 'MMM dd, yyyy hh:mma') : '-'}</CardDescription>
                         </div>
                         <Badge variant="outline" className="border-blue-600 text-blue-600">Sale</Badge>
@@ -615,7 +617,7 @@ export default function SalesSummaryPage() {
             <TableHeader>
               <TableRow className="bg-muted/50">
                 <TableHead className="py-2 px-2 w-[32px]"></TableHead>
-                <TableHead className="py-2 px-3">OR No.</TableHead>
+                <TableHead className="py-2 px-3">SI No.</TableHead>
                 <TableHead className="py-2 px-2">Date/Time</TableHead>
                 <TableHead className="py-2 px-2">Customer</TableHead>
                 <TableHead className="py-2 px-2">Cashier</TableHead>
@@ -645,7 +647,7 @@ export default function SalesSummaryPage() {
                     <TableCell className="py-2 px-2">
                       {open ? <ChevronDown className="h-4 w-4 text-primary" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
                     </TableCell>
-                    <TableCell className="py-2 px-3 font-medium text-primary">{record.orderNumber} <BackofficeBadge source={record.transactionSource} className="ml-1" /></TableCell>
+                    <TableCell className="py-2 px-3 font-medium text-primary">{record.siNumber || record.orderNumber} <BackofficeBadge source={record.transactionSource} className="ml-1" /></TableCell>
                     <TableCell className="py-2 px-2">
                       {record.date ? format(new Date(record.date), 'MM/dd/yy hh:mma') : '-'}
                     </TableCell>

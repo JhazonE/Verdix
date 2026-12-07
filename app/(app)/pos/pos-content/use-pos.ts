@@ -1944,13 +1944,13 @@ export function usePOS() {
 
   const showOverlay = !isPosLoggedIn || !shiftActive;
 
-  const handleCheckoutComplete = (change: number, orNumber: string) => {
+  const handleCheckoutComplete = (change: number, siNumber: string) => {
     // The sale is filed. The lines stay on screen until the prompts close, but
     // a refresh from here on must not bring them back.
     items.forEach(item => soldLineIdsRef.current.add(item.lineId));
     dropSoldLines(localStorage, soldLineIdsRef.current);
     if (enableCustomerDisplay) {
-      cdSend({ type: 'PAYMENT_COMPLETE', change, orNumber, currency: businessSettings?.currencySymbol || '₱' });
+      cdSend({ type: 'PAYMENT_COMPLETE', change, siNumber, currency: businessSettings?.currencySymbol || '₱' });
     }
   };
 

@@ -184,7 +184,7 @@ export async function POST(request: NextRequest) {
       const nextRefVal = await getNextReference('sales_invoice', connection);
       const sequentialRef = `INV-${nextRefVal.toString().padStart(6, '0')}`;
 
-      // Get terminal specific receipt (OR)
+      // Per-terminal receipt counter (internal; not a BIR series)
       const receiptNo = await getNextReceiptNumber(terminalId, connection);
 
       // Next SI number. Training-mode sales are excluded from official BIR

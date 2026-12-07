@@ -12,7 +12,7 @@ type Screen =
   | { kind: 'idle' }
   | { kind: 'cart'; items: any[]; subtotal: number; discount: number; total: number; currency: string }
   | { kind: 'payment'; total: number; tendered: number; change: number; currency: string }
-  | { kind: 'complete'; change: number; orNumber: string; currency: string };
+  | { kind: 'complete'; change: number; siNumber: string; currency: string };
 
 interface DisplaySettings {
   message: string;
@@ -633,16 +633,16 @@ function CompleteScreen({ screen, tk }: { screen: Extract<Screen, { kind: 'compl
           >
             Thank You!
           </h2>
-          {screen.orNumber && (
+          {screen.siNumber && (
             <div
               className="inline-flex items-center gap-2 rounded-full px-6 py-2"
               style={{ background: tk.orPillBg, border: `1px solid ${tk.orPillBorder}` }}
             >
               <span className="text-xs font-bold uppercase tracking-widest" style={{ color: tk.orLabelColor }}>
-                OR#
+                SI#
               </span>
               <span className="font-bold font-mono tracking-wide" style={{ color: tk.orValueColor }}>
-                {screen.orNumber}
+                {screen.siNumber}
               </span>
             </div>
           )}
@@ -760,7 +760,7 @@ export default function CustomerDisplayPage() {
           setScreen({
             kind: 'complete',
             change: data.change,
-            orNumber: data.orNumber,
+            siNumber: data.siNumber,
             currency: data.currency,
           });
           setTimeout(() => setScreen({ kind: 'idle' }), 5000);

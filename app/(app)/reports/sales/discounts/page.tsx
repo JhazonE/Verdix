@@ -148,7 +148,7 @@ export default function DiscountReportPage() {
       ],
       columns: [
         { header: 'Date', width: 30, cell: (r) => r.transactionDate ? format(new Date(r.transactionDate), 'yyyy-MM-dd HH:mm') : '-' },
-        { header: 'OR/SI No.', width: 24, cell: (r) => r.siOrNumber || String(r.orderNumber || '-').padStart(6, '0') },
+        { header: 'SI No.', width: 24, cell: (r) => r.siOrNumber || String(r.orderNumber || '-').padStart(6, '0') },
         { header: 'Type', width: 26, cell: (r) => TYPE_LABELS[r.discountType] || r.discountType },
         { header: 'Cardholder Name', width: 45, cell: (r) => r.holderName || '-' },
         { header: 'ID Number', width: 35, cell: (r) => r.idNumber || '-' },
@@ -176,7 +176,7 @@ export default function DiscountReportPage() {
       subtitle: `From: ${fromDate ? format(fromDate, 'yyyy-MM-dd') : 'N/A'}  To: ${toDate ? format(toDate, 'yyyy-MM-dd') : 'N/A'}`,
       columns: [
         { header: 'Date', cell: (r) => r.transactionDate ? format(new Date(r.transactionDate), 'yyyy-MM-dd HH:mm') : '-' },
-        { header: 'OR/SI No.', cell: (r) => r.siOrNumber || String(r.orderNumber || '-').padStart(6, '0') },
+        { header: 'SI No.', cell: (r) => r.siOrNumber || String(r.orderNumber || '-').padStart(6, '0') },
         { header: 'Type', cell: (r) => TYPE_LABELS[r.discountType] || r.discountType },
         { header: 'Cardholder Name', cell: (r) => r.holderName || '-' },
         { header: 'ID Number', cell: (r) => r.idNumber || '-' },
@@ -348,7 +348,7 @@ export default function DiscountReportPage() {
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Search name, ID, item, OR#..."
+                placeholder="Search name, ID, item, SI#..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="pl-9 w-[250px]"
@@ -361,7 +361,7 @@ export default function DiscountReportPage() {
             <TableHeader>
               <TableRow className="bg-muted/50">
                 <TableHead className="py-2 px-3">Date</TableHead>
-                <TableHead className="py-2 px-2">OR/SI No.</TableHead>
+                <TableHead className="py-2 px-2">SI No.</TableHead>
                 <TableHead className="py-2 px-2">Type</TableHead>
                 <TableHead className="py-2 px-2">Cardholder Name</TableHead>
                 <TableHead className="py-2 px-2">ID Number</TableHead>

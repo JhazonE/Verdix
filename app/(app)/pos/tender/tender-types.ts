@@ -24,7 +24,7 @@ export interface TenderDialogProps {
   printMode: 'browser' | 'escpos' | 'usb' | 'native';
   settings?: SystemSettings | null;
   onTriggerCustomerSelection?: () => void;
-  onCheckoutComplete?: (change: number, orNumber: string) => void;
+  onCheckoutComplete?: (change: number, siNumber: string) => void;
 }
 
 export type ViewType = 'tender' | 'receipt' | 'change' | 'print_prompt';
