@@ -35,6 +35,15 @@ export async function GET(request: NextRequest) {
     // Sales Summary. A split only exists on a POS sale, so it drops the
     // back-office source below.
     const splitOnly = searchParams.get('splitOnly') === 'true';
+    // Callers that total the rows themselves (Merchandise Credits fetches the
+    // whole range and sums client-side) pass lite=true to skip the two queries
+    // that exist only for the response's `totals` and `pagination`. The totals
+    // query aggregates every pos_transaction_items row in the database, not just
+    // the matching ones, so it grows with the store's whole history; measured at
+    // 64k transactions it took ~4s and the count another ~2s, for figures that
+    // page never read. In lite mode `totals` is null and `pagination` describes
+    // only the rows returned.
+    const lite = searchParams.get('lite') === 'true';
     const page = parseInt(searchParams.get('page') || '1');
     const limit = parseInt(searchParams.get('limit') || '50');
     const offset = (page - 1) * limit;
@@ -94,12 +103,17 @@ export async function GET(request: NextRequest) {
       params.push(productId);
     }
 
+    // Range form of "DATE(transaction_time) between startDate and endDate".
+    // Wrapping the column in DATE() hides it from idx_transaction_time, so every
+    // request scanned all of pos_transactions however narrow the range; the
+    // bare-column form is a range scan. DATE(?) on the parameter side keeps the
+    // old meaning if a caller ever sends a timestamp instead of yyyy-MM-dd.
     if (startDate) {
-      whereClause += ' AND DATE(pt.transaction_time) >= ?';
+      whereClause += ' AND pt.transaction_time >= DATE(?)';
       params.push(startDate);
     }
     if (endDate) {
-      whereClause += ' AND DATE(pt.transaction_time) <= ?';
+      whereClause += ' AND pt.transaction_time < DATE_ADD(DATE(?), INTERVAL 1 DAY)';
       params.push(endDate);
     }
     if (terminalId && terminalId !== 'all') {
@@ -258,8 +272,18 @@ export async function GET(request: NextRequest) {
       WHERE 1=1 ${whereClause}
     `;
 
-    const countResult = await query(fullCountSql, params);
-    const posRecords = Number(countResult[0]?.total) || 0;
+    // The five reads below (count, back-office count, totals, back-office
+    // totals, page keys) are independent: each needs only the filters. They are
+    // all issued before the first await and joined once, so wall time is the
+    // slowest of them, not the sum. Over Railway that saves ~88ms per avoided
+    // round trip. `launch` marks a promise handled so that one rejecting while
+    // another is still being awaited cannot surface as an unhandled rejection;
+    // Promise.all below still rethrows it into the route's catch.
+    const launch = <T,>(p: Promise<T>): Promise<T> => {
+      p.catch(() => {});
+      return p;
+    };
+    const countP: Promise<any> = lite ? Promise.resolve([]) : launch(query(fullCountSql, params));
 
     // Back-office invoices count toward the same pagination, so a page is
     // sized over BOTH sources and the page count matches what the list shows.
@@ -267,13 +291,9 @@ export async function GET(request: NextRequest) {
       FROM sales_invoices sinv
       LEFT JOIN customers bc ON sinv.customer_id = bc.id
       ${boWhere}`;
-    let boRecords = 0;
-    if (includeBackoffice) {
-      const boCount = await query(`SELECT COUNT(*) AS total ${boFrom}`, boParams);
-      boRecords = Number(boCount[0]?.total) || 0;
-    }
-    const totalRecords = posRecords + boRecords;
-    const totalPages = Math.ceil(totalRecords / limit);
+    const boCountP: Promise<any> = includeBackoffice
+      ? launch(query(`SELECT COUNT(*) AS total ${boFrom}`, boParams))
+      : Promise.resolve([]);
 
     // 1b. Get aggregate totals across ALL matching rows (not just the current page).
     // Mirrors the per-row cost/profit calc below (cost from item*qty joined via
@@ -286,10 +306,36 @@ export async function GET(request: NextRequest) {
         COALESCE(SUM(pt.tax_amount), 0) as vatAmount,
         COALESCE(SUM(pt.total_amount - pt.tax_amount), 0) as vatableSales,
         COALESCE(SUM(CASE WHEN pt.payment_method = 'Account' THEN pt.total_amount ELSE 0 END), 0) as accountPayments,
-        COALESCE(SUM(item_costs.item_cost), 0) as cost,
+        -- Cost per SELLING unit; see lib/cost-of-sale.ts. Prefers the
+        -- sale_items snapshot for the same reason as the per-item query
+        -- below: pos_transaction_items has no cost_at_sale, and falling back
+        -- to products.cost reports today's cost against a filed sale. These
+        -- two must agree or the summary contradicts the rows under it.
+        --
+        -- Correlated subqueries, evaluated once per MATCHING pt row through
+        -- idx_pos_transaction_id. This used to be two derived tables
+        -- (GROUP BY pos_transaction_id / GROUP BY reference) joined on, which
+        -- MySQL materialises over the WHOLE table before the date filter can
+        -- apply: ~4s at 64k transactions, growing with the store's history.
+        COALESCE(SUM((
+          SELECT SUM(pti.quantity * COALESCE(
+                   ${unitCostExpr('si', 'p', { hasCostAtSale: true })},
+                   ${unitCostExpr('pti', 'p', { hasCostAtSale: false })}
+                 ))
+          FROM pos_transaction_items pti
+          LEFT JOIN products p ON pti.product_id = p.id
+          LEFT JOIN sale_items si ON pti.sale_item_id = si.id
+          WHERE pti.pos_transaction_id = pt.id
+        )), 0) as cost,
         -- What POS charge sales still owe, from their sales_invoices mirror
-        -- (see owedByReference below). Joined on the SALE row only.
-        COALESCE(SUM(pos_owed.owed), 0) as posOwed,
+        -- (see owedByReference below). Counted on the SALE row only. Uses the
+        -- (transaction_source, reference) index from migration 156.
+        COALESCE(SUM(CASE WHEN pt.transaction_type = 'sale' THEN (
+          SELECT SUM(mi.total - COALESCE(mi.amount_paid, 0))
+          FROM sales_invoices mi
+          WHERE mi.transaction_source = 'POS' AND mi.reference = st.reference
+            AND ${openInvoiceSql('mi')}
+        ) END), 0) as posOwed,
         -- Sales only. A return is a row in this list but not a transaction of
         -- its own; counting it made the Transactions card read one higher than
         -- Sales by Date, Analysis and Fiscal Year for the same period.
@@ -299,47 +345,16 @@ export async function GET(request: NextRequest) {
       LEFT JOIN pos_terminals term ON pt.terminal_id = term.id
       LEFT JOIN sales_transactions st ON pt.sale_id = st.id
       LEFT JOIN customers c ON st.customer_id = c.id
-      LEFT JOIN (
-        -- Cost per SELLING unit; see lib/cost-of-sale.ts. Prefers the
-        -- sale_items snapshot for the same reason as the per-item query
-        -- below: pos_transaction_items has no cost_at_sale, and falling back
-        -- to products.cost reports today's cost against a filed sale. These
-        -- two must agree or the summary contradicts the rows under it.
-        SELECT pti.pos_transaction_id,
-               SUM(pti.quantity * COALESCE(
-                 ${unitCostExpr('si', 'p', { hasCostAtSale: true })},
-                 ${unitCostExpr('pti', 'p', { hasCostAtSale: false })}
-               )) as item_cost
-        FROM pos_transaction_items pti
-        LEFT JOIN products p ON pti.product_id = p.id
-        LEFT JOIN sale_items si ON pti.sale_item_id = si.id
-        GROUP BY pti.pos_transaction_id
-      ) item_costs ON item_costs.pos_transaction_id = pt.id
-      LEFT JOIN (
-        SELECT reference, SUM(total - COALESCE(amount_paid, 0)) AS owed
-        FROM sales_invoices mi
-        WHERE mi.transaction_source = 'POS' AND ${openInvoiceSql('mi')}
-        GROUP BY reference
-      ) pos_owed ON pos_owed.reference = st.reference AND pt.transaction_type = 'sale'
       WHERE 1=1 ${totalsWhereClause}
     `;
-    const totalsResult = await query(totalsSql, totalsParams);
-    const totalsRow = totalsResult[0] || {};
-    const aggDiscounts = parseFloat(totalsRow.discounts) || 0;
-    const aggRevenue = parseFloat(totalsRow.revenue) || 0;
-    const aggVatAmount = parseFloat(totalsRow.vatAmount) || 0;
-    const aggVatableSales = parseFloat(totalsRow.vatableSales) || 0;
-    const aggAccountPayments = parseFloat(totalsRow.accountPayments) || 0;
-    const aggCost = parseFloat(totalsRow.cost) || 0;
-    const aggPosOwed = parseFloat(totalsRow.posOwed) || 0;
-    const aggSaleCount = Number(totalsRow.saleCount) || 0;
+    const totalsP: Promise<any> = lite ? Promise.resolve([]) : launch(query(totalsSql, totalsParams));
 
     // Back-office invoices, summed in SQL over every match (not just this
     // page). Unlike a POS sale they can be unpaid, so they are the only rows
     // that carry a balance: amount_paid is what has actually been collected.
-    let bo = { revenue: 0, vat: 0, paid: 0, cost: 0, account: 0 };
-    if (includeBackoffice) {
-      const boTotals = await query(
+    let boTotalsP: Promise<any> = Promise.resolve([]);
+    if (includeBackoffice && !lite) {
+      boTotalsP = launch(query(
         `SELECT
            COALESCE(SUM(sinv.total), 0) AS revenue,
            COALESCE(SUM(sinv.vat_amount), 0) AS vat,
@@ -351,36 +366,8 @@ export async function GET(request: NextRequest) {
                          WHERE sii.sales_invoice_id = sinv.id)), 0) AS cost
          ${boFrom}`,
         boParams
-      );
-      const r = boTotals[0] || {};
-      bo = {
-        revenue: parseFloat(r.revenue) || 0,
-        vat: parseFloat(r.vat) || 0,
-        paid: parseFloat(r.paid) || 0,
-        cost: parseFloat(r.cost) || 0,
-        account: parseFloat(r.account) || 0,
-      };
+      ));
     }
-
-    const totalRevenue = aggRevenue + bo.revenue;
-    const totalCost = aggCost + bo.cost;
-    const totals = {
-      discounts: aggDiscounts,
-      revenue: totalRevenue,
-      // A POS sale is paid at the till UNLESS it was charged to the customer's
-      // account; what a charge still owes is on its sales_invoices mirror. A
-      // back-office invoice is paid only to the extent amount_paid says so.
-      amountPaid: aggRevenue - aggPosOwed + bo.paid,
-      customerBalance: aggPosOwed + (bo.revenue - bo.paid),
-      cost: totalCost,
-      grossProfit: profitOf(totalRevenue, totalCost),
-      vatableSales: aggVatableSales + (bo.revenue - bo.vat),
-      vatAmount: aggVatAmount + bo.vat,
-      nonVatSales: 0,
-      accountPayments: aggAccountPayments + bo.account,
-      // Every back-office invoice is a sale (returns are POS-only rows).
-      transactions: aggSaleCount + boRecords,
-    };
 
     // 2. Get paginated data
     // The page is chosen FIRST, over both sources together, from a light key
@@ -410,7 +397,59 @@ export async function GET(request: NextRequest) {
     }
     keySql += ' ORDER BY sort_time DESC, pos_id, bo_id LIMIT ? OFFSET ?';
     keyParams.push(limit, offset);
-    const pageKeys: any[] = await query(keySql, keyParams);
+    const pageKeysP: Promise<any> = launch(query(keySql, keyParams));
+
+    // Join point for the five reads started above.
+    const [countResult, boCountRows, totalsResult, boTotalsRows, pageKeys]: [any, any, any, any, any[]] = await Promise.all([
+      countP, boCountP, totalsP, boTotalsP, pageKeysP,
+    ]);
+
+    const posRecords = Number(countResult[0]?.total) || 0;
+    const boRecords = includeBackoffice ? Number(boCountRows[0]?.total) || 0 : 0;
+    const totalRecords = posRecords + boRecords;
+    const totalPages = Math.ceil(totalRecords / limit);
+
+    const totalsRow = totalsResult[0] || {};
+    const aggDiscounts = parseFloat(totalsRow.discounts) || 0;
+    const aggRevenue = parseFloat(totalsRow.revenue) || 0;
+    const aggVatAmount = parseFloat(totalsRow.vatAmount) || 0;
+    const aggVatableSales = parseFloat(totalsRow.vatableSales) || 0;
+    const aggAccountPayments = parseFloat(totalsRow.accountPayments) || 0;
+    const aggCost = parseFloat(totalsRow.cost) || 0;
+    const aggPosOwed = parseFloat(totalsRow.posOwed) || 0;
+    const aggSaleCount = Number(totalsRow.saleCount) || 0;
+
+    let bo = { revenue: 0, vat: 0, paid: 0, cost: 0, account: 0 };
+    if (includeBackoffice && !lite) {
+      const r = boTotalsRows[0] || {};
+      bo = {
+        revenue: parseFloat(r.revenue) || 0,
+        vat: parseFloat(r.vat) || 0,
+        paid: parseFloat(r.paid) || 0,
+        cost: parseFloat(r.cost) || 0,
+        account: parseFloat(r.account) || 0,
+      };
+    }
+
+    const totalRevenue = aggRevenue + bo.revenue;
+    const totalCost = aggCost + bo.cost;
+    const totals = {
+      discounts: aggDiscounts,
+      revenue: totalRevenue,
+      // A POS sale is paid at the till UNLESS it was charged to the customer's
+      // account; what a charge still owes is on its sales_invoices mirror. A
+      // back-office invoice is paid only to the extent amount_paid says so.
+      amountPaid: aggRevenue - aggPosOwed + bo.paid,
+      customerBalance: aggPosOwed + (bo.revenue - bo.paid),
+      cost: totalCost,
+      grossProfit: profitOf(totalRevenue, totalCost),
+      vatableSales: aggVatableSales + (bo.revenue - bo.vat),
+      vatAmount: aggVatAmount + bo.vat,
+      nonVatSales: 0,
+      accountPayments: aggAccountPayments + bo.account,
+      // Every back-office invoice is a sale (returns are POS-only rows).
+      transactions: aggSaleCount + boRecords,
+    };
 
     const posIds = pageKeys.map((k) => k.pos_id).filter(Boolean);
     const boIds = pageKeys.map((k) => k.bo_id).filter(Boolean);
@@ -421,6 +460,7 @@ export async function GET(request: NextRequest) {
     
     // Fetch items for these transactions
     let transactionItems: any[] = [];
+    let paymentRowsAll: any[] = [];
     if (transactions.length > 0) {
         const transactionIds = transactions.map((t: any) => t.pos_transaction_id);
         const placeholders = transactionIds.map(() => '?').join(',');
@@ -458,22 +498,25 @@ export async function GET(request: NextRequest) {
             WHERE pti.pos_transaction_id IN (${placeholders})
         `;
         
-        transactionItems = await query(itemsSql, transactionIds);
+        // Payments depend only on the transaction ids too, so they run beside
+        // the items instead of after them: one fewer serial round trip.
+        [transactionItems, paymentRowsAll] = await Promise.all([
+          query(itemsSql, transactionIds),
+          query(
+            `SELECT transaction_id, payment_method, amount_tendered, gateway_reference, points_used, change_given
+               FROM payment_details
+              WHERE transaction_id IN (${placeholders})
+              ORDER BY created_at, id`,
+            transactionIds
+          ),
+        ]);
     }
 
     // Every tender row per transaction, so a split sale shows its breakdown
     // (Cash 500 + GCash 300) instead of just the first method.
     const paymentsByTransaction: Record<string, any[]> = {};
-    if (transactions.length > 0) {
-      const ids = transactions.map((t: any) => t.pos_transaction_id);
-      const paymentRows: any[] = await query(
-        `SELECT transaction_id, payment_method, amount_tendered, gateway_reference, points_used, change_given
-           FROM payment_details
-          WHERE transaction_id IN (${ids.map(() => '?').join(',')})
-          ORDER BY created_at, id`,
-        ids
-      );
-      for (const pr of paymentRows) {
+    {
+      for (const pr of paymentRowsAll) {
         (paymentsByTransaction[pr.transaction_id] ||= []).push({
           method: pr.payment_method,
           amount: parseFloat(pr.amount_tendered) || 0,
@@ -727,13 +770,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       success: true,
       data,
-      totals,
-      pagination: {
-        page,
-        limit,
-        totalRecords,
-        totalPages
-      }
+      totals: lite ? null : totals,
+      pagination: lite
+        ? { page, limit, totalRecords: data.length, totalPages: 1 }
+        : { page, limit, totalRecords, totalPages }
     });
 
   } catch (error) {

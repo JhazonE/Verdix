@@ -124,6 +124,9 @@ export default function ReturnedSalesPage() {
       // limit the endpoint caps the result and the summary cards, page count
       // and exports all silently describe that first page only.
       params.append('limit', '100000');
+      // It also totals client-side, so it needs neither the server's totals
+      // nor its row count; those two queries scan the store's whole history.
+      params.append('lite', 'true');
       if (sourceFilter !== 'all') params.append('source', sourceFilter);
 
       const response = await fetch(getApiUrl(`/sales/transactions?${params.toString()}`), { signal: AbortSignal.timeout(REPORT_FETCH_TIMEOUT_MS) });
