@@ -103,7 +103,7 @@ export const SYSTEM_DESCRIPTION: ManualDocument = {
               rows: [
                 ['Sales', 'sales_transactions, sale_items, pos_transactions, sales_invoices, sales_invoice_items'],
                 ['Terminals, shifts and readings', 'pos_terminals, shifts, x_readings, z_readings, cash_transfers'],
-                ['Number series', 'transaction_references (sales invoice, official receipt and merchandise credit counters)'],
+                ['Number series', 'transaction_references (sales invoice and merchandise credit counters)'],
                 ['Products and stock', 'products, product_selling_units, inventory_batches, stock_movements, stock_adjustments'],
                 ['Customers and suppliers', 'customers, customer_payments, customer_loyalty, suppliers, purchase_orders, supplier_payments'],
                 ['Users and control', 'users, user_types, user_permissions, user_activity_logs, pos_settings'],
@@ -121,7 +121,7 @@ export const SYSTEM_DESCRIPTION: ManualDocument = {
         {
           heading: 'Numbering',
           blocks: [
-            { kind: 'para', text: 'Sales invoice (SI) numbers are six-digit sequential numbers taken from one counter in the database inside the transaction that files the sale. Sales of services take a separate official receipt (OR) series. Merchandise credits take their own MC series. Each terminal keeps its own Z-Reading counter and Reset Counter.' },
+            { kind: 'para', text: 'Sales invoice (SI) numbers are six-digit sequential numbers taken from one counter in the database inside the transaction that files the sale. Merchandise credits take their own MC series. Each terminal keeps its own Z-Reading counter and Reset Counter.' },
             { kind: 'para', text: 'Transactions made in Training Mode are flagged as training, receive no sales invoice number and are excluded from official totals.' },
           ],
         },
@@ -343,7 +343,6 @@ export const BACKUP_AND_RECOVERY: ManualDocument = {
               headers: ['Counter', 'Command (database "verdix")'],
               rows: [
                 ['Sales invoice', 'UPDATE transaction_references SET si_number = \'001234\' WHERE id = 1;'],
-                ['Official receipt (services)', 'UPDATE transaction_references SET bir_or_number = \'000123\' WHERE id = 1;'],
                 ['Merchandise credit', 'UPDATE transaction_references SET mc_number = \'000045\' WHERE id = 1;'],
                 ['Z counter of a terminal', 'UPDATE pos_terminals SET z_counter = 57 WHERE name = \'Counter 1\';'],
               ],

@@ -247,20 +247,15 @@ export const CHAPTERS: Chapter[] = [
         ],
       },
       {
-        heading: 'Sales Invoice or Official Receipt',
+        heading: 'The Sales Invoice',
         blocks: [
           {
             kind: 'para',
-            text: 'Philippine tax rules require two different documents depending on what was sold. Selling goods produces a SALES INVOICE; selling services produces an OFFICIAL RECEIPT. Vendix decides this for you from the products in the cart and prints the correct heading at the top of the receipt — you do not choose it anywhere.',
+            text: 'Every sale, whether of goods, services or both together, produces one document: a SALES INVOICE. Under the Ease of Paying Taxes (EOPT) Act the invoice is the principal document for goods and for services alike, so Vendix no longer issues Official Receipts at the counter. The heading at the top of the receipt always reads SALES INVOICE.',
           },
           {
             kind: 'para',
-            text: 'The two documents are also numbered separately. A sale of goods takes the next Sales Invoice (SI) number, while a sale of services takes the next Official Receipt (OR) number. Each series runs on its own count, so SI numbers and OR numbers advance independently of one another.',
-          },
-          {
-            kind: 'note',
-            variant: 'warning',
-            text: 'Because one sale can only produce one document, goods and services cannot be sold in the same transaction. If you try, the sale is refused with the message "Cannot mix goods and services in one sale — please complete this as two separate transactions." Ring up the goods as one sale and the services as another.',
+            text: 'Sales Invoices run on a single number series: each sale takes the next SI number, with no gaps and no duplicates. Goods and services can be rung up in the same transaction.',
           },
           {
             kind: 'para',

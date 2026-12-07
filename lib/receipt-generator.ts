@@ -200,10 +200,11 @@ export class ReceiptGenerator {
         enc.newline();
 
         // ─── SALE HEADER ───────────────────────────────────────────
-        // Goods → Sales Invoice (si_number); services → Official Receipt
-        // (birOrNumber). No cash/charge distinction in the title on either
-        // side — payment method remains visible in the payment-section line
-        // below. Exactly one of siNumber/birOrNumber is set per sale.
+        // Every sale is a Sales Invoice (si_number). birOrNumber is set only on
+        // sales filed as Official Receipts before OR issuance stopped; those
+        // must keep reprinting as the document that was originally filed. No
+        // cash/charge distinction in the title — payment method remains visible
+        // in the payment-section line below.
         const isServicesReceipt = !!sale.birOrNumber;
         const title = isServicesReceipt ? 'OFFICIAL RECEIPT' : 'SALES INVOICE';
         enc.raw([0x1b, 0x61, 0x31]).line(title).raw([0x1b, 0x61, 0x30]);
@@ -427,8 +428,7 @@ export class ReceiptGenerator {
             enc.line('THIS IS NOT A SALES INVOICE');
             enc.line('RECEIPT.');
             enc.line('PLEASE REQUEST FROM SELLER');
-            enc.line('YOUR SALES INVOICE/');
-            enc.line('OFFICIAL RECEIPT');
+            enc.line('YOUR SALES INVOICE');
         }
         const supplierLines = supplierFooterLines(settings, COLS);
         if (supplierLines.length) {

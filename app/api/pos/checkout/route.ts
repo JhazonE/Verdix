@@ -1,12 +1,11 @@
 import { writeAudit } from '@/lib/audit-log';
 import { NextRequest, NextResponse } from 'next/server';
-import { withTransaction, getNextReference, getNextReceiptNumber, getNextSINumber, getNextBirOrNumber, formatSINumber } from '@/lib/mysql';
+import { withTransaction, getNextReference, getNextReceiptNumber, getNextSINumber, formatSINumber } from '@/lib/mysql';
 import { getBatchCostingSettings } from '@/lib/batch-deduction';
 import { ensureCustomerCreditColumn } from '@/lib/ensure-customer-credit';
 import { query } from '@/lib/mysql';
 import { resolveEffectiveTaxType } from '@/lib/tax-utils';
 import { processSaleLeg } from '@/lib/pos/process-sale-leg';
-import { validateSingleDocumentType } from './mixed-cart-validation';
 import { isTerminalLocked, TERMINAL_LOCKED_MESSAGE } from './terminal-lock-check';
 import { startCheckoutTimer } from '@/lib/pos/checkout-timing';
 import { type SellingUnit } from '@/lib/selling-units';
@@ -119,10 +118,9 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Determine this cart's single BIR document type (goods vs services) by
-    // re-querying products.type fresh — never trust client-supplied type,
-    // matching the isService(soldProd) pattern processSaleLeg uses internally
-    // for stock/batch-costing.
+    // Every sale, goods or services, is a Sales Invoice (EOPT Act, RA 11976),
+    // so a cart can mix both. products.type is still read fresh here (never
+    // the client's) as the package hint for lockCartProducts below.
     timer.phase('preflight:productTypes');
     const productIds = items.map((it: any) => it.id);
     const productTypeRows: any = await query(
@@ -130,15 +128,6 @@ export async function POST(request: NextRequest) {
       productIds
     );
     const typeById = new Map(productTypeRows.map((r: any) => [r.id, r.type]));
-    let isServiceSale: boolean;
-    try {
-      const resolvedType = validateSingleDocumentType(
-        items.map((it: any) => ({ type: typeById.get(it.id) }))
-      );
-      isServiceSale = resolvedType === 'service';
-    } catch (e: any) {
-      return NextResponse.json({ success: false, error: e.message }, { status: 400 });
-    }
 
     // Generate IDs
     const saleId = `SALE-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
@@ -198,12 +187,13 @@ export async function POST(request: NextRequest) {
       // Get terminal specific receipt (OR)
       const receiptNo = await getNextReceiptNumber(terminalId, connection);
 
-      // Get next SI Number (goods) or BIR OR Number (services) — never both.
-      // Training-mode sales are excluded from official BIR totals, so they
-      // must not burn a real number from either series — doing so would
-      // create unexplained jumps in the filed sequence.
-      const siNumber = (isTrainingMode || isServiceSale) ? null : await getNextSINumber(connection);
-      const birOrNumber = (isTrainingMode || !isServiceSale) ? null : await getNextBirOrNumber(connection);
+      // Next SI number. Training-mode sales are excluded from official BIR
+      // totals, so they must not burn a real number — doing so would create
+      // unexplained jumps in the filed sequence. Official Receipts are no
+      // longer issued; bir_or_number stays NULL on new rows and is only read
+      // for sales filed before this change.
+      const siNumber = isTrainingMode ? null : await getNextSINumber(connection);
+      const birOrNumber: string | null = null;
 
       const isCharge = typeof paymentMethod === 'string' && paymentMethod.toUpperCase() === 'CHARGE';
       const invoiceStatus = isCharge ? 'Pending' : 'Paid';
@@ -373,8 +363,8 @@ export async function POST(request: NextRequest) {
       // refuses those inside the row locks and before any stock moves;
       // throwing rolls the whole sale back, SI number included.
       //
-      // The type hint is the preflight products.type read above (typeById,
-      // the one validateSingleDocumentType uses) — NOT the client's cart,
+      // The type hint is the preflight products.type read above (typeById)
+      // — NOT the client's cart,
       // which sends no type. Reusing it means finding the cart's packages
       // costs no extra round trip; lockCartProducts re-checks it against the
       // locked rows and refuses a package whose type changed in between.

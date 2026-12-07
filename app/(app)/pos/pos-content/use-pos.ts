@@ -945,22 +945,6 @@ export function usePOS() {
       const existing = product.type === 'service'
         ? items.find(item => item.id === product.id)
         : findCartLineForUnit(items, product.id, unit?.id);
-      // Adding an existing line (quantity bump) never changes the cart's
-      // document type, so only check on a genuinely new line.
-      if (!existing && items.length > 0) {
-        const cartType = items[0].type === 'service' ? 'service' : 'standard';
-        const newItemType = product.type === 'service' ? 'service' : 'standard';
-        if (cartType !== newItemType) {
-          toast({
-            title: 'Cannot Mix Goods and Services',
-            description: 'This sale already has a ' + (cartType === 'service' ? 'service' : 'goods') + ' item. Please complete this as two separate transactions.',
-            variant: 'destructive',
-          });
-          setInputValue('');
-          setTimeout(() => inputRef.current?.focus(), 0);
-          return;
-        }
-      }
       // Flag the quantity bump out here, not inside the setItems updater: an
       // updater runs during render (twice under StrictMode) and must stay pure.
       // `existing` is resolved from the same items/unit the updater will see.

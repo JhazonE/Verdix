@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { ReceiptGenerator } from '../../lib/receipt-generator';
 
-// Goods sales print as a Sales Invoice (existing si_number, no cash/charge
-// distinction in the title per this batch's design); services sales print
-// as an Official Receipt using the new birOrNumber field.
+// Sales print as a Sales Invoice (si_number). A sale filed as an Official
+// Receipt before OR issuance stopped (birOrNumber) must still reprint as one.
 
 const decode = (bytes: Uint8Array) => Buffer.from(bytes).toString('latin1');
 
@@ -29,7 +28,7 @@ const chargeSale = decode(gen.generateReceipt({ ...baseSale, paymentMethod: 'CHA
 assert.ok(chargeSale.includes('SALES INVOICE'), 'charge payment does not change the SALES INVOICE title');
 assert.ok(!chargeSale.includes('CHARGE INVOICE'), 'old CHARGE INVOICE title no longer appears');
 
-// ─── services sale: OFFICIAL RECEIPT, OR NO. ─────────────────────────────
+// ─── legacy OR sale: OFFICIAL RECEIPT, OR NO. ──────────────────────────────────────────
 const servicesSale = decode(gen.generateReceipt({ ...baseSale, birOrNumber: 'OR-000045' }, null));
 assert.ok(servicesSale.includes('OFFICIAL RECEIPT'), 'services sale title is OFFICIAL RECEIPT');
 assert.ok(!servicesSale.includes('SALES INVOICE'), 'services sale is not titled SALES INVOICE');

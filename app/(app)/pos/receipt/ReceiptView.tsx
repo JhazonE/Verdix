@@ -272,7 +272,7 @@ export const ReceiptView = forwardRef<HTMLDivElement, ReceiptViewProps>(({ saleD
                 {saleDetails.isTrainingMode && (
                     <div className="mt-4 border-2 border-black p-2 bg-gray-100 text-center font-bold text-[10px] leading-tight flex flex-col gap-1">
                         <div>THIS IS NOT A SALES INVOICE RECEIPT.</div>
-                        <div>PLEASE REQUEST FROM SELLER YOUR SALES INVOICE/OFFICIAL RECEIPT</div>
+                        <div>PLEASE REQUEST FROM SELLER YOUR SALES INVOICE</div>
                     </div>
                 )}
                 <SupplierFooter settings={settings} />
