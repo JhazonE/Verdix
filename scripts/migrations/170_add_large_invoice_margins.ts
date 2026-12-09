@@ -4,8 +4,8 @@ import { query } from '../../lib/mysql';
 /**
  * `pos_settings.large_invoice_margin_left` / `large_invoice_margin_right` — the
  * page margins, in inches, the Large Invoice is printed with. NULL means "the
- * paper's default" (0.75in each side on continuous stock, 0.25in on Letter), so
- * existing installs print exactly as before until someone sets them.
+ * paper's default" (none on continuous stock, 0.25in each side on Letter); see
+ * largeInvoiceLayout in lib/large-invoice-options.ts.
  */
 const COLUMNS = ['large_invoice_margin_left', 'large_invoice_margin_right'];
 

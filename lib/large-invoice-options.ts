@@ -7,17 +7,19 @@ export function largeInvoiceFlag(value: boolean | number | null | undefined): bo
 }
 
 // The paper the Large Invoice is printed on, and where on that paper the invoice
-// sits. The page is whatever the printer is loaded with; the invoice is the
-// page's width less a left and a right margin, so a printer whose printable
-// strip is not centred on the paper (a dot-matrix one, depending on where the
-// tractors are set) can be matched by moving the margins in POS Setup.
+// sits. The invoice is laid out at most MAX_LARGE_INVOICE_WIDTH_IN wide, starting
+// at the left margin; the right margin only narrows it further. A printer whose
+// printable strip is not where the page says (a dot-matrix one, depending on
+// where the tractors are set) can be matched by moving the margins in POS Setup.
 export const LARGE_INVOICE_PAPER_SIZES = {
-  // Continuous pinfeed stock for a dot-matrix printer (e.g. Epson LX-310). The
-  // 9.5in includes the tractor-feed strips, so 0.75in each side is left blank by
-  // default. A dot-matrix head prints at most 8in across, hence the margins.
+  // Continuous pinfeed stock for a dot-matrix printer (e.g. Epson LX-310). No
+  // margin by default: the printer already starts about 0.3in in from the
+  // paper's edge, and its head prints at most 8in across. With a 0.75in left
+  // margin the 8in invoice ran to ~8.8in from the edge and the LX-310 dropped
+  // everything past ~8.5in, the Amount column first.
   continuous: {
     label: '9.5 × 5.5in continuous (pinfeed)', page: '9.5in 5.5in', pageWidthIn: 9.5,
-    marginY: '0', defaultLeftIn: 0.75, defaultRightIn: 0.75,
+    marginY: '0', defaultLeftIn: 0, defaultRightIn: 0,
     // The height left for the invoice once the page's top and bottom margins are
     // taken; the preview outlines it, the print never uses it.
     sheetHeight: '5.5in',
@@ -44,6 +46,9 @@ export function largeInvoicePaperSize(value: unknown): LargeInvoicePaperSize {
 
 /** Narrowest invoice the header row still fits on one line. */
 export const MIN_LARGE_INVOICE_WIDTH_IN = 5;
+/** The width the invoice is designed at, and the most an 80-column dot-matrix
+ *  head can print across; zero margins must not stretch it to the page width. */
+export const MAX_LARGE_INVOICE_WIDTH_IN = 8;
 const MAX_MARGIN_IN = 3;
 
 // MySQL hands DECIMAL back as a string ('0.50'); the form holds whatever was
@@ -57,10 +62,11 @@ function marginIn(value: unknown): number | null {
 export interface LargeInvoiceLayout {
   paperSize: LargeInvoicePaperSize;
   label: string;
-  /** Left and right page margins, in inches. */
+  /** Left and right page margins, in inches, as printed: the right one is
+   *  whatever is left of the page beside the invoice, never less than asked. */
   marginLeftIn: number;
   marginRightIn: number;
-  /** Width the invoice is laid out at: page width less both margins. */
+  /** Width the invoice is laid out at: page width less both margins, at most 8in. */
   widthIn: number;
   /** Height of the full-sheet outline the preview draws. */
   sheetHeight: string;
@@ -82,13 +88,18 @@ export function largeInvoiceLayout(settings: {
     left = paper.defaultLeftIn;
     right = paper.defaultRightIn;
   }
+  const in2 = (n: number) => Math.round(n * 100) / 100;
+  const widthIn = in2(Math.min(MAX_LARGE_INVOICE_WIDTH_IN, paper.pageWidthIn - left - right));
+  // The page's right margin is whatever the invoice leaves, so the page content
+  // box is exactly the invoice and nothing reflows wider than it.
+  const rightIn = in2(paper.pageWidthIn - left - widthIn);
   return {
     paperSize,
     label: paper.label,
     marginLeftIn: left,
-    marginRightIn: right,
-    widthIn: Math.round((paper.pageWidthIn - left - right) * 100) / 100,
+    marginRightIn: rightIn,
+    widthIn,
     sheetHeight: paper.sheetHeight,
-    pageRule: `@page { size: ${paper.page}; margin: ${paper.marginY} ${right}in ${paper.marginY} ${left}in; }`,
+    pageRule: `@page { size: ${paper.page}; margin: ${paper.marginY} ${rightIn}in ${paper.marginY} ${left}in; }`,
   };
 }

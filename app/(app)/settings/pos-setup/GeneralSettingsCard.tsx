@@ -86,7 +86,7 @@ export function GeneralSettingsCard({ settings, set }: Props) {
               <div className="space-y-0.5">
                 <Label htmlFor="largeInvoiceMarginLeft">Page Margins (inches)</Label>
                 <p className="text-sm text-muted-foreground">
-                  Space left blank beside the invoice. Move them to match where the printer actually prints: if the right side is cut off, raise Right (or lower Left); if the left side is too tight, raise Left. Blank uses the paper&apos;s default. Invoice width now: <span className="font-medium">{invoiceLayout.widthIn}in</span>
+                  Use 0 when the printer&apos;s own left and right margins are 0. The invoice is never wider than 8in, so 0 / 0 prints it from the left edge at full width. Left moves it right; Right only makes it narrower. If the right side is cut off, lower Left or raise Right. Blank uses the paper&apos;s default. Invoice now: <span className="font-medium">{invoiceLayout.widthIn}in wide, {invoiceLayout.marginLeftIn}in from the left</span>
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
