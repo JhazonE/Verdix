@@ -207,7 +207,12 @@ export const LargeInvoiceView = forwardRef<HTMLDivElement, ReceiptViewProps>(({ 
                 </div>
             </div>
 
-            <div className="flex justify-between" style={{ marginTop: '108px' }}>
+            {/* The form is only 5.5in tall: every pixel of fixed space here is a
+                line item that no longer fits, and anything past the form's foot
+                makes the browser send a second page, which the dot-matrix
+                printer feeds as a second blank form. 0.5in still leaves room to
+                sign above the lines. */}
+            <div className="flex justify-between" style={{ marginTop: '48px' }}>
                 {['Prepared By', 'Checked By', 'Received By'].map(label => (
                     <div key={label} style={{ width: '31%', textAlign: 'center' }}>
                         <div style={{ borderTop: '1px solid #000', marginBottom: '3px' }}>&nbsp;</div>
@@ -215,7 +220,7 @@ export const LargeInvoiceView = forwardRef<HTMLDivElement, ReceiptViewProps>(({ 
                     </div>
                 ))}
             </div>
-            <SupplierFooter settings={settings} />
+            <SupplierFooter settings={settings} inline />
         </div>
     );
 });
