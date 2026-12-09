@@ -77,6 +77,7 @@ import './refund-amount.test';
 import './statutory-discount.test';
 import './si-buyer.test';
 import './large-invoice-options.test';
+import './large-invoice-paper-size.test';
 import './supplier-footer.test';
 import './pos-sale-predicate.test';
 import './gross-profit-report.test';

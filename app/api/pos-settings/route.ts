@@ -82,6 +82,7 @@ export async function GET(request: NextRequest) {
       { name: 'large_invoice_show_payment', type: 'TINYINT(1) DEFAULT 1' },
       { name: 'large_invoice_show_cashier', type: 'TINYINT(1) DEFAULT 1' },
       { name: 'large_invoice_show_terminal', type: 'TINYINT(1) DEFAULT 1' },
+      { name: 'large_invoice_paper_size', type: "VARCHAR(20) NOT NULL DEFAULT 'continuous'" },
       { name: 'enable_idle_logout', type: 'TINYINT(1) NOT NULL DEFAULT 1' },
       ...SUPPLIER_FIELDS.map((f) => ({ name: f.column, type: `${f.type} NULL` }))
     ];
@@ -217,6 +218,7 @@ export async function GET(request: NextRequest) {
         large_invoice_show_payment AS largeInvoiceShowPayment,
         large_invoice_show_cashier AS largeInvoiceShowCashier,
         large_invoice_show_terminal AS largeInvoiceShowTerminal,
+        large_invoice_paper_size AS largeInvoicePaperSize,
         ${SUPPLIER_FIELDS.map((f) => `${f.column} AS ${f.key}`).join(', ')}
       FROM pos_settings
       LIMIT 1
@@ -489,6 +491,7 @@ export async function POST(request: NextRequest) {
         largeInvoiceShowPayment: 'large_invoice_show_payment',
         largeInvoiceShowCashier: 'large_invoice_show_cashier',
         largeInvoiceShowTerminal: 'large_invoice_show_terminal',
+        largeInvoicePaperSize: 'large_invoice_paper_size',
         ...Object.fromEntries(SUPPLIER_FIELDS.map((f) => [f.key, f.column]))
       };
 

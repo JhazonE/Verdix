@@ -5,7 +5,8 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Settings } from 'lucide-react';
 import type { PosSettings } from './pos-setup-types';
-import { largeInvoiceFlag } from '@/lib/large-invoice-options';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { LARGE_INVOICE_PAPER_SIZES, largeInvoiceFlag, largeInvoicePaperSize } from '@/lib/large-invoice-options';
 
 type SetFn = <K extends keyof PosSettings>(key: K, value: PosSettings[K]) => void;
 
@@ -50,12 +51,31 @@ export function GeneralSettingsCard({ settings, set }: Props) {
         <div className="flex items-center justify-between pt-4 border-t">
           <div className="space-y-0.5">
             <Label htmlFor="enableLargeInvoice">Enable Large Invoice Printing</Label>
-            <p className="text-sm text-muted-foreground">Show the Print Large Invoice option at checkout. Prints a full-page invoice on 9.5 × 5.5in continuous paper instead of a receipt</p>
+            <p className="text-sm text-muted-foreground">Show the Print Large Invoice option at checkout. Prints a full-page invoice on continuous or Letter paper instead of a receipt</p>
           </div>
           <Switch id="enableLargeInvoice" checked={!!settings.enableLargeInvoice} onCheckedChange={v => set('enableLargeInvoice', v)} />
         </div>
         {!!settings.enableLargeInvoice && (
           <div className="ml-4 pl-4 border-l space-y-3">
+            <div className="flex items-center justify-between gap-4">
+              <div className="space-y-0.5">
+                <Label htmlFor="largeInvoicePaperSize">Paper Size</Label>
+                <p className="text-sm text-muted-foreground">The paper loaded in the invoice printer. Set the same size in the printer&apos;s Windows driver, or it may feed extra paper</p>
+              </div>
+              <Select
+                value={largeInvoicePaperSize(settings.largeInvoicePaperSize)}
+                onValueChange={v => set('largeInvoicePaperSize', v)}
+              >
+                <SelectTrigger id="largeInvoicePaperSize" className="w-[260px] shrink-0">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(LARGE_INVOICE_PAPER_SIZES).map(([value, { label }]) => (
+                    <SelectItem key={value} value={value}>{label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             {([
               ['largeInvoiceShowBusinessName', 'Show Business Name Title', 'Print the business name as the heading of the large invoice'],
               ['largeInvoiceShowCashier', 'Show Cashier Name', 'Print the cashier who rang up the sale in the header row, after the due date'],

@@ -11,6 +11,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { LARGE_INVOICE_PAPER_SIZES, largeInvoicePageRule, largeInvoicePaperSize } from '@/lib/large-invoice-options';
 import { LargeInvoiceView } from './LargeInvoiceView';
 import type { ReceiptViewProps } from './receipt-types';
 
@@ -38,19 +39,22 @@ export function LargeInvoicePreviewDialog({
     const sheetObserverRef = useRef<ResizeObserver | null>(null);
     const invoiceRef = useRef<HTMLDivElement>(null);
 
+    // The paper chosen in POS Setup > General: 9.5in x 5.5in continuous pinfeed
+    // (dot-matrix) or Letter. Either way the page's side margins leave exactly
+    // the 8in the invoice is laid out for.
+    const paperSize = largeInvoicePaperSize(settings?.largeInvoicePaperSize);
+
     const printInvoice = useReactToPrint({
         contentRef: invoiceRef,
         documentTitle: `Invoice-${new Date().getTime()}`,
         pageStyle: `
-            /* 9.5in x 5.5in continuous pinfeed stock (dot-matrix). The 9.5in
-               includes the tractor-feed strips, so the printable width is 8in. */
-            @page { size: 9.5in 5.5in; margin: 0 0.75in; }
+            ${largeInvoicePageRule(paperSize)}
             @media print {
                 body { -webkit-print-color-adjust: exact; margin: 0; padding: 0; }
                 /* globals.css forces .printable-area to width:100% for the
                    back-office reports; that would stretch this sheet across the
-                   full 9.5in and into the tractor strips, so it is pinned back
-                   to the 8in the invoice is actually laid out for. */
+                   whole page (and on continuous stock, into the tractor strips),
+                   so it is pinned back to the 8in the invoice is laid out for. */
                 .printable-area {
                     box-shadow: none !important;
                     margin: 0 !important;
@@ -127,7 +131,9 @@ export function LargeInvoicePreviewDialog({
                         <FileText className="h-5 w-5 text-primary" />
                         Large Invoice Preview
                     </DialogTitle>
-                    <DialogDescription>Review the layout before printing.</DialogDescription>
+                    <DialogDescription>
+                        Review the layout before printing. Paper: {LARGE_INVOICE_PAPER_SIZES[paperSize].label}
+                    </DialogDescription>
                 </DialogHeader>
                 {/* Scaling is visual only — react-to-print reads the original node
                     through its ref, so the printed sheet is unaffected. The outer div

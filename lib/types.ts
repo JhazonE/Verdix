@@ -531,6 +531,8 @@ export interface SystemSettings {
   largeInvoiceShowPayment?: boolean | number | null;
   largeInvoiceShowCashier?: boolean | number | null;
   largeInvoiceShowTerminal?: boolean | number | null;
+  // 'continuous' | 'letter'; NULL or unknown means continuous.
+  largeInvoicePaperSize?: string | null;
 }
 
 export interface User {

@@ -166,6 +166,7 @@ import './165_add_supplier_accreditation_footer';
 import './166_add_ejournal_and_audit_columns';
 import './167_add_enable_idle_logout';
 import './168_invoice_shipping_as_line_item';
+import './169_add_large_invoice_paper_size';
 
 // Import runner functions
 import { migrateUp, migrateDown } from './runner';

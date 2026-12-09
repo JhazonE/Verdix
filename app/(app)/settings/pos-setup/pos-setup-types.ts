@@ -99,6 +99,7 @@ export interface PosSettings extends SupplierSettings {
   largeInvoiceShowPayment?: boolean;
   largeInvoiceShowCashier?: boolean;
   largeInvoiceShowTerminal?: boolean;
+  largeInvoicePaperSize?: string;
 }
 
 export const DEFAULT_POS_SETTINGS: PosSettings = {
@@ -200,4 +201,5 @@ export const DEFAULT_POS_SETTINGS: PosSettings = {
   largeInvoiceShowPayment: true,
   largeInvoiceShowCashier: true,
   largeInvoiceShowTerminal: true,
+  largeInvoicePaperSize: 'continuous',
 };
