@@ -18,17 +18,21 @@ export const LARGE_INVOICE_PAPER_SIZES = {
   // margin the 8in invoice ran to ~8.8in from the edge and the LX-310 dropped
   // everything past ~8.5in, the Amount column first.
   continuous: {
-    label: '9.5 × 5.5in continuous (pinfeed)', page: '9.5in 5.5in', pageWidthIn: 9.5,
-    marginY: '0', defaultLeftIn: 0, defaultRightIn: 0,
-    // The height left for the invoice once the page's top and bottom margins are
-    // taken; the preview outlines it, the print never uses it.
-    sheetHeight: '5.5in',
+    label: '9.5 × 5.5in continuous (pinfeed)', page: '9.5in 5.5in', pageWidthIn: 9.5, pageHeightIn: 5.5,
+    marginY: '0', marginTopIn: 0, defaultLeftIn: 0, defaultRightIn: 0,
+    // Preview only — the print never uses these. Where the printer's own column 1
+    // lands on the paper, and how far its head reaches from there, so the preview
+    // can draw the invoice where it really prints and hide what the head cannot
+    // reach. Measured on an Epson LX-310 against the tractor holes (Dec 2026);
+    // approximate, since it moves with where the tractors are set.
+    tractorStrips: true, printerOriginIn: 0.3, printableWidthIn: 8 as number | null,
   },
   // Plain Letter cut sheet, 8.5 × 11in: 0.25in each side leaves an 8in body.
+  // A page printer prints where the page says, so the preview takes it as is.
   letter: {
-    label: 'Letter (8.5 × 11in)', page: 'letter', pageWidthIn: 8.5,
-    marginY: '0.25in', defaultLeftIn: 0.25, defaultRightIn: 0.25,
-    sheetHeight: '10.5in',
+    label: 'Letter (8.5 × 11in)', page: 'letter', pageWidthIn: 8.5, pageHeightIn: 11,
+    marginY: '0.25in', marginTopIn: 0.25, defaultLeftIn: 0.25, defaultRightIn: 0.25,
+    tractorStrips: false, printerOriginIn: 0, printableWidthIn: null as number | null,
   },
 } as const;
 
@@ -68,8 +72,14 @@ export interface LargeInvoiceLayout {
   marginRightIn: number;
   /** Width the invoice is laid out at: page width less both margins, at most 8in. */
   widthIn: number;
-  /** Height of the full-sheet outline the preview draws. */
-  sheetHeight: string;
+  /** The page, in inches, and its top (= bottom) margin. */
+  pageWidthIn: number;
+  pageHeightIn: number;
+  marginTopIn: number;
+  /** Preview only: see LARGE_INVOICE_PAPER_SIZES. */
+  tractorStrips: boolean;
+  printerOriginIn: number;
+  printableWidthIn: number | null;
   /** The @page rule for react-to-print's pageStyle. */
   pageRule: string;
 }
@@ -99,7 +109,48 @@ export function largeInvoiceLayout(settings: {
     marginLeftIn: left,
     marginRightIn: rightIn,
     widthIn,
-    sheetHeight: paper.sheetHeight,
+    pageWidthIn: paper.pageWidthIn,
+    pageHeightIn: paper.pageHeightIn,
+    marginTopIn: paper.marginTopIn,
+    tractorStrips: paper.tractorStrips,
+    printerOriginIn: paper.printerOriginIn,
+    printableWidthIn: paper.printableWidthIn,
     pageRule: `@page { size: ${paper.page}; margin: ${paper.marginY} ${rightIn}in ${paper.marginY} ${left}in; }`,
+  };
+}
+
+export interface LargeInvoicePreviewGeometry {
+  /** Pages the print will take: the invoice flows page to page. */
+  pages: number;
+  /** Height of invoice each page holds, inside its top and bottom margins. */
+  pageBodyHeightIn: number;
+  /** Where the invoice's left edge lands on the paper. */
+  invoiceLeftIn: number;
+  /** How much of the invoice's width the printer actually reaches. */
+  visibleWidthIn: number;
+  /** Width lost off the right, past the printer's reach (0 when it all prints). */
+  clippedIn: number;
+}
+
+/**
+ * What the preview draws, for an invoice `invoiceHeightIn` tall. Pure, so the
+ * picture and the print cannot quietly disagree.
+ */
+export function largeInvoicePreviewGeometry(layout: LargeInvoiceLayout, invoiceHeightIn: number): LargeInvoicePreviewGeometry {
+  const pageBodyHeightIn = layout.pageHeightIn - 2 * layout.marginTopIn;
+  // A hair of slack so an invoice that exactly fills a page is not counted twice
+  // over sub-pixel rounding.
+  const pages = Math.max(1, Math.ceil((invoiceHeightIn - 0.01) / pageBodyHeightIn));
+  const invoiceLeftIn = layout.printerOriginIn + layout.marginLeftIn;
+  const reach = layout.printableWidthIn === null
+    ? layout.widthIn
+    : Math.max(0, layout.printableWidthIn - layout.marginLeftIn);
+  const visibleWidthIn = Math.round(Math.min(layout.widthIn, reach) * 100) / 100;
+  return {
+    pages,
+    pageBodyHeightIn,
+    invoiceLeftIn,
+    visibleWidthIn,
+    clippedIn: Math.round((layout.widthIn - visibleWidthIn) * 100) / 100,
   };
 }

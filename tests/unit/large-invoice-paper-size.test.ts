@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { largeInvoiceLayout, largeInvoicePaperSize } from '../../lib/large-invoice-options';
+import { largeInvoiceLayout, largeInvoicePaperSize, largeInvoicePreviewGeometry } from '../../lib/large-invoice-options';
 import { LargeInvoiceView } from '../../app/(app)/pos/receipt/LargeInvoiceView';
 
 // The Large Invoice prints on 9.5 x 5.5in continuous stock or on Letter, chosen
@@ -78,5 +78,31 @@ const widthOf = (settings: any) => /width:([\d.]+)in/.exec(
 )?.[1];
 assert.equal(widthOf(null), '8');
 assert.equal(widthOf({ largeInvoiceMarginLeft: 0.5, largeInvoiceMarginRight: 1.5 }), '7.5');
+
+// The preview draws the invoice on the paper where it prints. On continuous
+// stock the LX-310's column 1 is ~0.3in in from the edge and its head reaches
+// 8in from there; the default (0 / 0) prints all 8in, starting at 0.3in.
+const preview = (settings: any, heightIn = 4) => largeInvoicePreviewGeometry(largeInvoiceLayout(settings), heightIn);
+const fits = preview(null);
+assert.equal(fits.invoiceLeftIn, 0.3);
+assert.equal(fits.visibleWidthIn, 8);
+assert.equal(fits.clippedIn, 0);
+assert.equal(fits.pages, 1);
+// The old 0.75in left margin is what cut the Amount column off: the preview
+// shows that last 0.75in as not printed, instead of a clean sheet.
+const cut = preview({ largeInvoiceMarginLeft: 0.75, largeInvoiceMarginRight: 0.75 });
+assert.equal(cut.invoiceLeftIn, 1.05);
+assert.equal(cut.visibleWidthIn, 7.25);
+assert.equal(cut.clippedIn, 0.75);
+// Pages: continuous has no top/bottom margin, so 5.5in per form; exactly one
+// form's worth is still one page, a little over is two.
+assert.equal(preview(null, 5.5).pages, 1);
+assert.equal(preview(null, 5.6).pages, 2);
+assert.equal(preview(null, 11.2).pages, 3);
+// Letter: a page printer prints where the page says — no offset, nothing cut —
+// and each page holds 11in less 0.25in top and bottom.
+const letterPreview = preview({ largeInvoicePaperSize: 'letter' }, 10.5);
+assert.deepEqual(letterPreview, { pages: 1, pageBodyHeightIn: 10.5, invoiceLeftIn: 0.25, visibleWidthIn: 8, clippedIn: 0 });
+assert.equal(preview({ largeInvoicePaperSize: 'letter' }, 10.6).pages, 2);
 
 console.log('✓ large-invoice-paper-size');
