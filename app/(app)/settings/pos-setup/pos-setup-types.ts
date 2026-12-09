@@ -100,6 +100,9 @@ export interface PosSettings extends SupplierSettings {
   largeInvoiceShowCashier?: boolean;
   largeInvoiceShowTerminal?: boolean;
   largeInvoicePaperSize?: string;
+  // Raw typed text while editing; blank means the paper's default.
+  largeInvoiceMarginLeft?: number | string | null;
+  largeInvoiceMarginRight?: number | string | null;
 }
 
 export const DEFAULT_POS_SETTINGS: PosSettings = {

@@ -11,7 +11,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import { LARGE_INVOICE_PAPER_SIZES, largeInvoicePageRule, largeInvoicePaperSize } from '@/lib/large-invoice-options';
+import { largeInvoiceLayout } from '@/lib/large-invoice-options';
 import { LargeInvoiceView } from './LargeInvoiceView';
 import type { ReceiptViewProps } from './receipt-types';
 
@@ -42,13 +42,14 @@ export function LargeInvoicePreviewDialog({
     // The paper chosen in POS Setup > General: 9.5in x 5.5in continuous pinfeed
     // (dot-matrix) or Letter. Either way the page's side margins leave exactly
     // the 8in the invoice is laid out for.
-    const paperSize = largeInvoicePaperSize(settings?.largeInvoicePaperSize);
+    const layout = largeInvoiceLayout(settings);
+    const { widthIn } = layout;
 
     const printInvoice = useReactToPrint({
         contentRef: invoiceRef,
         documentTitle: `Invoice-${new Date().getTime()}`,
         pageStyle: `
-            ${largeInvoicePageRule(paperSize)}
+            ${layout.pageRule}
             @media print {
                 body { -webkit-print-color-adjust: exact; margin: 0; padding: 0; }
                 /* globals.css forces .printable-area to width:100% for the
@@ -58,7 +59,7 @@ export function LargeInvoicePreviewDialog({
                 .printable-area {
                     box-shadow: none !important;
                     margin: 0 !important;
-                    width: 8in !important;
+                    width: ${widthIn}in !important;
                     /* The preview wrapper scales the sheet to fit the dialog;
                        that must never follow it onto the paper. */
                     transform: none !important;
@@ -79,7 +80,7 @@ export function LargeInvoicePreviewDialog({
         fitObserverRef.current?.disconnect();
         if (!el) return;
 
-        const INVOICE_WIDTH_PX = 8 * 96; // 8in at the CSS 96dpi reference
+        const INVOICE_WIDTH_PX = widthIn * 96; // inches at the CSS 96dpi reference
         const MAX_SCALE = 2; // past this the text is larger than it prints
 
         const fit = () => {
@@ -97,7 +98,7 @@ export function LargeInvoicePreviewDialog({
         const observer = new ResizeObserver(fit);
         observer.observe(el);
         fitObserverRef.current = observer;
-    }, []);
+    }, [widthIn]);
 
     // Tracks the sheet's own unscaled height, which grows with the line-item count.
     const sheetRef = useCallback((el: HTMLDivElement | null) => {
@@ -132,7 +133,7 @@ export function LargeInvoicePreviewDialog({
                         Large Invoice Preview
                     </DialogTitle>
                     <DialogDescription>
-                        Review the layout before printing. Paper: {LARGE_INVOICE_PAPER_SIZES[paperSize].label}
+                        Review the layout before printing. Paper: {layout.label}
                     </DialogDescription>
                 </DialogHeader>
                 {/* Scaling is visual only — react-to-print reads the original node
@@ -143,7 +144,7 @@ export function LargeInvoicePreviewDialog({
                     <div
                         className="mx-auto"
                         style={{
-                            width: `calc(8in * ${scale})`,
+                            width: `calc(${widthIn}in * ${scale})`,
                             // scale() does not shrink the space the element reserves,
                             // so the wrapper height is clamped to the scaled height to
                             // avoid a tall dead area under the sheet.
@@ -152,11 +153,11 @@ export function LargeInvoicePreviewDialog({
                     >
                         <div
                             ref={sheetRef}
-                            className="bg-white shadow-md w-[8in] origin-top-left"
+                            className="bg-white shadow-md origin-top-left"
                             // The full-sheet outline lives here, on the preview
                             // wrapper, never on the printed node: react-to-print
                             // only copies invoiceRef, so this cannot add a page.
-                            style={{ transform: `scale(${scale})`, minHeight: LARGE_INVOICE_PAPER_SIZES[paperSize].sheetHeight }}
+                            style={{ width: `${widthIn}in`, transform: `scale(${scale})`, minHeight: layout.sheetHeight }}
                         >
                             {saleDetails && <LargeInvoiceView ref={invoiceRef} saleDetails={saleDetails} settings={settings} />}
                         </div>

@@ -6,13 +6,19 @@ import { Switch } from '@/components/ui/switch';
 import { Settings } from 'lucide-react';
 import type { PosSettings } from './pos-setup-types';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { LARGE_INVOICE_PAPER_SIZES, largeInvoiceFlag, largeInvoicePaperSize } from '@/lib/large-invoice-options';
+import { Input } from '@/components/ui/input';
+import { LARGE_INVOICE_PAPER_SIZES, largeInvoiceFlag, largeInvoiceLayout, largeInvoicePaperSize } from '@/lib/large-invoice-options';
 
 type SetFn = <K extends keyof PosSettings>(key: K, value: PosSettings[K]) => void;
 
 interface Props { settings: PosSettings; set: SetFn; }
 
+// Inches, typed freely but only ever digits and one decimal point (two places).
+const isMarginText = (v: string) => /^\d?(\.\d{0,2})?$/.test(v);
+
 export function GeneralSettingsCard({ settings, set }: Props) {
+  const invoiceLayout = largeInvoiceLayout(settings);
+  const paperDefaults = LARGE_INVOICE_PAPER_SIZES[invoiceLayout.paperSize];
   return (
     <Card>
       <CardHeader>
@@ -75,6 +81,32 @@ export function GeneralSettingsCard({ settings, set }: Props) {
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <div className="space-y-0.5">
+                <Label htmlFor="largeInvoiceMarginLeft">Page Margins (inches)</Label>
+                <p className="text-sm text-muted-foreground">
+                  Space left blank beside the invoice. Move them to match where the printer actually prints: if the right side is cut off, raise Right (or lower Left); if the left side is too tight, raise Left. Blank uses the paper&apos;s default. Invoice width now: <span className="font-medium">{invoiceLayout.widthIn}in</span>
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {([
+                  ['largeInvoiceMarginLeft', 'Left', paperDefaults.defaultLeftIn],
+                  ['largeInvoiceMarginRight', 'Right', paperDefaults.defaultRightIn],
+                ] as const).map(([key, label, fallback]) => (
+                  <div key={key} className="space-y-1">
+                    <Label htmlFor={key} className="text-xs text-muted-foreground">{label}</Label>
+                    <Input
+                      id={key}
+                      inputMode="decimal"
+                      className="w-[84px]"
+                      placeholder={String(fallback)}
+                      value={settings[key] ?? ''}
+                      onChange={e => { if (isMarginText(e.target.value)) set(key, e.target.value); }}
+                    />
+                  </div>
+                ))}
+              </div>
             </div>
             {([
               ['largeInvoiceShowBusinessName', 'Show Business Name Title', 'Print the business name as the heading of the large invoice'],

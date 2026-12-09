@@ -533,6 +533,9 @@ export interface SystemSettings {
   largeInvoiceShowTerminal?: boolean | number | null;
   // 'continuous' | 'letter'; NULL or unknown means continuous.
   largeInvoicePaperSize?: string | null;
+  // Inches; DECIMAL arrives as a string. NULL = the paper's default margin.
+  largeInvoiceMarginLeft?: number | string | null;
+  largeInvoiceMarginRight?: number | string | null;
 }
 
 export interface User {

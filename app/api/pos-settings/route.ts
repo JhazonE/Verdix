@@ -83,6 +83,8 @@ export async function GET(request: NextRequest) {
       { name: 'large_invoice_show_cashier', type: 'TINYINT(1) DEFAULT 1' },
       { name: 'large_invoice_show_terminal', type: 'TINYINT(1) DEFAULT 1' },
       { name: 'large_invoice_paper_size', type: "VARCHAR(20) NOT NULL DEFAULT 'continuous'" },
+      { name: 'large_invoice_margin_left', type: 'DECIMAL(4,2) NULL' },
+      { name: 'large_invoice_margin_right', type: 'DECIMAL(4,2) NULL' },
       { name: 'enable_idle_logout', type: 'TINYINT(1) NOT NULL DEFAULT 1' },
       ...SUPPLIER_FIELDS.map((f) => ({ name: f.column, type: `${f.type} NULL` }))
     ];
@@ -219,6 +221,8 @@ export async function GET(request: NextRequest) {
         large_invoice_show_cashier AS largeInvoiceShowCashier,
         large_invoice_show_terminal AS largeInvoiceShowTerminal,
         large_invoice_paper_size AS largeInvoicePaperSize,
+        large_invoice_margin_left AS largeInvoiceMarginLeft,
+        large_invoice_margin_right AS largeInvoiceMarginRight,
         ${SUPPLIER_FIELDS.map((f) => `${f.column} AS ${f.key}`).join(', ')}
       FROM pos_settings
       LIMIT 1
@@ -492,6 +496,8 @@ export async function POST(request: NextRequest) {
         largeInvoiceShowCashier: 'large_invoice_show_cashier',
         largeInvoiceShowTerminal: 'large_invoice_show_terminal',
         largeInvoicePaperSize: 'large_invoice_paper_size',
+        largeInvoiceMarginLeft: 'large_invoice_margin_left',
+        largeInvoiceMarginRight: 'large_invoice_margin_right',
         ...Object.fromEntries(SUPPLIER_FIELDS.map((f) => [f.key, f.column]))
       };
 
@@ -504,6 +510,12 @@ export async function POST(request: NextRequest) {
           
           if (key === 'markupPriority' && Array.isArray(val)) {
              values.push(JSON.stringify(val));
+          } else if (key === 'largeInvoiceMarginLeft' || key === 'largeInvoiceMarginRight') {
+             // A blank margin field means "the paper's default"; the DECIMAL
+             // column takes NULL for that, not an empty string, and anything
+             // that is not a plain number would fail the whole save.
+             const inches = val === '' || val === null ? NaN : Number(val);
+             values.push(Number.isFinite(inches) && inches >= 0 && inches <= 3 ? inches : null);
           } else {
              values.push(val);
           }

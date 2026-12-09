@@ -6,7 +6,7 @@ import { format, isValid, parseISO } from 'date-fns';
 import { formatQuantity } from '@/lib/utils';
 import { formatSINumber } from '@/lib/si-number';
 import { receiptLineQuantity } from '@/lib/receipt-uom';
-import { largeInvoiceFlag } from '@/lib/large-invoice-options';
+import { largeInvoiceFlag, largeInvoiceLayout } from '@/lib/large-invoice-options';
 import { slipCustomerName } from '@/lib/buyer';
 import { SupplierFooter } from '@/components/supplier-footer';
 import { useReceipt } from './use-receipt';
@@ -38,6 +38,9 @@ export const LargeInvoiceView = forwardRef<HTMLDivElement, ReceiptViewProps>(({ 
         return acc + (Number.isInteger(qty) ? qty : 0);
     }, 0);
 
+    // The page width less the margins set in POS Setup (8in by default).
+    const invoiceWidthIn = largeInvoiceLayout(settings).widthIn;
+
     const showBusinessName = largeInvoiceFlag(settings?.largeInvoiceShowBusinessName);
     const showCountedItems = largeInvoiceFlag(settings?.largeInvoiceShowCountedItems);
     const showChange = largeInvoiceFlag(settings?.largeInvoiceShowChange);
@@ -67,7 +70,7 @@ export const LargeInvoiceView = forwardRef<HTMLDivElement, ReceiptViewProps>(({ 
             // a blank form. The preview dialog draws the full-sheet outline instead.
             // Top/bottom padding is small for the same reason: the printer already
             // leaves its own margin there.
-            style={{ fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '13px', padding: '3mm 8mm', width: '8in', boxSizing: 'border-box' }}
+            style={{ fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '13px', padding: '3mm 8mm', width: `${invoiceWidthIn}in`, boxSizing: 'border-box' }}
         >
             <div className="text-center" style={{ marginBottom: '8px' }}>
                 {showBusinessName && (
