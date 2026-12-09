@@ -60,7 +60,14 @@ export const LargeInvoiceView = forwardRef<HTMLDivElement, ReceiptViewProps>(({ 
         <div
             ref={ref}
             className="printable-area bg-white text-black"
-            style={{ fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '13px', padding: '6mm 8mm', width: '8in', minHeight: '5in', boxSizing: 'border-box' }}
+            // No minHeight: the printed sheet must be only as tall as its content.
+            // A real printer keeps an unprintable strip at the top and bottom of
+            // the page, so a sheet padded out to near the form's full height spilled
+            // its empty tail onto a second page, which a dot-matrix printer feeds as
+            // a blank form. The preview dialog draws the full-sheet outline instead.
+            // Top/bottom padding is small for the same reason: the printer already
+            // leaves its own margin there.
+            style={{ fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '13px', padding: '3mm 8mm', width: '8in', boxSizing: 'border-box' }}
         >
             <div className="text-center" style={{ marginBottom: '8px' }}>
                 {showBusinessName && (

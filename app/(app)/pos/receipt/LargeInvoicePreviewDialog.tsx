@@ -153,7 +153,10 @@ export function LargeInvoicePreviewDialog({
                         <div
                             ref={sheetRef}
                             className="bg-white shadow-md w-[8in] origin-top-left"
-                            style={{ transform: `scale(${scale})` }}
+                            // The full-sheet outline lives here, on the preview
+                            // wrapper, never on the printed node: react-to-print
+                            // only copies invoiceRef, so this cannot add a page.
+                            style={{ transform: `scale(${scale})`, minHeight: LARGE_INVOICE_PAPER_SIZES[paperSize].sheetHeight }}
                         >
                             {saleDetails && <LargeInvoiceView ref={invoiceRef} saleDetails={saleDetails} settings={settings} />}
                         </div>

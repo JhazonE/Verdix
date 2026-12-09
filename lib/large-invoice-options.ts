@@ -12,9 +12,11 @@ export function largeInvoiceFlag(value: boolean | number | null | undefined): bo
 export const LARGE_INVOICE_PAPER_SIZES = {
   // Continuous pinfeed stock for a dot-matrix printer (e.g. Epson LX-310). The
   // 9.5in includes the tractor-feed strips, so 0.75in each side is left blank.
-  continuous: { label: '9.5 × 5.5in continuous (pinfeed)', page: '9.5in 5.5in', margin: '0 0.75in' },
+  // sheetHeight is the height left for the invoice once the page's top and
+  // bottom margins are taken; the preview outlines it, the print never uses it.
+  continuous: { label: '9.5 × 5.5in continuous (pinfeed)', page: '9.5in 5.5in', margin: '0 0.75in', sheetHeight: '5.5in' },
   // Plain Letter cut sheet, 8.5 × 11in: 0.25in each side leaves the 8in body.
-  letter: { label: 'Letter (8.5 × 11in)', page: 'letter', margin: '0.25in 0.25in' },
+  letter: { label: 'Letter (8.5 × 11in)', page: 'letter', margin: '0.25in 0.25in', sheetHeight: '10.5in' },
 } as const;
 
 export type LargeInvoicePaperSize = keyof typeof LARGE_INVOICE_PAPER_SIZES;
