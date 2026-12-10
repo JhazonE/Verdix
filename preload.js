@@ -5,7 +5,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   connectPrinter: (portSetting) => ipcRenderer.invoke('printer:connect', portSetting),
   printData: (buffer) => ipcRenderer.invoke('printer:print', buffer),
   disconnectPrinter: () => ipcRenderer.invoke('printer:disconnect'),
-  
+  printRawTo: (printerName, buffer, docName) => ipcRenderer.invoke('printer:print-raw-to', printerName, buffer, docName),
+
   // Epson SDK
   listEpsonPrinters: () => ipcRenderer.invoke('epson-printer:list'),
   connectEpsonPrinter: (portSetting) => ipcRenderer.invoke('epson-printer:connect', portSetting),

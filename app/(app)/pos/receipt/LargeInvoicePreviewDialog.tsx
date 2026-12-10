@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useReactToPrint } from 'react-to-print';
 import { AlertTriangle, FileText, Printer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,16 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { largeInvoiceLayout, largeInvoicePreviewGeometry } from '@/lib/large-invoice-options';
+import {
+    ESCP_CONDENSED_CPI,
+    ESCP_CPI,
+    ESCP_LPI,
+    LARGE_INVOICE_PRINTER_KEY,
+    encodeLargeInvoiceEscp,
+    escpBase64,
+    largeInvoiceText,
+} from '@/lib/large-invoice-escp';
+import { useToast } from '@/hooks/use-toast';
 import { LargeInvoiceView } from './LargeInvoiceView';
 import type { ReceiptViewProps } from './receipt-types';
 
@@ -53,13 +63,35 @@ export function LargeInvoicePreviewDialog({
     const fitObserverRef = useRef<ResizeObserver | null>(null);
     const invoiceObserverRef = useRef<ResizeObserver | null>(null);
     const invoiceRef = useRef<HTMLDivElement | null>(null);
+    const [isSending, setIsSending] = useState(false);
+    const { toast } = useToast();
+
+    // This terminal's dot-matrix printer (POS Terminal Settings). When one is
+    // set, and the desktop app can reach the spooler, the invoice goes to it as
+    // ESC/P text: the printer places every character itself, so the Windows
+    // driver can no longer shift the page or cut the Amount column off.
+    const [directPrinter, setDirectPrinter] = useState<string | null>(null);
+    useEffect(() => {
+        if (!open) return;
+        const name = localStorage.getItem(LARGE_INVOICE_PRINTER_KEY)?.trim();
+        setDirectPrinter(name && window.electronAPI?.printRawTo ? name : null);
+    }, [open]);
+    const textDoc = useMemo(
+        () => (directPrinter && saleDetails ? largeInvoiceText(saleDetails, settings) : null),
+        [directPrinter, saleDetails, settings],
+    );
 
     // The paper chosen in POS Setup > General (9.5in x 5.5in continuous pinfeed
     // or Letter) and the margins that place the invoice on it.
     const layout = largeInvoiceLayout(settings);
     const { widthIn, pageWidthIn, pageHeightIn, marginTopIn } = layout;
-    const { pages, pageBodyHeightIn, invoiceLeftIn, visibleWidthIn, clippedIn } =
-        largeInvoicePreviewGeometry(layout, invoiceHeightPx / PX_PER_IN);
+    const geometry = largeInvoicePreviewGeometry(layout, invoiceHeightPx / PX_PER_IN);
+    const { pageBodyHeightIn, invoiceLeftIn, visibleWidthIn } = geometry;
+    // Text cannot run past the head: its lines are built to fit it.
+    const clippedIn = textDoc ? 0 : geometry.clippedIn;
+    const pages = textDoc
+        ? Math.max(1, Math.ceil(textDoc.lines.length / textDoc.linesPerPage))
+        : geometry.pages;
 
     const printInvoice = useReactToPrint({
         contentRef: invoiceRef,
@@ -136,6 +168,32 @@ export function LargeInvoicePreviewDialog({
     }, []);
 
     const handlePrint = async () => {
+        if (textDoc && directPrinter) {
+            setIsSending(true);
+            try {
+                const result = await window.electronAPI!.printRawTo(
+                    directPrinter,
+                    escpBase64(encodeLargeInvoiceEscp(textDoc)),
+                    `Invoice-${Date.now()}`,
+                );
+                if (!result?.success) {
+                    // Stay open so the cashier can fix the printer and retry.
+                    toast({
+                        variant: 'destructive',
+                        title: 'Invoice not printed',
+                        description: result?.error || `Could not send the invoice to ${directPrinter}.`,
+                    });
+                    return;
+                }
+            } catch (error) {
+                toast({ variant: 'destructive', title: 'Invoice not printed', description: String(error) });
+                return;
+            } finally {
+                setIsSending(false);
+            }
+            await onPrinted?.();
+            return;
+        }
         printInvoice();
         await onPrinted?.();
     };
@@ -155,6 +213,7 @@ export function LargeInvoicePreviewDialog({
                     </DialogTitle>
                     <DialogDescription>
                         Shown on the paper as it prints. Paper: {layout.label} · {pages} {pages === 1 ? 'page' : 'pages'}
+                        {textDoc && <> · Sent as text to <span className="font-medium">{directPrinter}</span></>}
                     </DialogDescription>
                     {clippedIn > 0 && (
                         <p className="flex items-center gap-1.5 text-sm font-medium text-destructive">
@@ -189,7 +248,37 @@ export function LargeInvoicePreviewDialog({
                                 margins and cut at the printer's reach. Only page 1
                                 holds the node that is printed; later pages are
                                 copies, there for the picture only. */}
-                            {saleDetails && Array.from({ length: pages }, (_, page) => (
+                            {/* Text mode: the exact lines the printer gets, at its
+                                pitch (12 cpi, 1/6in lines) from where its head starts. */}
+                            {textDoc && (
+                                <div
+                                    style={{
+                                        position: 'absolute',
+                                        left: `${layout.printerOriginIn + textDoc.leftCols / ESCP_CPI}in`,
+                                        top: 0,
+                                        fontFamily: '"Courier New", Courier, monospace',
+                                        // Courier advances 0.6em, so this font size gives exactly 1/12in per character.
+                                        fontSize: `${PX_PER_IN / ESCP_CPI / 0.6}px`,
+                                        lineHeight: `${PX_PER_IN / ESCP_LPI}px`,
+                                        whiteSpace: 'pre',
+                                        color: '#000',
+                                    }}
+                                >
+                                    {textDoc.lines.map((line, i) => (
+                                        <div
+                                            key={i}
+                                            style={{
+                                                height: `${PX_PER_IN / ESCP_LPI}px`,
+                                                ...(line.condensed ? { fontSize: `${PX_PER_IN / ESCP_CONDENSED_CPI / 0.6}px` } : {}),
+                                            }}
+                                        >
+                                            {line.runs.map((run, j) => (run.bold ? <b key={j}>{run.text}</b> : <span key={j}>{run.text}</span>))}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
+                            {!textDoc && saleDetails && Array.from({ length: pages }, (_, page) => (
                                 <div
                                     key={page}
                                     aria-hidden={page > 0 || undefined}
@@ -212,7 +301,7 @@ export function LargeInvoicePreviewDialog({
                                 </div>
                             ))}
 
-                                            {/* Drawn after the invoice so they sit on top of it: the
+                            {/* Drawn after the invoice so they sit on top of it: the
                                 printer starts inside the left strip, and a hole is a
                                 hole whatever the invoice's white background says. The
                                 text itself starts past the strip, so nothing readable
@@ -252,7 +341,7 @@ export function LargeInvoicePreviewDialog({
                     <Button variant="outline" size="lg" onClick={() => onOpenChange(false)}>
                         Close
                     </Button>
-                    <Button size="lg" onClick={handlePrint} disabled={!saleDetails}>
+                    <Button size="lg" onClick={handlePrint} disabled={!saleDetails || isSending}>
                         <Printer className="mr-2 h-4 w-4" />
                         Print
                     </Button>

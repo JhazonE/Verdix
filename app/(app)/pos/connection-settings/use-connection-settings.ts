@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { getApiUrl, formatApiUrl } from '@/lib/api-config';
 import type { PrinterMode } from './connection-settings-types';
+import { LARGE_INVOICE_PRINTER_KEY } from '@/lib/large-invoice-escp';
 
 type Options = {
   open: boolean;
@@ -22,6 +23,8 @@ export function useConnectionSettings({ open, onOpenChange }: Options) {
   const [printerName, setPrinterName] = useState('');
   const [paperSize, setPaperSize] = useState<'58mm' | '80mm'>('58mm');
   const [printTwoReceipts, setPrintTwoReceipts] = useState(false);
+  const [largeInvoicePrinter, setLargeInvoicePrinter] = useState('');
+  const [windowsPrinters, setWindowsPrinters] = useState<string[]>([]);
   const [availablePrinters, setAvailablePrinters] = useState<string[]>([]);
   const [isDiscoveringPrinters, setIsDiscoveringPrinters] = useState(false);
 
@@ -36,7 +39,9 @@ export function useConnectionSettings({ open, onOpenChange }: Options) {
       setPrinterName(localStorage.getItem('pos_printer_name') || '');
       setPaperSize((localStorage.getItem('pos_paper_size') as '58mm' | '80mm') || '58mm');
       setPrintTwoReceipts(localStorage.getItem('pos_print_two_receipts') === 'true');
+      setLargeInvoicePrinter(localStorage.getItem(LARGE_INVOICE_PRINTER_KEY) || '');
       setAvailablePrinters([]);
+      setWindowsPrinters([]);
     }
   }, [open]);
 
@@ -77,6 +82,9 @@ export function useConnectionSettings({ open, onOpenChange }: Options) {
         ? (await api.listEpsonPrinters?.()) ?? []
         : (await api.listPrinters?.()) ?? [];
       setAvailablePrinters(list);
+      // The Large Invoice printer is spooled by Windows name whatever the
+      // receipt's print mode, so it always picks from the Windows list.
+      setWindowsPrinters(printerMode === 'native' ? list : (await api.listPrinters?.()) ?? []);
       if (list.length === 0) toast({ title: 'No Printers Found', description: 'No printers were detected on this machine.' });
     } catch {
       toast({ variant: 'destructive', title: 'Discovery Failed', description: 'Could not retrieve printer list.' });
@@ -128,6 +136,11 @@ export function useConnectionSettings({ open, onOpenChange }: Options) {
     } else {
       localStorage.removeItem('pos_printer_name');
     }
+    if (largeInvoicePrinter.trim()) {
+      localStorage.setItem(LARGE_INVOICE_PRINTER_KEY, largeInvoicePrinter.trim());
+    } else {
+      localStorage.removeItem(LARGE_INVOICE_PRINTER_KEY);
+    }
 
     toast({ title: 'Settings Saved', description: 'Connection settings have been updated. The app will reload to apply changes.' });
     onOpenChange(false);
@@ -147,6 +160,7 @@ export function useConnectionSettings({ open, onOpenChange }: Options) {
     printerName, setPrinterName,
     paperSize, setPaperSize,
     printTwoReceipts, setPrintTwoReceipts,
+    largeInvoicePrinter, setLargeInvoicePrinter, windowsPrinters,
     availablePrinters, isDiscoveringPrinters, discoverPrinters,
     testConnection, handleSave,
     selectedTerminal,

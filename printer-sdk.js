@@ -266,9 +266,56 @@ function printData(bufferData) {
   }
 }
 
+/**
+ * Spools RAW bytes to a printer named for this one job (the dot-matrix Large
+ * Invoice printer), without touching the receipt printer's open handle.
+ * Resolves to { success, error? } so the page can say why a print failed.
+ */
+function printRawTo(printerName, bufferData, docName) {
+  if (!printerName) return { success: false, error: 'No printer name given.' };
+  if (!initSdk()) return { success: false, error: 'The Windows print spooler could not be loaded.' };
+
+  const handlePtr = [null];
+  let handle = null;
+  try {
+    const res = _OpenPrinter(printerName, handlePtr, null);
+    if (res === 0 || !handlePtr[0]) {
+      return { success: false, error: `Printer "${printerName}" was not found on this computer.` };
+    }
+    handle = handlePtr[0];
+
+    const buffer = Buffer.from(bufferData, 'base64');
+    const docId = _StartDocPrinter(handle, 1, {
+      pDocName: docName || 'Verdix POS Invoice',
+      pOutputFile: null,
+      pDatatype: 'RAW',
+    });
+    if (docId === 0) return { success: false, error: 'The spooler refused the print job.' };
+
+    _StartPagePrinter(handle);
+    const written = [0];
+    const ok = _WritePrinter(handle, buffer, buffer.length, written);
+    _EndPagePrinter(handle);
+    _EndDocPrinter(handle);
+
+    if (ok === 0 || written[0] !== buffer.length) {
+      return { success: false, error: `Only ${written[0]} of ${buffer.length} bytes reached the printer.` };
+    }
+    return { success: true };
+  } catch (err) {
+    console.error('[winspool] Exception during printRawTo:', err);
+    return { success: false, error: String((err && err.message) || err) };
+  } finally {
+    if (handle) {
+      try { _ClosePrinter(handle); } catch (_) { /* already closed */ }
+    }
+  }
+}
+
 module.exports = {
   listPrinters,
   connectPrinter,
   disconnectPrinter,
-  printData
+  printData,
+  printRawTo
 };

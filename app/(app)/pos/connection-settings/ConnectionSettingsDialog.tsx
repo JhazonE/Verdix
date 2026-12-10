@@ -32,6 +32,7 @@ export function ConnectionSettingsDialog({ open, onOpenChange }: ConnectionSetti
     printerName, setPrinterName,
     paperSize, setPaperSize,
     printTwoReceipts, setPrintTwoReceipts,
+    largeInvoicePrinter, setLargeInvoicePrinter, windowsPrinters,
     availablePrinters, isDiscoveringPrinters, discoverPrinters,
     testConnection, handleSave,
     selectedTerminal,
@@ -217,6 +218,38 @@ export function ConnectionSettingsDialog({ open, onOpenChange }: ConnectionSetti
                 <span className="text-muted-foreground shrink-0">· {printerMode} · {paperSize}</span>
               </div>
             )}
+
+            {/* The dot-matrix printer the Large Invoice goes to as plain ESC/P
+                text, placed by the printer itself instead of the Windows driver. */}
+            <div className="flex flex-col gap-1.5">
+              <Label className="text-xs">Large Invoice Printer (dot-matrix)</Label>
+              <div className="flex gap-2">
+                {windowsPrinters.length > 0 ? (
+                  <Select value={largeInvoicePrinter || '__none__'} onValueChange={(v) => setLargeInvoicePrinter(v === '__none__' ? '' : v)}>
+                    <SelectTrigger className="h-8 text-sm flex-1"><SelectValue placeholder="Select printer..." /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">None — print through the browser</SelectItem>
+                      {windowsPrinters.map(p => (
+                        <SelectItem key={p} value={p}>{p}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Input
+                    placeholder="e.g., EPSON LX-310"
+                    value={largeInvoicePrinter}
+                    onChange={(e) => setLargeInvoicePrinter(e.target.value)}
+                    className="h-8 text-sm flex-1"
+                  />
+                )}
+                <Button type="button" variant="outline" size="icon" className="h-8 w-8 shrink-0" onClick={discoverPrinters} disabled={isDiscoveringPrinters} title="Scan for printers">
+                  {isDiscoveringPrinters ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ScanLine className="h-3.5 w-3.5" />}
+                </Button>
+              </div>
+              <p className="text-[10px] text-muted-foreground">
+                Set for an Epson LX-310 or other ESC/P printer: the invoice is sent as text, so the Windows driver cannot shift or cut it. Leave empty to print through the browser.
+              </p>
+            </div>
 
             <div className="flex items-center justify-between border rounded-md px-3 py-2.5 mt-auto">
               <div className="flex flex-col gap-0.5">
