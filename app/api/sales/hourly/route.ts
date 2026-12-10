@@ -24,8 +24,20 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const dateParam = searchParams.get('date'); // YYYY-MM-DD, optional
-    const day = dateParam ? '?' : 'CURDATE()';
+    // One day (?date=) or a range (?from=&to=, inclusive), all YYYY-MM-DD.
+    // Nothing given = today. Over a range each hour is summed across the days,
+    // which answers "which hours are busiest" for that period.
+    const ymd = /^\d{4}-\d{2}-\d{2}$/;
+    const dateParam = searchParams.get('date');
+    const fromParam = searchParams.get('from') || dateParam;
+    const toParam = searchParams.get('to') || dateParam || fromParam;
+    if ((fromParam && !ymd.test(fromParam)) || (toParam && !ymd.test(toParam))) {
+      return NextResponse.json({ success: false, error: 'date/from/to must be YYYY-MM-DD' }, { status: 400 });
+    }
+    if (fromParam && toParam && fromParam > toParam) {
+      return NextResponse.json({ success: false, error: 'from must not be after to' }, { status: 400 });
+    }
+    const between = fromParam ? 'BETWEEN ? AND ?' : 'BETWEEN CURDATE() AND CURDATE()';
     const lineTime = lineDateExpr('si', 'st.created_at');
     // pos | backoffice | all (default). A leg that is filtered out is switched
     // off with 1=0 rather than removed, so the placeholder count never changes.
@@ -40,20 +52,20 @@ export async function GET(request: NextRequest) {
                0 AS is_sale
         FROM sale_items si
         JOIN sales_transactions st ON si.sale_id = st.id
-        WHERE ${posSaleSql('st')} AND DATE(${lineTime}) = ${day}${posGate}
+        WHERE ${posSaleSql('st')} AND DATE(${lineTime}) ${between}${posGate}
         UNION ALL
         SELECT HOUR(st.created_at), 0, 1
         FROM sales_transactions st
-        WHERE ${posSaleSql('st')} AND DATE(st.created_at) = ${day}${posGate}
+        WHERE ${posSaleSql('st')} AND DATE(st.created_at) ${between}${posGate}
         UNION ALL
         SELECT HOUR(sinv.created_at), sinv.total, 1
         FROM sales_invoices sinv
-        WHERE ${backofficeInvoiceSql('sinv')} AND DATE(sinv.invoice_date) = ${day}${boGate}
+        WHERE ${backofficeInvoiceSql('sinv')} AND DATE(sinv.invoice_date) ${between}${boGate}
       ) h
       GROUP BY hour
       ORDER BY hour ASC
     `;
-    const params = dateParam ? [dateParam, dateParam, dateParam] : [];
+    const params = fromParam ? [fromParam, toParam, fromParam, toParam, fromParam, toParam] : [];
     const rows = await query(sql, params);
 
     // Fill in missing hours with 0

@@ -14,6 +14,7 @@ import {
   formatPeso,
   formatPesoCompact,
 } from './chart-utils';
+import { DateRangeFilter, useDateRange } from './date-range-filter';
 
 const chartConfig = {
   sales: { label: 'Sales', color: 'hsl(var(--primary))' },
@@ -27,19 +28,33 @@ type Point = { hour: number; label: string; sales: number; count: number };
 const DEFAULT_OPEN = 8;
 const DEFAULT_CLOSE = 20;
 
+const daysBetween = (from: string, to: string) => {
+  const [a, b] = [from, to].map((s) => {
+    const [y, m, d] = s.split('-').map(Number);
+    return new Date(y, m - 1, d).getTime();
+  });
+  return Math.round((b - a) / 86_400_000) + 1;
+};
+
 export function HourlySalesChart({ refreshKey = 0 }: { refreshKey?: number }) {
-  const [data, setData] = useState<HourlyRow[]>([]);
+  const filter = useDateRange('today', refreshKey);
+  const { range, invalid } = filter;
+  const [data, setData] = useState<HourlyRow[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (invalid) return;
     let cancelled = false;
-    async function fetchData() {
+    setLoading(true);
+    const qs = new URLSearchParams();
+    if (range.from) qs.set('from', range.from);
+    if (range.to) qs.set('to', range.to);
+    (async () => {
       try {
-        const res = await fetch(getApiUrl('/sales/hourly'));
-        if (!res.ok) throw new Error('Failed to fetch hourly sales');
-        const result = await res.json();
-        if (!result.success) throw new Error(result.error || 'Failed to load data');
+        const res = await fetch(getApiUrl(`/sales/hourly?${qs.toString()}`));
+        const result = await res.json().catch(() => ({}));
+        if (!res.ok || !result.success) throw new Error(result.error || 'Failed to fetch hourly sales');
         if (!cancelled) {
           setData(result.data);
           setError(null);
@@ -49,15 +64,18 @@ export function HourlySalesChart({ refreshKey = 0 }: { refreshKey?: number }) {
       } finally {
         if (!cancelled) setLoading(false);
       }
-    }
-    fetchData();
+    })();
     return () => {
       cancelled = true;
     };
-  }, [refreshKey]);
+  }, [range.from, range.to, invalid, refreshKey]);
+
+  // Every preset offered here has both ends, so a range is always bounded.
+  const days = range.from && range.to ? daysBetween(range.from, range.to) : 1;
+  const multiDay = days > 1;
 
   const { points, total, transactions, peak } = useMemo(() => {
-    const all: Point[] = data.map((r) => {
+    const all: Point[] = (data || []).map((r) => {
       const hour = parseInt(r.hour, 10);
       return { hour, label: formatHour(hour), sales: Number(r.sales) || 0, count: Number(r.count) || 0 };
     });
@@ -74,70 +92,88 @@ export function HourlySalesChart({ refreshKey = 0 }: { refreshKey?: number }) {
     };
   }, [data]);
 
+  const isToday = filter.preset === 'today';
+  const dimmed = loading && !!data;
+
   return (
     <Card className="glass-card border-none shadow-sm h-full">
-      <CardHeader>
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      <CardHeader className="space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1.5">
             <CardTitle>Hourly Sales</CardTitle>
-            <CardDescription>Today, by hour</CardDescription>
+            <CardDescription>By hour · {filter.label}</CardDescription>
           </div>
-          {!loading && !error && (
-            <div className="flex gap-6">
-              <HeaderStat label="Today" value={formatPeso(total)} />
-              <HeaderStat label="Transactions" value={formatCount(transactions)} />
-              <HeaderStat
-                label="Peak hour"
-                value={peak && peak.sales > 0 ? peak.label : '—'}
-                hint={peak && peak.sales > 0 ? formatPeso(peak.sales) : undefined}
-              />
-            </div>
-          )}
+          <div className="flex items-center gap-2">
+            {dimmed && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+            <DateRangeFilter
+              state={filter}
+              presets={['today', 'yesterday', 'this_week', 'last_7', 'this_month', 'last_month', 'last_30', 'last_90', 'this_year']}
+            />
+          </div>
         </div>
+        {data && !invalid && (
+          <div className="flex flex-wrap gap-x-8 gap-y-2">
+            <HeaderStat
+              label={isToday ? 'Today' : 'Total'}
+              value={formatPeso(total)}
+              hint={multiDay ? `Each hour added up over ${days} days` : undefined}
+            />
+            <HeaderStat label="Transactions" value={formatCount(transactions)} />
+            <HeaderStat
+              label={multiDay ? 'Busiest hour' : 'Peak hour'}
+              value={peak && peak.sales > 0 ? peak.label : '—'}
+              hint={
+                peak && peak.sales > 0
+                  ? multiDay
+                    ? `${formatPeso(peak.sales)} · avg ${formatPeso(peak.sales / days)}/day`
+                    : formatPeso(peak.sales)
+                  : undefined
+              }
+            />
+          </div>
+        )}
       </CardHeader>
       <CardContent>
-        {loading ? (
+        {invalid ? (
+          <div className="h-[300px] flex items-center justify-center text-sm text-destructive">
+            The “From” date is after the “To” date.
+          </div>
+        ) : error && !data ? (
+          <div className="h-[300px] flex items-center justify-center text-sm text-destructive">{error}</div>
+        ) : !data ? (
           <div className="h-[300px] flex items-center justify-center">
             <Loader2 className="h-8 w-8 animate-spin text-primary" />
           </div>
-        ) : error ? (
-          <div className="h-[300px] flex items-center justify-center text-sm text-destructive">{error}</div>
         ) : total === 0 && transactions === 0 ? (
-          <div className="h-[300px] flex flex-col items-center justify-center gap-1 text-center">
-            <p className="text-sm font-medium">No sales yet today</p>
-            <p className="text-xs text-muted-foreground">Each hour's sales will appear here as they come in.</p>
+          <div className={`h-[300px] flex flex-col items-center justify-center gap-1 text-center transition-opacity ${dimmed ? 'opacity-50' : ''}`}>
+            <p className="text-sm font-medium">{isToday ? 'No sales yet today' : 'No sales in this period'}</p>
+            {isToday && <p className="text-xs text-muted-foreground">Each hour's sales will appear here as they come in.</p>}
           </div>
         ) : (
-          <ChartContainer config={chartConfig} className="h-[300px] w-full">
-            <BarChart accessibilityLayer data={points} margin={{ left: 0, right: 8, top: 8 }}>
-              <CartesianGrid vertical={false} />
-              <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} interval="preserveStartEnd" minTickGap={8} />
-              <YAxis
-                tickLine={false}
-                axisLine={false}
-                width={56}
-                tickFormatter={formatPesoCompact}
-                allowDecimals={false}
-              />
-              <ChartTooltip
-                cursor={{ fill: 'hsl(var(--muted))', opacity: 0.5 }}
-                content={({ active, payload }) => {
-                  if (!active || !payload?.length) return null;
-                  const p = payload[0].payload as Point;
-                  return (
-                    <DashboardTooltip
-                      title={`${p.label} – ${formatHour(p.hour + 1)}`}
-                      rows={[
-                        { label: 'Sales', value: formatPeso(p.sales), color: 'hsl(var(--primary))' },
-                        { label: 'Transactions', value: formatCount(p.count) },
-                      ]}
-                    />
-                  );
-                }}
-              />
-              <Bar dataKey="sales" fill="var(--color-sales)" radius={[4, 4, 0, 0]} maxBarSize={36} />
-            </BarChart>
-          </ChartContainer>
+          <div className={`transition-opacity ${dimmed ? 'opacity-50' : ''}`}>
+            {error && <p className="mb-2 text-xs text-destructive">Refresh failed: {error}</p>}
+            <ChartContainer config={chartConfig} className="h-[300px] w-full">
+              <BarChart accessibilityLayer data={points} margin={{ left: 0, right: 8, top: 8 }}>
+                <CartesianGrid vertical={false} />
+                <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} interval="preserveStartEnd" minTickGap={8} />
+                <YAxis tickLine={false} axisLine={false} width={56} tickFormatter={formatPesoCompact} allowDecimals={false} />
+                <ChartTooltip
+                  cursor={{ fill: 'hsl(var(--muted))', opacity: 0.5 }}
+                  content={({ active, payload }) => {
+                    if (!active || !payload?.length) return null;
+                    const p = payload[0].payload as Point;
+                    const rows = [
+                      { label: 'Sales', value: formatPeso(p.sales), color: 'hsl(var(--primary))' },
+                      { label: 'Transactions', value: formatCount(p.count) },
+                    ];
+                    if (multiDay) rows.push({ label: 'Average per day', value: formatPeso(p.sales / days) });
+                    return <DashboardTooltip title={`${p.label} – ${formatHour(p.hour + 1)}`} rows={rows} />;
+                  }}
+                />
+                <Bar dataKey="sales" fill="var(--color-sales)" radius={[4, 4, 0, 0]} maxBarSize={36} />
+              </BarChart>
+            </ChartContainer>
+          </div>
         )}
       </CardContent>
     </Card>
