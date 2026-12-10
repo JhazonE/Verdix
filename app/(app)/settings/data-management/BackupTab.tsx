@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { format } from 'date-fns';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,7 @@ import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Clock, Download, FileText, FolderOpen, HardDrive, RefreshCw, RotateCcw } from 'lucide-react';
 import type { BackupFile, BackupSchedule } from './data-management-types';
+import { FolderPickerDialog } from './FolderPickerDialog';
 
 interface Props {
   backups: BackupFile[];
@@ -25,15 +26,7 @@ interface Props {
 }
 
 export function BackupTab({ backups, creatingBackup, schedule, setSchedule, savingSchedule, onCreateBackup, onSaveSchedule, onDownload, onOpenRestore, formatFileSize }: Props) {
-  // Only the desktop app has a native folder picker; a browser types the path.
-  // Checked after mount so the server render and the first client render agree.
-  const [canBrowse, setCanBrowse] = useState(false);
-  useEffect(() => { setCanBrowse(typeof (window as any).electronAPI?.selectFolder === 'function'); }, []);
-
-  const browseFolder = async () => {
-    const picked: string | null = await (window as any).electronAPI.selectFolder(schedule.directory || schedule.effectiveDirectory || schedule.defaultDirectory);
-    if (picked) setSchedule({ ...schedule, directory: picked });
-  };
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
@@ -84,16 +77,20 @@ export function BackupTab({ backups, creatingBackup, schedule, setSchedule, savi
                 placeholder={schedule.defaultDirectory || 'Default folder'}
                 spellCheck={false}
               />
-              {canBrowse && (
-                <Button type="button" variant="outline" onClick={browseFolder} title="Choose a folder">
-                  <FolderOpen className="h-4 w-4" />
-                </Button>
-              )}
+              <Button type="button" variant="outline" onClick={() => setPickerOpen(true)} title="Choose a folder">
+                <FolderOpen className="mr-2 h-4 w-4" />Browse
+              </Button>
             </div>
-            <p className="text-xs text-muted-foreground break-all">
-              Scheduled and manual backups are saved here. Leave blank to use the default
-              {schedule.defaultDirectory ? <> (<span className="font-mono">{schedule.defaultDirectory}</span>)</> : null}.
-              {schedule.effectiveDirectory ? <> Currently saving to <span className="font-mono">{schedule.effectiveDirectory}</span>.</> : null}
+            <FolderPickerDialog
+              open={pickerOpen}
+              onOpenChange={setPickerOpen}
+              initialPath={schedule.directory || schedule.effectiveDirectory || schedule.defaultDirectory}
+              onSelect={(picked) => setSchedule({ ...schedule, directory: picked })}
+            />
+            <p className="text-xs text-muted-foreground">
+              Scheduled and manual backups are saved here; click Save Schedule to apply (a new folder is created then). Leave blank to use the default
+              {schedule.defaultDirectory ? <> (<span className="font-mono break-all">{schedule.defaultDirectory}</span>)</> : null}.
+              {schedule.effectiveDirectory ? <> Currently saving to <span className="font-mono break-all">{schedule.effectiveDirectory}</span>.</> : null}
             </p>
           </div>
         </CardContent>

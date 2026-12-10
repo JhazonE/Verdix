@@ -85,6 +85,50 @@ export function checkBackupDir(dir: string): string | null {
   return null;
 }
 
+export interface FolderListing {
+  /** The folder listed, or null for the list of drives. */
+  path: string | null;
+  /** One level up, or null at the list of drives. */
+  parent: string | null;
+  folders: { name: string; path: string }[];
+}
+
+/** Folders Windows keeps for itself, which are no place for back-ups. */
+const HIDDEN_FOLDER = /^(\$|System Volume Information$|Recovery$|Config\.Msi$)/i;
+
+/**
+ * The folders the back-up folder picker shows, as seen by THIS server, which
+ * is the machine that writes the back-ups. No path: the drives (or `/`).
+ * Folder names only; files are never listed.
+ */
+export function listFolders(dir?: string | null): FolderListing {
+  if (!dir) {
+    if (process.platform !== 'win32') return listFolders('/');
+    const drives = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')
+      .map((letter) => `${letter}:\\`)
+      .filter((root) => { try { return fs.statSync(root).isDirectory(); } catch { return false; } });
+    return { path: null, parent: null, folders: drives.map((root) => ({ name: root, path: root })) };
+  }
+  if (!path.isAbsolute(dir)) throw new Error('Enter a full folder path, such as D:\\Backups\\Verdix.');
+  const resolved = path.resolve(dir);
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(resolved, { withFileTypes: true });
+  } catch (error: any) {
+    throw new Error(`That folder cannot be opened: ${describeFsError(error)}`);
+  }
+  const up = path.dirname(resolved);
+  return {
+    path: resolved,
+    // At a drive root the next step up is the list of drives.
+    parent: up === resolved ? null : up,
+    folders: entries
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.') && !HIDDEN_FOLDER.test(entry.name))
+      .map((entry) => ({ name: entry.name, path: path.join(resolved, entry.name) }))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })),
+  };
+}
+
 function describeFsError(error: any): string {
   switch (error?.code) {
     case 'ENOENT': return 'the drive or network location does not exist or is not connected.';

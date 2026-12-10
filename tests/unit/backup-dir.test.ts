@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { checkBackupDir, isCompleteDump, resolveBackupDir } from '../../lib/backup';
+import { checkBackupDir, isCompleteDump, listFolders, resolveBackupDir } from '../../lib/backup';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'verdix-backup-'));
 
@@ -38,6 +38,20 @@ try {
   const empty = path.join(root, 'empty.sql');
   fs.writeFileSync(empty, '');
   assert.equal(isCompleteDump(empty), false);
+
+  // The folder picker lists folders only, sorted, without dot-folders or files.
+  const browse = path.join(root, 'browse');
+  for (const name of ['beta', 'Alpha', '.hidden', '$RECYCLE.BIN']) fs.mkdirSync(path.join(browse, name), { recursive: true });
+  fs.writeFileSync(path.join(browse, 'a-file.sql'), '');
+  const listing = listFolders(browse);
+  assert.equal(listing.path, browse);
+  assert.equal(listing.parent, root);
+  assert.deepEqual(listing.folders.map((f) => f.name), ['Alpha', 'beta']);
+  assert.equal(listing.folders[0].path, path.join(browse, 'Alpha'));
+  assert.throws(() => listFolders('relative'), /full folder path/);
+  assert.throws(() => listFolders(path.join(root, 'missing')), /cannot be opened/);
+  // No path: the drives (Windows) or the root, never an error.
+  assert.ok(listFolders(null).folders.length > 0);
 
   console.log('✓ backup-dir tests passed');
 } finally {
