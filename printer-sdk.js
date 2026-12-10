@@ -25,6 +25,8 @@ let _EndDocPrinter;
 let _StartPagePrinter;
 let _EndPagePrinter;
 let _WritePrinter;
+let _GetJob;
+let _SetJob;
 
 let PRINTER_INFO_4, PRINTER_INFO_1;
 
@@ -41,6 +43,8 @@ function initSdk() {
     _StartPagePrinter = _winspool.func('StartPagePrinter', 'int', [HANDLE]);
     _EndPagePrinter = _winspool.func('EndPagePrinter', 'int', [HANDLE]);
     _WritePrinter = _winspool.func('WritePrinter', 'int', [HANDLE, LPBYTE, DWORD, koffi.out(koffi.pointer('uint32'))]);
+    _GetJob = _winspool.func('GetJobA', 'int', [HANDLE, DWORD, DWORD, LPBYTE, DWORD, koffi.out(koffi.pointer('uint32'))]);
+    _SetJob = _winspool.func('SetJobA', 'int', [HANDLE, DWORD, DWORD, 'void*', DWORD]);
     _EnumPrinters = _winspool.func('EnumPrintersA', 'int', [DWORD, LPTSTR, DWORD, LPBYTE, DWORD, LPDWORD, LPDWORD]);
 
     // Define structs only once
@@ -301,7 +305,9 @@ function printRawTo(printerName, bufferData, docName) {
     if (ok === 0 || written[0] !== buffer.length) {
       return { success: false, error: `Only ${written[0]} of ${buffer.length} bytes reached the printer.` };
     }
-    return { success: true };
+    // The spooler's job id: the page follows it with printJobStatus until
+    // the job leaves the queue, which is when the printer has it.
+    return { success: true, jobId: docId };
   } catch (err) {
     console.error('[winspool] Exception during printRawTo:', err);
     return { success: false, error: String((err && err.message) || err) };
@@ -312,10 +318,89 @@ function printRawTo(printerName, bufferData, docName) {
   }
 }
 
+// JOB_INFO_1.Status bits (winspool.h).
+const JOB_STATUS = {
+  PAUSED: 0x1,
+  ERROR: 0x2,
+  DELETING: 0x4,
+  SPOOLING: 0x8,
+  PRINTING: 0x10,
+  OFFLINE: 0x20,
+  PAPEROUT: 0x40,
+  PRINTED: 0x80,
+  DELETED: 0x100,
+  BLOCKED_DEVQ: 0x200,
+  USER_INTERVENTION: 0x400,
+  COMPLETE: 0x1000,
+};
+
+function withPrinter(printerName, fn) {
+  if (!initSdk()) return null;
+  const handlePtr = [null];
+  if (_OpenPrinter(printerName, handlePtr, null) === 0 || !handlePtr[0]) return null;
+  try {
+    return fn(handlePtr[0]);
+  } finally {
+    try { _ClosePrinter(handlePtr[0]); } catch (_) { /* already closed */ }
+  }
+}
+
+/**
+ * Where a spooled job stands. A job that has left the queue has been handed
+ * to the printer in full, so it reads as done.
+ *   { state: 'done' | 'printing' | 'queued' | 'error' | 'cancelled', message? }
+ */
+function printJobStatus(printerName, jobId) {
+  try {
+    const result = withPrinter(printerName, (handle) => {
+      const needed = [0];
+      _GetJob(handle, jobId, 1, null, 0, needed);
+      if (!needed[0]) return { state: 'done' };
+
+      const buffer = Buffer.alloc(needed[0]);
+      if (_GetJob(handle, jobId, 1, buffer, needed[0], needed) === 0) return { state: 'done' };
+
+      // JOB_INFO_1: JobId (padded to a pointer), six string pointers, then Status.
+      const ptr = process.arch === 'x64' ? 8 : 4;
+      const status = buffer.readUInt32LE(7 * ptr);
+      const textPtr = ptr === 8 ? buffer.readBigUInt64LE(6 * ptr) : buffer.readUInt32LE(6 * ptr);
+      const text = textPtr ? koffi.decode(textPtr, 'str') : '';
+
+      if (status & (JOB_STATUS.PRINTED | JOB_STATUS.COMPLETE)) return { state: 'done' };
+      if (status & (JOB_STATUS.DELETED | JOB_STATUS.DELETING)) return { state: 'cancelled', message: 'The print job was cancelled.' };
+      if (status & JOB_STATUS.PAPEROUT) return { state: 'error', message: 'The printer is out of paper. Load paper and it will print.' };
+      if (status & JOB_STATUS.OFFLINE) return { state: 'error', message: 'The printer is offline. Turn it on or check its cable.' };
+      if (status & JOB_STATUS.PAUSED) return { state: 'error', message: 'The print job is paused in the Windows print queue.' };
+      if (status & (JOB_STATUS.ERROR | JOB_STATUS.USER_INTERVENTION | JOB_STATUS.BLOCKED_DEVQ)) {
+        return { state: 'error', message: text ? `Printer error: ${text}` : 'The printer reported an error. Check the printer.' };
+      }
+      if (status & (JOB_STATUS.PRINTING | JOB_STATUS.SPOOLING)) return { state: 'printing' };
+      return { state: 'queued', message: text || undefined };
+    });
+    return result || { state: 'error', message: `Printer "${printerName}" was not found on this computer.` };
+  } catch (err) {
+    console.error('[winspool] Exception during printJobStatus:', err);
+    return { state: 'error', message: String((err && err.message) || err) };
+  }
+}
+
+/** Removes a job from the queue, so a retry cannot print the invoice twice. */
+function cancelPrintJob(printerName, jobId) {
+  try {
+    const ok = withPrinter(printerName, (handle) => _SetJob(handle, jobId, 0, null, 5 /* JOB_CONTROL_DELETE */) !== 0);
+    return { success: !!ok };
+  } catch (err) {
+    console.error('[winspool] Exception during cancelPrintJob:', err);
+    return { success: false };
+  }
+}
+
 module.exports = {
   listPrinters,
   connectPrinter,
   disconnectPrinter,
   printData,
-  printRawTo
+  printRawTo,
+  printJobStatus,
+  cancelPrintJob
 };

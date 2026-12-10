@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useReactToPrint } from 'react-to-print';
-import { AlertTriangle, FileText, Printer } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileText, Loader2, Printer, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -36,6 +36,19 @@ interface LargeInvoicePreviewDialogProps {
 
 const PX_PER_IN = 96; // the CSS reference resolution
 
+/** How long a job may sit in the queue before the cashier is told to check the printer. */
+const SLOW_JOB_MS = 15000;
+const POLL_MS = 700;
+
+// Where the current print stands, shown beside the buttons so the cashier can
+// tell whether the invoice really came out.
+type PrintState =
+    | { kind: 'idle' }
+    | { kind: 'sending' }
+    | { kind: 'waiting'; jobId: number; printer: string; message: string; warn: boolean }
+    | { kind: 'done' }
+    | { kind: 'failed'; message: string };
+
 // A pinfeed tractor strip: 0.5in wide, 5/32in holes every 0.5in centred 0.25in
 // from the paper's edge, and the strip's tear line on its inner side.
 const tractorStrip = (side: 'left' | 'right'): CSSProperties => ({
@@ -63,8 +76,12 @@ export function LargeInvoicePreviewDialog({
     const fitObserverRef = useRef<ResizeObserver | null>(null);
     const invoiceObserverRef = useRef<ResizeObserver | null>(null);
     const invoiceRef = useRef<HTMLDivElement | null>(null);
-    const [isSending, setIsSending] = useState(false);
+    const [printState, setPrintState] = useState<PrintState>({ kind: 'idle' });
+    // Bumped to stop following a job: on close, on cancel, on a new print.
+    const trackRef = useRef(0);
     const { toast } = useToast();
+    const isBusy = printState.kind === 'sending' || printState.kind === 'waiting';
+    useEffect(() => () => { trackRef.current++; }, []); // stop polling on unmount
 
     // This terminal's dot-matrix printer (POS Terminal Settings). When one is
     // set, and the desktop app can reach the spooler, the invoice goes to it as
@@ -72,6 +89,10 @@ export function LargeInvoicePreviewDialog({
     // driver can no longer shift the page or cut the Amount column off.
     const [directPrinter, setDirectPrinter] = useState<string | null>(null);
     useEffect(() => {
+        // Each opening starts clean; closing stops following any job (it stays
+        // in the Windows queue and still prints).
+        trackRef.current++;
+        setPrintState({ kind: 'idle' });
         if (!open) return;
         const name = localStorage.getItem(LARGE_INVOICE_PRINTER_KEY)?.trim();
         setDirectPrinter(name && window.electronAPI?.printRawTo ? name : null);
@@ -96,6 +117,10 @@ export function LargeInvoicePreviewDialog({
     const printInvoice = useReactToPrint({
         contentRef: invoiceRef,
         documentTitle: `Invoice-${new Date().getTime()}`,
+        // The browser's own print dialog is open until these fire; whether the
+        // page then printed is not something the browser reports.
+        onAfterPrint: () => setPrintState({ kind: 'idle' }),
+        onPrintError: () => setPrintState({ kind: 'failed', message: 'The print dialog could not be opened.' }),
         pageStyle: `
             ${layout.pageRule}
             @media print {
@@ -167,9 +192,46 @@ export function LargeInvoicePreviewDialog({
         invoiceObserverRef.current = observer;
     }, []);
 
+    // Follows a spooled job until it leaves the Windows queue, which is when
+    // the printer has the whole invoice. Only then does checkout move on
+    // (onPrinted); a printer that is off or out of paper keeps the dialog
+    // open and says so, and the job prints by itself once the printer is ready.
+    const trackJob = async (printer: string, jobId: number) => {
+        const token = ++trackRef.current;
+        const started = Date.now();
+        while (trackRef.current === token) {
+            let status: { state: string; message?: string } | undefined;
+            try {
+                status = await window.electronAPI!.printJobStatus(printer, jobId);
+            } catch {
+                status = undefined;
+            }
+            if (trackRef.current !== token) return;
+            if (status?.state === 'done') {
+                setPrintState({ kind: 'done' });
+                toast({ title: 'Invoice printed', description: `${printer} has printed the invoice.` });
+                await onPrinted?.();
+                return;
+            }
+            if (status?.state === 'cancelled') {
+                setPrintState({ kind: 'failed', message: status.message || 'The print job was cancelled.' });
+                return;
+            }
+            const slow = Date.now() - started > SLOW_JOB_MS;
+            const message = status?.state === 'error' && status.message
+                ? status.message
+                : slow
+                    ? 'Still waiting in the print queue. Check that the printer is on, online and loaded with paper.'
+                    : status?.state === 'printing' ? 'Printing…' : 'Waiting for the printer…';
+            setPrintState({ kind: 'waiting', jobId, printer, message, warn: status?.state === 'error' || slow });
+            await new Promise(resolve => setTimeout(resolve, POLL_MS));
+        }
+    };
+
     const handlePrint = async () => {
         if (textDoc && directPrinter) {
-            setIsSending(true);
+            trackRef.current++;
+            setPrintState({ kind: 'sending' });
             try {
                 const result = await window.electronAPI!.printRawTo(
                     directPrinter,
@@ -178,24 +240,36 @@ export function LargeInvoicePreviewDialog({
                 );
                 if (!result?.success) {
                     // Stay open so the cashier can fix the printer and retry.
-                    toast({
-                        variant: 'destructive',
-                        title: 'Invoice not printed',
-                        description: result?.error || `Could not send the invoice to ${directPrinter}.`,
-                    });
+                    setPrintState({ kind: 'failed', message: result?.error || `Could not send the invoice to ${directPrinter}.` });
                     return;
                 }
+                if (typeof result.jobId === 'number' && window.electronAPI?.printJobStatus) {
+                    await trackJob(directPrinter, result.jobId);
+                    return;
+                }
+                // An older desktop app that cannot report the job: sent is all we know.
+                setPrintState({ kind: 'done' });
             } catch (error) {
-                toast({ variant: 'destructive', title: 'Invoice not printed', description: String(error) });
+                setPrintState({ kind: 'failed', message: String(error) });
                 return;
-            } finally {
-                setIsSending(false);
             }
             await onPrinted?.();
             return;
         }
+        setPrintState({ kind: 'sending' });
         printInvoice();
         await onPrinted?.();
+    };
+
+    // Takes the job out of the queue, so printing again cannot give two copies.
+    const handleCancelPrint = async () => {
+        if (printState.kind !== 'waiting') return;
+        const { printer, jobId } = printState;
+        trackRef.current++;
+        const result = await window.electronAPI?.cancelPrintJob?.(printer, jobId);
+        setPrintState(result?.success
+            ? { kind: 'failed', message: 'Print cancelled. Nothing more will print from this job.' }
+            : { kind: 'failed', message: 'Could not cancel the job. Check the Windows print queue before printing again, or it may print twice.' });
     };
 
     const paperHeightIn = pages * pageHeightIn;
@@ -337,13 +411,49 @@ export function LargeInvoicePreviewDialog({
                         </div>
                     </div>
                 </div>
-                <div className="p-4 border-t bg-background flex justify-end gap-3">
+                <div className="p-4 border-t bg-background flex items-center justify-end gap-3">
+                    {/* What happened to the print, in words the cashier can act on. */}
+                    <div className="mr-auto flex min-w-0 items-center gap-2 text-sm" role="status" aria-live="polite">
+                        {printState.kind === 'sending' && (
+                            <>
+                                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
+                                <span>{textDoc ? `Sending to ${directPrinter}…` : 'Opening the print dialog…'}</span>
+                            </>
+                        )}
+                        {printState.kind === 'waiting' && (
+                            <>
+                                {printState.warn
+                                    ? <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                                    : <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />}
+                                <span className={printState.warn ? 'font-medium text-amber-700' : undefined}>{printState.message}</span>
+                            </>
+                        )}
+                        {printState.kind === 'done' && (
+                            <>
+                                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                                <span className="font-medium text-emerald-700">Printed.</span>
+                            </>
+                        )}
+                        {printState.kind === 'failed' && (
+                            <>
+                                <XCircle className="h-4 w-4 shrink-0 text-destructive" />
+                                <span className="font-medium text-destructive">{printState.message}</span>
+                            </>
+                        )}
+                    </div>
+                    {printState.kind === 'waiting' && (
+                        <Button variant="outline" size="lg" onClick={handleCancelPrint} className="text-destructive">
+                            Cancel Print
+                        </Button>
+                    )}
                     <Button variant="outline" size="lg" onClick={() => onOpenChange(false)}>
                         Close
                     </Button>
-                    <Button size="lg" onClick={handlePrint} disabled={!saleDetails || isSending}>
-                        <Printer className="mr-2 h-4 w-4" />
-                        Print
+                    <Button size="lg" onClick={handlePrint} disabled={!saleDetails || isBusy}>
+                        {isBusy
+                            ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            : <Printer className="mr-2 h-4 w-4" />}
+                        {isBusy ? 'Printing…' : printState.kind === 'done' || printState.kind === 'failed' ? 'Print Again' : 'Print'}
                     </Button>
                 </div>
             </DialogContent>

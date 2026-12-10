@@ -507,6 +507,14 @@ ipcMain.handle('printer:print-raw-to', async (event, printerName, buffer, docNam
   return printerSdk.printRawTo(printerName, buffer, docName);
 });
 
+ipcMain.handle('printer:job-status', async (event, printerName, jobId) => {
+  return printerSdk.printJobStatus(printerName, jobId);
+});
+
+ipcMain.handle('printer:cancel-job', async (event, printerName, jobId) => {
+  return printerSdk.cancelPrintJob(printerName, jobId);
+});
+
 ipcMain.handle('printer:disconnect', async (event) => {
   return await printerSdk.disconnectPrinter();
 });
