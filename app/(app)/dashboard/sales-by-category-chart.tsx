@@ -8,7 +8,7 @@ import { RankedBarList, formatPeso, type RankedItem } from "./chart-utils"
  * replaces the old donut: close shares are unreadable as slices, and the donut
  * printed no per-category amount at all without hovering.
  */
-export function SalesByCategoryChart({ data }: { data?: any[] }) {
+export function SalesByCategoryChart({ data, periodLabel = "all time" }: { data?: any[]; periodLabel?: string }) {
   const items: RankedItem[] = (data || []).map((item) => ({
     name: item.name,
     value: Number(item.value || 0),
@@ -21,7 +21,7 @@ export function SalesByCategoryChart({ data }: { data?: any[] }) {
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1.5">
             <CardTitle>Sales by Category</CardTitle>
-            <CardDescription>Share of revenue · all time</CardDescription>
+            <CardDescription>Share of revenue · {periodLabel}</CardDescription>
           </div>
           {items.length > 0 && (
             <div className="text-right">
@@ -35,7 +35,7 @@ export function SalesByCategoryChart({ data }: { data?: any[] }) {
       </CardHeader>
       <CardContent>
         {items.length === 0 ? (
-          <p className="py-10 text-center text-sm text-muted-foreground">No sales recorded yet.</p>
+          <p className="py-10 text-center text-sm text-muted-foreground">No sales in this period.</p>
         ) : (
           <RankedBarList items={items} maxRows={6} showShare />
         )}

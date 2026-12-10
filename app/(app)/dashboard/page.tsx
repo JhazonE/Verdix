@@ -13,8 +13,7 @@ import { formatFiscalYear } from '@/lib/fiscal-utils';
 import type { ChartConfig } from '@/components/ui/chart';
 import { SupplierScheduleCard } from './supplier-schedule-card';
 import { HourlySalesChart } from './hourly-sales-chart';
-import { TopSellingProductsChart } from './top-selling-products-chart';
-import { SalesByCategoryChart } from './sales-by-category-chart';
+import { TopSellersSection } from './top-sellers-section';
 import { DashboardTooltip, HeaderStat, formatCount, formatPeso, formatPesoCompact } from './chart-utils';
 
 const salesChartConfig = {
@@ -155,7 +154,7 @@ export default function DashboardPage() {
     );
   }
 
-  const { topProducts, salesByCategory, summary } = data || {};
+  const { summary } = data || {};
   const hasFiscal = summary?.fiscalStartMonth !== 1;
 
   const now = new Date();
@@ -279,8 +278,8 @@ export default function DashboardPage() {
       </div>
 
       {/* Charts */}
-      <div className="grid gap-4 lg:grid-cols-7">
-        <div className="lg:col-span-4">
+      <div className="grid gap-4 xl:grid-cols-2">
+        <div>
           <Card className="glass-card border-none shadow-sm h-full">
             <CardHeader>
               <div className="flex flex-wrap items-start justify-between gap-4">
@@ -338,19 +337,10 @@ export default function DashboardPage() {
             </CardContent>
           </Card>
         </div>
-        <div className="lg:col-span-3">
-          <TopSellingProductsChart data={topProducts} />
-        </div>
+        <HourlySalesChart refreshKey={refreshKey} />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-7">
-        <div className="lg:col-span-4">
-          <HourlySalesChart refreshKey={refreshKey} />
-        </div>
-        <div className="lg:col-span-3">
-          <SalesByCategoryChart data={salesByCategory} />
-        </div>
-      </div>
+      <TopSellersSection refreshKey={refreshKey} />
 
       <SupplierScheduleCard />
     </div>

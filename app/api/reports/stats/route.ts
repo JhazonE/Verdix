@@ -5,6 +5,7 @@ import { backofficeInvoiceSql } from '@/lib/backoffice-sales';
 import { posSaleSql } from '@/lib/pos-sales';
 import { lineDateExpr } from '@/lib/profit';
 import { saleItemRevenueSql } from '@/lib/sale-item-revenue';
+import { getTopSellers } from '@/lib/dashboard-top-sellers';
 
 export async function GET(request: NextRequest) {
     try {
@@ -69,63 +70,10 @@ export async function GET(request: NextRequest) {
             .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
             .map(([date, sales]) => ({ date, sales }));
 
-        // 2. Top Selling Products (Top 5 by Revenue)
-        const topProductsQuery = `
-            SELECT
-                si.product_id as product_id,
-                si.product_name as name,
-                SUM(${SI_REV}) as sales
-            FROM sale_items si
-            JOIN sales_transactions st ON si.sale_id = st.id
-            WHERE ${POS}
-            GROUP BY si.product_id, si.product_name
-        `;
-        // No LIMIT per source: the combined top 5 is not the top 5 of each
-        // source merged (a product can be 6th in both and 1st overall), so the
-        // two lists are summed per product first and cut afterwards.
-        const topProductsPos = await query(topProductsQuery) as any[];
-        const topProductsBo = await query(`
-            SELECT sii.product_id as product_id, sii.product_name as name, SUM(sii.quantity * sii.price) as sales
-            FROM sales_invoice_items sii
-            JOIN sales_invoices sinv ON sii.sales_invoice_id = sinv.id
-            WHERE ${BO}
-            GROUP BY sii.product_id, sii.product_name
-        `) as any[];
-        const productTotals = new Map<string, { name: string; sales: number }>();
-        for (const r of [...topProductsPos, ...topProductsBo]) {
-            const key = String(r.product_id);
-            const prev = productTotals.get(key);
-            productTotals.set(key, { name: r.name, sales: (prev?.sales || 0) + parseFloat(r.sales) });
-        }
-        const topProductsData = [...productTotals.values()]
-            .sort((a, b) => b.sales - a.sales)
-            .slice(0, 5);
-
-        // 3. Sales by Category
-        const salesByCategoryQuery = `
-            SELECT
-                IFNULL(p.category, 'Uncategorized') as name,
-                SUM(${SI_REV}) as value
-            FROM sale_items si
-            JOIN sales_transactions st ON si.sale_id = st.id
-            JOIN products p ON si.product_id = p.id
-            WHERE ${POS}
-            GROUP BY p.category
-        `;
-        const salesByCategoryPos = await query(salesByCategoryQuery) as any[];
-        const salesByCategoryBo = await query(`
-            SELECT IFNULL(p.category, 'Uncategorized') as name, SUM(sii.quantity * sii.price) as value
-            FROM sales_invoice_items sii
-            JOIN sales_invoices sinv ON sii.sales_invoice_id = sinv.id
-            JOIN products p ON sii.product_id = p.id
-            WHERE ${BO}
-            GROUP BY p.category
-        `) as any[];
-        const categoryTotals = new Map<string, number>();
-        for (const r of [...salesByCategoryPos, ...salesByCategoryBo]) {
-            categoryTotals.set(r.name, (categoryTotals.get(r.name) || 0) + parseFloat(r.value));
-        }
-        const salesByCategoryData = [...categoryTotals.entries()].map(([name, value]) => ({ name, value }));
+        // 2-3. Top Selling Products and Sales by Category, all time. The
+        // dashboard re-reads these for a chosen date range from
+        // /api/reports/top-sellers; both go through lib/dashboard-top-sellers.ts.
+        const { topProducts: topProductsData, salesByCategory: salesByCategoryData } = await getTopSellers();
 
         // 4. Dashboard Summary Metrics
         // Total Revenue (All time or this month? Dashboard says "Total Revenue", usually implies broad or specific period. Let's do current month for "trends" or all time? 
