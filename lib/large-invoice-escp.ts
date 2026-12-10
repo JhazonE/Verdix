@@ -175,9 +175,10 @@ export function largeInvoiceText(
   }
   rule();
 
-  // One header row, as on the HTML sheet. Bill To is the only field of
-  // unbounded length, so it alone is shortened to make the row fit; if the
-  // row still cannot fit it breaks onto a second line rather than run off.
+  // One header row, as on the HTML sheet. Nothing in it is ever cut short:
+  // the customer's name is part of the invoice. When the row is too long the
+  // gaps between fields close up first, and if it still does not fit it
+  // breaks onto a second line.
   const fields: Array<[string, string]> = [
     ['Reference #', escpText(invoiceNumber)],
     ['Bill To', escpText(slipCustomerName(saleDetails.customer))],
@@ -187,26 +188,29 @@ export function largeInvoiceText(
     ...(largeInvoiceFlag(settings?.largeInvoiceShowTerminal) && saleDetails.terminalName
       ? [['Terminal', escpText(saleDetails.terminalName)] as [string, string]] : []),
   ];
-  const gap = '   ';
-  const width = (list: Array<[string, string]>) =>
-    list.reduce((acc, [label, value]) => acc + label.length + 2 + value.length, 0) + gap.length * (list.length - 1);
-  const overflow = width(fields) - cols;
-  // Shortened only when that alone makes the row fit and leaves a readable
-  // name; otherwise the full name is kept and the row wraps.
-  if (overflow > 0 && fields[1][1].length - overflow >= 12) {
-    fields[1][1] = cut(fields[1][1], fields[1][1].length - overflow);
-  }
+  const width = (sep: number) =>
+    fields.reduce((acc, [label, value]) => acc + label.length + 2 + value.length, 0) + sep * (fields.length - 1);
+  const gap = width(3) <= cols ? '   ' : width(2) <= cols ? '  ' : '   ';
   let row: EscpRun[] = [];
   let used = 0;
   for (const [label, value] of fields) {
     const size = label.length + 2 + value.length;
+    if (size > cols) {
+      // Longer than a whole line on its own (a very long name): it gets its
+      // own lines, wrapped under its label.
+      if (row.length) { lines.push({ runs: row }); row = []; used = 0; }
+      wrapText(value, cols - label.length - 2).forEach((part, i) => {
+        lines.push({ runs: [{ text: i === 0 ? `${label}: ` : ' '.repeat(label.length + 2) }, { text: part, bold: true }] });
+      });
+      continue;
+    }
     if (row.length && used + gap.length + size > cols) {
       lines.push({ runs: row });
       row = [];
       used = 0;
     }
     if (row.length) { row.push({ text: gap }); used += gap.length; }
-    row.push({ text: `${label}: ` }, { text: cut(value, cols - used - label.length - 2), bold: true });
+    row.push({ text: `${label}: ` }, { text: value, bold: true });
     used += size;
   }
   if (row.length) lines.push({ runs: row });

@@ -90,23 +90,35 @@ assert.deepEqual(wrapText('abcdefghij', 4), ['abcd', 'efgh', 'ij']);
 // Letter: 11in = 66 lines.
 assert.equal(largeInvoiceText(sale() as any, { ...settings, largeInvoicePaperSize: 'letter' }, new Date()).linesPerPage, 66);
 
-// A customer name a little too long is shortened so the header stays one row;
-// one far too long is kept whole and the row wraps instead.
+// Nothing in the header row is ever cut short. At 7.5in (Right 2.0) the row
+// with "Walk-in Customer" is 3 columns too long, which once printed as
+// "Walk-in Custo": the gaps close up instead and the whole name prints.
 {
-  const name = 'Juan Dela Cruz Hardware and Construction Supply';
-  const doc = largeInvoiceText(sale({ customer: { id: 'c1', name } }) as any, { ...settings, largeInvoiceShowCashier: false }, new Date());
+  const doc = largeInvoiceText(sale() as any, { ...settings, largeInvoiceMarginRight: 2, largeInvoiceShowCashier: false }, new Date());
+  assert.equal(doc.cols, 90);
   const text = doc.lines.map(lineText);
   const header = text.find(t => t.startsWith('Reference #'))!;
-  assert.ok(header.length <= 96);
-  assert.ok(header.includes('Bill To: Juan Dela Cruz'));
-  assert.ok(header.includes('Due Date: Dec 10, 2026'));
-  assert.ok(!text.some(t => t.startsWith('Cashier')), 'no second header row');
-
-  const long = 'A'.repeat(80);
-  const wrapped = largeInvoiceText(sale({ customer: { id: 'c1', name: long } }) as any, settings, new Date()).lines.filter(l => !l.condensed).map(lineText);
-  assert.ok(wrapped.some(t => t.includes(`Bill To: ${long}`)));
-  assert.ok(wrapped.some(t => t.includes('Due Date: Dec 10, 2026')));
-  assert.ok(wrapped.every(t => t.length <= 96));
+  assert.ok(header.length <= 90, header);
+  assert.ok(header.includes('Bill To: Walk-in Customer  Date'), header);
+  assert.ok(header.includes('Due Date: Dec 10, 2026'), header);
+}
+// Too long even with closed gaps: the row breaks onto a second line, whole.
+{
+  const name = 'Juan Dela Cruz Hardware and Construction Supply';
+  const text = largeInvoiceText(sale({ customer: { id: 'c1', name } }) as any, settings, new Date()).lines.filter(l => !l.condensed).map(lineText);
+  assert.ok(text.some(t => t.includes(`Bill To: ${name}`)));
+  assert.ok(text.some(t => t.includes('Due Date: Dec 10, 2026')));
+  assert.ok(text.every(t => t.length <= 96));
+}
+// Longer than a whole line on its own: wrapped under its label, every word kept.
+{
+  const long = 'Pinakadako nga Tindahan sa Tibuok Sugbo ug sa Kasikbit nga mga Lungsod ug Isla Corporation';
+  const text = largeInvoiceText(sale({ customer: { id: 'c1', name: long } }) as any, settings, new Date()).lines.filter(l => !l.condensed).map(lineText);
+  assert.ok(text.every(t => t.length <= 96));
+  const start = text.findIndex(t => t.startsWith('Bill To: '));
+  const joined = [text[start], text[start + 1]].map(t => t.trim()).join(' ').replace(/^Bill To: /, '');
+  assert.equal(joined, long);
+  assert.ok(text.some(t => t.includes('Due Date: Dec 10, 2026')));
 }
 
 // Bytes: init, PC437, 1/6in, form length 33, 12 cpi, left margin; ñ as 0xA4;
