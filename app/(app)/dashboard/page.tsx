@@ -1,28 +1,20 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, type ReactNode } from 'react';
+import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { ChartContainer, ChartTooltip } from '@/components/ui/chart';
-import { CartesianGrid, XAxis, YAxis, Area, AreaChart } from 'recharts';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Package, ShoppingCart, AlertCircle, Boxes, Loader2, RefreshCw, CalendarRange, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { getApiUrl } from '@/lib/api-config';
 import { formatFiscalYear } from '@/lib/fiscal-utils';
-import type { ChartConfig } from '@/components/ui/chart';
 import { SupplierScheduleCard } from './supplier-schedule-card';
 import { HourlySalesChart } from './hourly-sales-chart';
 import { TopSellersSection } from './top-sellers-section';
-import { DashboardTooltip, HeaderStat, formatCount, formatPeso, formatPesoCompact } from './chart-utils';
-
-const salesChartConfig = {
-  sales: { label: 'Sales', color: 'hsl(var(--primary))' },
-} satisfies ChartConfig;
+import { formatCount, formatPeso } from './chart-utils';
+import { SalesOverTimeChart } from './sales-over-time-chart';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-type DayPoint = { date: string; fullDate?: string; sales: number };
 
 function CurrencyIcon({ className }: { className?: string }) {
   return (
@@ -122,13 +114,6 @@ export default function DashboardPage() {
     setRefreshKey((k) => k + 1);
     fetchData();
   };
-
-  const salesByDay: DayPoint[] = data?.salesByDay || [];
-  const trend = useMemo(() => {
-    const total = salesByDay.reduce((s, d) => s + d.sales, 0);
-    const best = salesByDay.reduce<DayPoint | null>((b, d) => (!b || d.sales > b.sales ? d : b), null);
-    return { total, avg: salesByDay.length ? total / salesByDay.length : 0, best };
-  }, [salesByDay]);
 
   if (loading) {
     return (
@@ -279,64 +264,7 @@ export default function DashboardPage() {
 
       {/* Charts */}
       <div className="grid gap-4 xl:grid-cols-2">
-        <div>
-          <Card className="glass-card border-none shadow-sm h-full">
-            <CardHeader>
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="space-y-1.5">
-                  <CardTitle>Sales Over Time</CardTitle>
-                  <CardDescription>Daily revenue · last 30 days</CardDescription>
-                </div>
-                <div className="flex gap-6">
-                  <HeaderStat label="30-day total" value={formatPeso(trend.total)} />
-                  <HeaderStat label="Daily average" value={formatPeso(trend.avg)} />
-                  <HeaderStat
-                    label="Best day"
-                    value={trend.best && trend.best.sales > 0 ? trend.best.date : '—'}
-                    hint={trend.best && trend.best.sales > 0 ? formatPeso(trend.best.sales) : undefined}
-                  />
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <ChartContainer config={salesChartConfig} className="h-[300px] w-full">
-                <AreaChart accessibilityLayer data={salesByDay} margin={{ left: 0, right: 12, top: 8 }}>
-                  <defs>
-                    <linearGradient id="fillSales" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="var(--color-sales)" stopOpacity={0.25} />
-                      <stop offset="95%" stopColor="var(--color-sales)" stopOpacity={0.02} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid vertical={false} />
-                  <XAxis dataKey="date" tickLine={false} axisLine={false} tickMargin={8} minTickGap={24} />
-                  <YAxis tickLine={false} axisLine={false} width={56} tickFormatter={formatPesoCompact} allowDecimals={false} />
-                  <ChartTooltip
-                    cursor={{ stroke: 'hsl(var(--muted-foreground))', strokeWidth: 1, opacity: 0.4 }}
-                    content={({ active, payload }) => {
-                      if (!active || !payload?.length) return null;
-                      const p = payload[0].payload as DayPoint;
-                      return (
-                        <DashboardTooltip
-                          title={p.fullDate || p.date}
-                          rows={[{ label: 'Sales', value: formatPeso(p.sales), color: 'hsl(var(--primary))' }]}
-                        />
-                      );
-                    }}
-                  />
-                  {/* monotone, not natural: a natural spline overshoots below ₱0 next to a zero-sales day */}
-                  <Area
-                    dataKey="sales"
-                    type="monotone"
-                    stroke="var(--color-sales)"
-                    strokeWidth={2}
-                    fill="url(#fillSales)"
-                    activeDot={{ r: 4 }}
-                  />
-                </AreaChart>
-              </ChartContainer>
-            </CardContent>
-          </Card>
-        </div>
+        <SalesOverTimeChart refreshKey={refreshKey} />
         <HourlySalesChart refreshKey={refreshKey} />
       </div>
 

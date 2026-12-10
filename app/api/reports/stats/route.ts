@@ -5,7 +5,6 @@ import { backofficeInvoiceSql } from '@/lib/backoffice-sales';
 import { posSaleSql } from '@/lib/pos-sales';
 import { lineDateExpr } from '@/lib/profit';
 import { saleItemRevenueSql } from '@/lib/sale-item-revenue';
-import { getTopSellers } from '@/lib/dashboard-top-sellers';
 
 export async function GET(request: NextRequest) {
     try {
@@ -13,7 +12,7 @@ export async function GET(request: NextRequest) {
         // Optional date range filters could be added later, defaulting to "all time" or "recent"
         // For now, let's fetch summary data.
 
-        // 1. Sales Over Time (Last 30 Days)
+        // Sales Over Time moved to /api/reports/sales-over-time (lib/dashboard-sales-over-time.ts).
         //
         // BACK-OFFICE INVOICES are folded in throughout this endpoint. They write
         // sales_invoices only (never sales_transactions), so every POS-based
@@ -40,40 +39,8 @@ export async function GET(request: NextRequest) {
             FROM sale_items si JOIN sales_transactions st ON si.sale_id = st.id
             WHERE ${POS} AND si.quantity < 0 ${dateCond}`;
 
-        // Dates come back as 'YYYY-MM-DD' strings (not Date objects) so the two
-        // sources can be merged by key without timezone drift. The return leg is
-        // dated by when the return happened, so it nets against that day.
-        const salesByDayQuery = `
-            SELECT date, SUM(sales) as sales FROM (
-                SELECT DATE_FORMAT(st.invoice_date, '%Y-%m-%d') as date, st.total as sales
-                FROM sales_transactions st
-                WHERE ${POS} AND st.invoice_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
-                UNION ALL
-                SELECT DATE_FORMAT(si.created_at, '%Y-%m-%d') as date, ${SI_REV} as sales
-                FROM sale_items si JOIN sales_transactions st ON si.sale_id = st.id
-                WHERE ${POS} AND si.quantity < 0 AND DATE(si.created_at) >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
-            ) d
-            GROUP BY date
-        `;
-        const salesByDayPos = await query(salesByDayQuery) as any[];
-        const salesByDayBo = await query(`
-            SELECT DATE_FORMAT(sinv.invoice_date, '%Y-%m-%d') as date, SUM(sinv.total) as sales
-            FROM sales_invoices sinv
-            WHERE ${BO} AND sinv.invoice_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
-            GROUP BY DATE_FORMAT(sinv.invoice_date, '%Y-%m-%d')
-        `) as any[];
-        const dayTotals = new Map<string, number>();
-        for (const r of [...salesByDayPos, ...salesByDayBo]) {
-            dayTotals.set(r.date, (dayTotals.get(r.date) || 0) + parseFloat(r.sales));
-        }
-        const salesByDayData = [...dayTotals.entries()]
-            .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-            .map(([date, sales]) => ({ date, sales }));
-
-        // 2-3. Top Selling Products and Sales by Category, all time. The
-        // dashboard re-reads these for a chosen date range from
-        // /api/reports/top-sellers; both go through lib/dashboard-top-sellers.ts.
-        const { topProducts: topProductsData, salesByCategory: salesByCategoryData } = await getTopSellers();
+        // Top Selling Products, Sales by Category and Sales Over Time each have
+        // their own date-filtered endpoint (/api/reports/top-sellers, /sales-over-time).
 
         // 4. Dashboard Summary Metrics
         // Total Revenue (All time or this month? Dashboard says "Total Revenue", usually implies broad or specific period. Let's do current month for "trends" or all time? 
@@ -169,44 +136,8 @@ export async function GET(request: NextRequest) {
         const bo = (k: string) => parseFloat(boSummary?.[k]) || 0;
 
 
-         // Transform Sales By Day for Chart (Recharts expects specific format)
-        // Every day of the window gets a row, ₱0 when nothing sold. Without this
-        // a day with no sales was simply absent, and the line chart joined the
-        // days either side of it as if trade had carried on through the gap.
-        // The window matches the SQL: DATE_SUB(CURDATE(), INTERVAL 30 DAY)
-        // through today.
-        const byYmd = new Map(salesByDayData.map((r) => [r.date, r.sales]));
-        const formattedSalesByDay: { date: string; fullDate: string; sales: number }[] = [];
-        for (let offset = 30; offset >= 0; offset--) {
-            const d = new Date();
-            d.setHours(0, 0, 0, 0);
-            d.setDate(d.getDate() - offset);
-            const ymd = toLocalYmd(d);
-            formattedSalesByDay.push({
-                date: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-                fullDate: d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }),
-                sales: byYmd.get(ymd) ?? 0,
-            });
-        }
-
-        // Transform Top Products
-        const formattedTopProducts = topProductsData.map((row: any) => ({
-            name: row.name,
-            sales: parseFloat(row.sales)
-        }));
-
-        // Transform Sales By Category
-        // Assign colors dynamically in frontend or here. Frontend has config, so we just send name/value.
-        const formattedSalesByCategory = salesByCategoryData.map((row: any) => ({
-            name: row.name,
-            value: parseFloat(row.value)
-        }));
-
 
         return NextResponse.json({
-            salesByDay: formattedSalesByDay,
-            topProducts: formattedTopProducts,
-            salesByCategory: formattedSalesByCategory,
             summary: {
                 totalRevenueAllTime: parseFloat(summaryData.total_revenue_all_time) + bo('revenue_all_time'),
                 totalRevenueMonth: parseFloat(summaryData.total_revenue_month) + bo('revenue_month'),

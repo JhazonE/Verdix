@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 /**
  * Dashboard Top Selling Products + Sales by Category for a date range.
  *   ?from=YYYY-MM-DD&to=YYYY-MM-DD  — both inclusive, both optional
- *   (neither = all time, the same figures /api/reports/stats returns).
+ *   (neither = all time).
  */
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
