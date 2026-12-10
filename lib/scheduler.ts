@@ -2,7 +2,7 @@ import { toLocalDateTime } from './fiscal-utils';
 import fs from 'fs';
 import path from 'path';
 import cron from 'node-cron';
-import { performBackup, backupDir, findBackupFile } from './backup';
+import { performBackup, backupDir, readSavedSchedule, scheduleFilePath, type BackupSchedule } from './backup';
 import { query } from './mysql';
 import { getExternalApiConfig } from './external-api-config';
 import {
@@ -14,27 +14,13 @@ import {
 import { sendZReadingToStaLucia, loadStaLuciaConfig } from './integrations/sta-lucia/send-z-reading';
 import { sendHourlyStaLuciaSales, HOURLY_TRANSACTION_TYPE } from './integrations/sta-lucia/send-hourly-sales';
 
-export interface BackupSchedule {
-  enabled: boolean;
-  frequency: 'daily' | 'weekly';
-  time: string;
-  dayOfWeek?: number;
-}
+export type { BackupSchedule };
 
-const scheduleFile = () => path.join(backupDir(), 'schedule.json');
 let activeJob: any = null; // Use any or find exact type if import is problematic
 
 export function getSchedule(): BackupSchedule {
-  try {
-    const saved = findBackupFile('schedule.json');
-    if (saved) {
-      const data = fs.readFileSync(saved, 'utf8');
-      return JSON.parse(data);
-    }
-  } catch (error) {
-    console.error('Failed to read backup schedule:', error);
-  }
-  
+  const saved = readSavedSchedule();
+  if (saved) return saved as BackupSchedule;
   return {
     enabled: false,
     frequency: 'daily',
@@ -42,20 +28,15 @@ export function getSchedule(): BackupSchedule {
   };
 }
 
+/** Writes the schedule and restarts the job. Throws when it cannot be written. */
 export function saveSchedule(schedule: BackupSchedule): void {
-  try {
-    const dir = backupDir();
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    fs.writeFileSync(scheduleFile(), JSON.stringify(schedule, null, 2));
-    console.log('Schedule saved:', schedule);
-    
-    // Restart the cron job with the new schedule
-    startScheduledBackup(schedule);
-  } catch (error) {
-    console.error('Failed to save backup schedule:', error);
-  }
+  const file = scheduleFilePath();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(schedule, null, 2));
+  console.log('Schedule saved:', schedule);
+
+  // Restart the cron job with the new schedule
+  startScheduledBackup(schedule);
 }
 
 export function startScheduledBackup(schedule: BackupSchedule): void {
@@ -86,7 +67,7 @@ export function startScheduledBackup(schedule: BackupSchedule): void {
       console.log('--- Executing Scheduled Backup ---');
       try {
         const filename = await performBackup();
-        console.log(`Scheduled backup successful: ${filename}`);
+        console.log(`Scheduled backup successful: ${path.join(backupDir(), filename)}`);
       } catch (error) {
         console.error('Scheduled backup failed:', error);
       }

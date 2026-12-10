@@ -25,6 +25,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // A PNG data URL, or null for the original logo (window icon and splash)
   setAppLogo: (dataUrl) => ipcRenderer.invoke('app-logo:set', dataUrl),
 
+  // A native folder picker. Resolves to the chosen path, or null if cancelled.
+  selectFolder: (defaultPath) => ipcRenderer.invoke('dialog:select-folder', defaultPath),
+
   // Clears the Chromium HTTP/asset cache (does NOT touch the database)
   clearCache: () => ipcRenderer.invoke('cache:clear'),
 

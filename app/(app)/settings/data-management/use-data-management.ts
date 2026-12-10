@@ -83,7 +83,8 @@ export function useDataManagement() {
     try {
       const res = await fetch(getApiUrl('/settings/backup/manual'), { method: 'POST' });
       if (!res.ok) throw new Error(`API error ${res.status}`);
-      toast({ title: 'Backup Created', description: 'Database backup created successfully.' });
+      const data = await res.json().catch(() => ({}));
+      toast({ title: 'Backup Created', description: data.directory ? `Saved to ${data.directory}` : 'Database backup created successfully.' });
       fetchBackups();
     } catch (e: any) { toast({ title: 'Backup Failed', description: e.message || 'Failed to create backup', variant: 'destructive' }); }
     finally { setCreatingBackup(false); }
@@ -93,8 +94,13 @@ export function useDataManagement() {
     setSavingSchedule(true);
     try {
       const res = await fetch(getApiUrl('/settings/backup/schedule'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(schedule) });
-      if (res.ok) toast({ title: 'Schedule Saved', description: 'Backup schedule updated successfully.' });
-      else toast({ title: 'Error', description: 'Failed to save schedule', variant: 'destructive' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast({ title: 'Schedule Saved', description: data.effectiveDirectory ? `Backups will be saved to ${data.effectiveDirectory}` : 'Backup schedule updated successfully.' });
+        fetchSchedule();
+        fetchBackups();
+      }
+      else toast({ title: 'Error', description: data.error || 'Failed to save schedule', variant: 'destructive' });
     } catch { toast({ title: 'Error', description: 'Network error', variant: 'destructive' }); }
     finally { setSavingSchedule(false); }
   };

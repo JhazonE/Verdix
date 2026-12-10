@@ -9,17 +9,101 @@ export interface BackupFile {
   created: string;
 }
 
-/** Where new back-ups and the schedule are written. */
-export function backupDir(): string {
+export interface BackupSchedule {
+  enabled: boolean;
+  frequency: 'daily' | 'weekly';
+  time: string;
+  dayOfWeek?: number;
+  /** The folder back-ups are written to, chosen in Settings. Absent or blank: the default. */
+  directory?: string;
+}
+
+const SCHEDULE_FILE = 'schedule.json';
+
+/** The folder back-ups go to when none is chosen. The schedule itself always lives here. */
+export function defaultBackupDir(): string {
   return dataDir('backups', process.env.VERDIX_BACKUP_DIR);
 }
 
-/** The new folder first, then beside the server, where older versions wrote. */
-function readableDirs(): string[] {
-  return [...new Set([backupDir(), path.join(process.cwd(), 'backups')])];
+/** Where older versions kept back-ups and the schedule: beside the server. */
+function legacyBackupDir(): string {
+  return path.join(process.cwd(), 'backups');
 }
 
-/** The full path of a back-up (or other file in the back-up folders), if there is one. */
+/** Where the schedule is written. Fixed, so a chosen folder can always be found again. */
+export function scheduleFilePath(): string {
+  return path.join(defaultBackupDir(), SCHEDULE_FILE);
+}
+
+/** The saved schedule as written, or null when there is none or it cannot be read. */
+export function readSavedSchedule(): Partial<BackupSchedule> | null {
+  for (const dir of new Set([defaultBackupDir(), legacyBackupDir()])) {
+    const file = path.join(dir, SCHEDULE_FILE);
+    if (!fs.existsSync(file)) continue;
+    try {
+      return JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch (error) {
+      console.error('Failed to read backup schedule:', error);
+      return null;
+    }
+  }
+  return null;
+}
+
+/** The chosen folder, or the default when none is chosen. */
+export function resolveBackupDir(chosen: string | undefined | null, fallback: string): string {
+  const trimmed = (chosen ?? '').trim();
+  return trimmed ? path.resolve(trimmed) : fallback;
+}
+
+/** Where new back-ups are written: the folder chosen in Settings, else the default. */
+export function backupDir(): string {
+  return resolveBackupDir(readSavedSchedule()?.directory, defaultBackupDir());
+}
+
+/**
+ * Checks that back-ups can be written to `dir`, creating it if it is missing.
+ * Returns why not, or null when it is usable. The check writes and removes a
+ * small file, since a folder can exist and still refuse writes (a read-only
+ * share, a USB stick with its lock switch on, Program Files).
+ */
+export function checkBackupDir(dir: string): string | null {
+  if (!path.isAbsolute(dir)) return 'Enter a full folder path, such as D:\\Backups\\Verdix.';
+  if (fs.existsSync(dir) && !fs.statSync(dir).isDirectory()) return 'That path is a file, not a folder.';
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+  } catch (error: any) {
+    return `The folder cannot be created: ${describeFsError(error)}`;
+  }
+  const probe = path.join(dir, `.verdix-write-test-${process.pid}-${Date.now()}`);
+  try {
+    fs.writeFileSync(probe, 'ok');
+    fs.rmSync(probe, { force: true });
+  } catch (error: any) {
+    return `Backups cannot be saved in that folder: ${describeFsError(error)}`;
+  }
+  return null;
+}
+
+function describeFsError(error: any): string {
+  switch (error?.code) {
+    case 'ENOENT': return 'the drive or network location does not exist or is not connected.';
+    case 'EACCES':
+    case 'EPERM': return 'Windows does not allow this program to write there.';
+    case 'EROFS': return 'the drive is read-only.';
+    case 'ENOSPC': return 'the drive is full.';
+    case 'EEXIST':
+    case 'ENOTDIR': return 'part of that path is a file, not a folder.';
+    default: return String(error?.code || error?.message || error);
+  }
+}
+
+/** The chosen folder first, then the default and the old one, so earlier back-ups stay listed. */
+function readableDirs(): string[] {
+  return [...new Set([backupDir(), defaultBackupDir(), legacyBackupDir()])];
+}
+
+/** The full path of a back-up, if there is one. */
 export function findBackupFile(filename: string): string | null {
   const name = path.basename(filename);
   for (const dir of readableDirs()) {
@@ -40,6 +124,27 @@ export function getBackupFiles(): BackupFile[] {
     }
   }
   return [...found.values()].sort((a, b) => new Date(b.created).getTime() - new Date(a.created).getTime());
+}
+
+/**
+ * mysqldump ends every dump it finishes with this line. A dump cut short (the
+ * disk filled, the connection dropped mid-table) can still exit cleanly on
+ * some failures, so the line is what proves the file is whole.
+ */
+const DUMP_COMPLETE = '-- Dump completed';
+
+export function isCompleteDump(file: string): boolean {
+  const { size } = fs.statSync(file);
+  if (size === 0) return false;
+  const tailLength = Math.min(size, 512);
+  const buffer = Buffer.alloc(tailLength);
+  const fd = fs.openSync(file, 'r');
+  try {
+    fs.readSync(fd, buffer, 0, tailLength, size - tailLength);
+  } finally {
+    fs.closeSync(fd);
+  }
+  return buffer.toString('utf8').includes(DUMP_COMPLETE);
 }
 
 function connection() {
@@ -84,8 +189,21 @@ export async function performBackup(): Promise<string> {
   const partial = `${filePath}.partial`;
 
   try {
-    // Note: --column-statistics=0 avoids issues with some MySQL versions
-    await runMysqlTool('mysqldump', [...args, '--column-statistics=0', `--result-file=${partial}`, database], env);
+    await runMysqlTool('mysqldump', [
+      ...args,
+      // Avoids issues with some MySQL versions.
+      '--column-statistics=0',
+      // One consistent snapshot of every table, read without locking them, so
+      // the tills keep selling while it runs and no sale is half in the file
+      // (its sale row in, its items out). Every table is InnoDB.
+      '--single-transaction',
+      // Without this a server with GTIDs on writes a SET @@GLOBAL.GTID_PURGED
+      // that refuses to restore into any server that has run a transaction.
+      '--set-gtid-purged=OFF',
+      `--result-file=${partial}`,
+      database,
+    ], env);
+    if (!isCompleteDump(partial)) throw new Error('mysqldump finished but the file has no "Dump completed" line');
     fs.renameSync(partial, filePath);
     return filename;
   } catch (error) {

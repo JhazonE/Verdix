@@ -40,6 +40,7 @@ import './audit-changes.test';
 import './audit-actor.test';
 import './adjustment-slips.test';
 import './data-dirs.test';
+import './backup-dir.test';
 import './product-type.test';
 import './manual-screens.test';
 import './manual-overlay.test';

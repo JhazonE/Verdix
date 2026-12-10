@@ -473,6 +473,20 @@ ipcMain.handle('window:close-customer-display', () => {
   return { success: true };
 });
 
+// Back-up folder picker. This window always talks to the server on this same
+// machine (SERVER_ORIGIN is localhost), so a folder picked here is one that
+// server can write to.
+ipcMain.handle('dialog:select-folder', async (event, defaultPath) => {
+  const { dialog } = require('electron');
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const result = await dialog.showOpenDialog(win, {
+    title: 'Choose backup folder',
+    defaultPath: typeof defaultPath === 'string' && defaultPath ? defaultPath : undefined,
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
+});
+
 // Cache IPC Handler — clears the Chromium HTTP/asset cache only.
 // This does NOT touch the MySQL database or localStorage (handled in the renderer).
 ipcMain.handle('cache:clear', async (event) => {
