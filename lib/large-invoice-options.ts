@@ -25,14 +25,14 @@ export const LARGE_INVOICE_PAPER_SIZES = {
     // can draw the invoice where it really prints and hide what the head cannot
     // reach. Measured on an Epson LX-310 against the tractor holes (Dec 2026);
     // approximate, since it moves with where the tractors are set.
-    tractorStrips: true, printerOriginIn: 0.3, printableWidthIn: 8 as number | null,
+    printerOriginIn: 0.3, printableWidthIn: 8 as number | null,
   },
   // Plain Letter cut sheet, 8.5 × 11in: 0.25in each side leaves an 8in body.
   // A page printer prints where the page says, so the preview takes it as is.
   letter: {
     label: 'Letter (8.5 × 11in)', page: 'letter', pageWidthIn: 8.5, pageHeightIn: 11,
     marginY: '0.25in', marginTopIn: 0.25, defaultLeftIn: 0.25, defaultRightIn: 0.25,
-    tractorStrips: false, printerOriginIn: 0, printableWidthIn: null as number | null,
+    printerOriginIn: 0, printableWidthIn: null as number | null,
   },
 } as const;
 
@@ -77,7 +77,6 @@ export interface LargeInvoiceLayout {
   pageHeightIn: number;
   marginTopIn: number;
   /** Preview only: see LARGE_INVOICE_PAPER_SIZES. */
-  tractorStrips: boolean;
   printerOriginIn: number;
   printableWidthIn: number | null;
   /** The @page rule for react-to-print's pageStyle. */
@@ -112,7 +111,6 @@ export function largeInvoiceLayout(settings: {
     pageWidthIn: paper.pageWidthIn,
     pageHeightIn: paper.pageHeightIn,
     marginTopIn: paper.marginTopIn,
-    tractorStrips: paper.tractorStrips,
     printerOriginIn: paper.printerOriginIn,
     printableWidthIn: paper.printableWidthIn,
     pageRule: `@page { size: ${paper.page}; margin: ${paper.marginY} ${rightIn}in ${paper.marginY} ${left}in; }`,

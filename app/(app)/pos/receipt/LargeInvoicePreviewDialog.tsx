@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useReactToPrint } from 'react-to-print';
 import { AlertTriangle, CheckCircle2, FileText, Loader2, Printer, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -48,19 +48,6 @@ type PrintState =
     | { kind: 'waiting'; jobId: number; printer: string; message: string; warn: boolean }
     | { kind: 'done' }
     | { kind: 'failed'; message: string };
-
-// A pinfeed tractor strip: 0.5in wide, 5/32in holes every 0.5in centred 0.25in
-// from the paper's edge, and the strip's tear line on its inner side.
-const tractorStrip = (side: 'left' | 'right'): CSSProperties => ({
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    [side]: 0,
-    width: '0.5in',
-    backgroundImage: 'radial-gradient(circle at 0.25in 0.25in, #d4d4d8 0.075in, transparent 0.08in)',
-    backgroundSize: '0.5in 0.5in',
-    [side === 'left' ? 'borderRight' : 'borderLeft']: '1px dashed #d4d4d8',
-});
 
 // Shared by checkout (TenderDialog) and the Recent Sales reprint so the two
 // can never drift apart in layout or page setup.
@@ -374,18 +361,6 @@ export function LargeInvoicePreviewDialog({
                                     </div>
                                 </div>
                             ))}
-
-                            {/* Drawn after the invoice so they sit on top of it: the
-                                printer starts inside the left strip, and a hole is a
-                                hole whatever the invoice's white background says. The
-                                text itself starts past the strip, so nothing readable
-                                is covered. */}
-                            {layout.tractorStrips && (
-                                <>
-                                    <div style={tractorStrip('left')} />
-                                    <div style={tractorStrip('right')} />
-                                </>
-                            )}
 
                             {/* Where one form ends and the next begins. */}
                             {Array.from({ length: pages - 1 }, (_, i) => (
