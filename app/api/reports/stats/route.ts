@@ -222,12 +222,24 @@ export async function GET(request: NextRequest) {
 
 
          // Transform Sales By Day for Chart (Recharts expects specific format)
-        const formattedSalesByDay = salesByDayData.map((row: any) => ({
-            // 'YYYY-MM-DD' parsed at LOCAL midnight; a bare date string would be
-            // read as UTC and could label the day before in a negative-offset zone.
-            date: new Date(`${row.date}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-            sales: parseFloat(row.sales)
-        }));
+        // Every day of the window gets a row, ₱0 when nothing sold. Without this
+        // a day with no sales was simply absent, and the line chart joined the
+        // days either side of it as if trade had carried on through the gap.
+        // The window matches the SQL: DATE_SUB(CURDATE(), INTERVAL 30 DAY)
+        // through today.
+        const byYmd = new Map(salesByDayData.map((r) => [r.date, r.sales]));
+        const formattedSalesByDay: { date: string; fullDate: string; sales: number }[] = [];
+        for (let offset = 30; offset >= 0; offset--) {
+            const d = new Date();
+            d.setHours(0, 0, 0, 0);
+            d.setDate(d.getDate() - offset);
+            const ymd = toLocalYmd(d);
+            formattedSalesByDay.push({
+                date: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+                fullDate: d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }),
+                sales: byYmd.get(ymd) ?? 0,
+            });
+        }
 
         // Transform Top Products
         const formattedTopProducts = topProductsData.map((row: any) => ({
