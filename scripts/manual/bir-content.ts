@@ -133,6 +133,12 @@ export const SYSTEM_DESCRIPTION: ManualDocument = {
           ],
         },
         {
+          heading: 'Other charges',
+          blocks: [
+            { kind: 'para', text: 'The POS selling screen does not add packaging, delivery, service or other charges: the amount of a sale is the total of its item lines, less discounts. A back-office sales invoice may bill a delivery cost; it is saved as a separate "Shipping Fee" line of the invoice and is not VAT-able.' },
+          ],
+        },
+        {
           heading: 'Statutory discounts',
           blocks: [
             { kind: 'para', text: 'For Senior Citizen, Persons with Disability and Solo Parent discounts on a VAT-able item, the VAT is first removed from the selling price and the discount rate is applied to the VAT-exclusive amount. Example at 20%: a 112.00 item becomes 100.00 without VAT, less 20.00 discount, for 80.00 payable. The VAT removed and the discount are recorded and reported separately.' },
@@ -190,7 +196,7 @@ export const SYSTEM_DESCRIPTION: ManualDocument = {
         {
           heading: 'Back-up and recovery',
           blocks: [
-            { kind: 'para', text: 'The database can be backed up manually or on a daily or weekly schedule and restored from the same screen. The procedures are in the separate document "Back-up Procedure and Disaster Recovery Plan".' },
+            { kind: 'para', text: 'The database can be backed up manually or on a daily or weekly schedule, to a folder chosen by the administrator (for example an external drive or a network folder), and restored from the same screen. A back-up is a consistent copy taken while selling continues, and a back-up that did not finish is discarded rather than listed. The procedures are in the separate document "Back-up Procedure and Disaster Recovery Plan".' },
           ],
         },
       ],
@@ -231,7 +237,8 @@ export const BACKUP_AND_RECOVERY: ManualDocument = {
               headers: ['Item', 'Location on the computer holding the database', 'In the database back-up?'],
               rows: [
                 ['Database (sales, invoices, readings, stock, users, activity log, settings)', 'C:\\ProgramData\\Verdix\\mysql-data', 'Yes'],
-                ['Database back-up files and schedule', 'C:\\ProgramData\\Verdix\\backups', 'This is the back-up'],
+                ['Database back-up files', 'The folder set as "Backup Folder" (default C:\\ProgramData\\Verdix\\backups)', 'This is the back-up'],
+                ['Back-up schedule (schedule.json)', 'C:\\ProgramData\\Verdix\\backups, whichever Backup Folder is chosen', 'No — set again after a restore on a new computer'],
                 ['E-journal text files', 'C:\\ProgramData\\Verdix\\EJournals', 'No — copy the folder'],
                 ['Licence file', 'C:\\ProgramData\\Verdix\\license.dat', 'No — reissued for a new computer'],
                 ['Connection settings', 'C:\\Program Files\\Vendix\\.env', 'No — copy the file'],
@@ -255,10 +262,13 @@ export const BACKUP_AND_RECOVERY: ManualDocument = {
               items: [
                 'Sign in to the back office and open Settings → Data Management → "Backup & Restore".',
                 'Switch on "Enable Scheduled Backups", choose Daily (or Weekly), and set a time at which the computer is always on.',
-                'Save the schedule. The next day, check that a new file appears under "Recent Backups" and that its size is not zero.',
+                'Under "Backup Folder", click Browse and choose where back-ups are saved — preferably an external drive or a network folder, so that every back-up is already off the computer. Leave it blank to use C:\\ProgramData\\Verdix\\backups.',
+                'Click "Save Schedule". The folder is created if it does not exist, and the schedule is refused with a message if the folder cannot be written to.',
+                'The next day, check that a new file appears under "Recent Backups" and that its size is not zero.',
               ],
             },
-            { kind: 'note', variant: 'warning', text: 'A scheduled back-up runs only while the computer and the Vendix server are running. A missed time is not made up later. A failed scheduled back-up does not warn on screen, so the list must be checked.' },
+            { kind: 'para', text: 'Back-ups may be made while the store is selling: each is a consistent copy of the database at one moment. A back-up that does not finish is discarded, so every file under "Recent Backups" is complete.' },
+            { kind: 'note', variant: 'warning', text: 'A scheduled back-up runs only while the computer and the Vendix server are running, and only if the Backup Folder is reachable at that time (the external drive plugged in, the network folder online). A missed time is not made up later. A failed scheduled back-up does not warn on screen, so the list must be checked.' },
           ],
         },
         {
@@ -269,7 +279,7 @@ export const BACKUP_AND_RECOVERY: ManualDocument = {
               items: [
                 'After the Z-Reading, open Settings → Data Management → "Backup & Restore".',
                 'Click "Create Backup Now" and wait for the new file to appear under "Recent Backups".',
-                'Download the file, or copy it from C:\\ProgramData\\Verdix\\backups, to an external drive or other storage that is not this computer.',
+                'If the Backup Folder is on this computer, download the file, or copy it from the Backup Folder, to an external drive or other storage that is not this computer.',
                 'Copy the day\'s folder from C:\\ProgramData\\Verdix\\EJournals to the same storage.',
               ],
             },
@@ -325,7 +335,7 @@ export const BACKUP_AND_RECOVERY: ManualDocument = {
               items: [
                 'Write down the last SI and MC numbers actually printed and the last Z counter of each terminal, from the printed documents or e-journal files.',
                 'Make a back-up of the current state if the database still answers.',
-                'If the file to restore is on external storage, copy it into C:\\ProgramData\\Verdix\\backups.',
+                'If the file to restore is not listed under "Recent Backups", copy it into the Backup Folder (or C:\\ProgramData\\Verdix\\backups). The list shows the files in the Backup Folder, in C:\\ProgramData\\Verdix\\backups and in the folder used by earlier versions.',
                 'Open Settings → Data Management → "Backup & Restore" and click the restore icon beside the file.',
                 'Type RESTORE and click "Confirm Restore". Wait for the success message.',
                 'If the file was made by an older version of the software, run run_update.bat in C:\\Program Files\\Vendix as administrator.',
@@ -358,7 +368,7 @@ export const BACKUP_AND_RECOVERY: ManualDocument = {
               items: [
                 'Install Vendix POS of the same or a newer version on the replacement computer.',
                 'Activate it. The licence is bound to the computer, so ask the supplier for a licence for the new machine.',
-                'Copy the latest back-up file into C:\\ProgramData\\Verdix\\backups and follow "Restoring a back-up".',
+                'Copy the latest back-up file into C:\\ProgramData\\Verdix\\backups and follow "Restoring a back-up". Afterwards set the Backup Folder and schedule again under Settings → Data Management → "Backup & Restore".',
                 'Copy the saved e-journal folders into C:\\ProgramData\\Verdix\\EJournals.',
                 'Check the terminal\'s MIN, serial number and permit details under Settings → POS Terminals. Ask the accountant what BIR registration or permit update a replaced machine requires before selling.',
                 'On other terminals, set the connection to the new database computer.',
