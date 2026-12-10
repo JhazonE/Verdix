@@ -31,8 +31,14 @@ for (const rel of ['app/api/reports/fiscal-year/route.ts', 'app/api/reports/stat
 }
 
 // 3. Stats revenue is net of returns (negative sale_items lines).
+// Stats now takes its revenue from the dashboard's shared summary, so the
+// return-netting is asserted where the SQL lives.
 const stats = stripComments(read('app/api/reports/stats/route.ts'));
-assert.ok(/si\.quantity < 0/.test(stats), 'stats must net returns out of revenue');
-assert.ok(!stats.includes('toISOString().split'), 'month start must be a local date');
+assert.ok(stats.includes('getSalesSummary('), 'stats revenue must come from the shared dashboard summary');
+assert.ok(!stats.includes('toISOString().split'), 'dates must be local dates');
+const dashSummary = stripComments(read('lib/dashboard-sales-summary.ts'));
+assert.ok(/si\.quantity < 0/.test(dashSummary), 'dashboard summary must net returns out of revenue');
+assert.ok(dashSummary.includes('posSaleSql('), 'dashboard summary must use posSaleSql');
+assert.ok(dashSummary.includes('backofficeInvoiceSql('), 'dashboard summary must include back-office invoices');
 
 console.log('✓ pos-sale-predicate: Fiscal Year + Stats count Charge sales, drop training, net returns');
