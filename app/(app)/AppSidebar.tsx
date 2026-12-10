@@ -86,8 +86,14 @@ export function AppSidebar({
   const isSuppliersPage = pathname.startsWith('/suppliers');
   const isPurchasesPage = pathname.startsWith('/purchases');
 
-  const hasOperations = hasPermission('manage_inventory') || hasPermission('view_sales') ||
-    hasPermission('manage_customers') || hasPermission('manage_purchases') || hasPermission('manage_suppliers');
+  // A section whose pages are all switched off (Developer Options) is not shown,
+  // or it would be a heading that opens onto nothing.
+  const hasOperations =
+    (hasPermission('manage_inventory') && inventoryNavItems.length > 0) ||
+    (hasPermission('view_sales') && salesNavItems.length > 0) ||
+    (hasPermission('manage_customers') && customerNavItems.length > 0) ||
+    (hasPermission('manage_purchases') && purchasesNavItems.length > 0) ||
+    (hasPermission('manage_suppliers') && suppliersNavItems.length > 0);
 
   const { state: sidebarState, setOpen } = useSidebar();
   const isCollapsed = sidebarState === 'collapsed';
@@ -296,6 +302,7 @@ type SectionProps = {
 };
 
 function CollapsibleNavSection({ label, icon: Icon, isActive, items, pathname }: SectionProps) {
+  if (items.length === 0) return null;
   return (
     <SidebarMenuItem>
       <Collapsible defaultOpen={isActive} className="group/collapsible group-data-[collapsible=icon]:items-center">
