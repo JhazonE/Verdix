@@ -45,7 +45,7 @@ export const SCREENS: Screen[] = [
   { slug: 'pos-invoice-buyer', route: '/pos', title: 'Invoice buyer details at payment', auth: 'pos',
     setup: 'posTenderBuyer' },
 
-  // Ch.9 Settings: BIR, back-up and audit trail
+  // Ch.8 Settings: BIR, back-up and audit trail
   { slug: 'settings-bir', route: '/settings/pos-setup', title: 'The BIR tab of POS Setup', auth: 'admin',
     setup: 'posSetupBirTab' },
   { slug: 'settings-backup', route: '/settings/data-management', title: 'Back-up and restore', auth: 'admin',
@@ -65,14 +65,8 @@ export const SCREENS: Screen[] = [
   { slug: 'inventory-history', route: '/inventory/history', title: 'Adjustment history', auth: 'admin' },
   { slug: 'inventory-movement', route: '/inventory/movement', title: 'Stock movement', auth: 'admin' },
 
-  // Ch.5 Purchasing & Suppliers
-  { slug: 'purchases', route: '/purchases', title: 'Purchase orders', auth: 'admin' },
-  { slug: 'purchases-bad-orders', route: '/purchases/bad-orders', title: 'Bad orders', auth: 'admin' },
-  { slug: 'suppliers-list', route: '/suppliers/list', title: 'Supplier list', auth: 'admin' },
-  { slug: 'suppliers-balance', route: '/suppliers/balance', title: 'Balance to supplier', auth: 'admin' },
-  { slug: 'suppliers-payment', route: '/suppliers/payment', title: 'Supplier payments', auth: 'admin' },
 
-  // Ch.6 Customers
+  // Ch.5 Customers
   { slug: 'customer-list', route: '/customer', title: 'Customer list', auth: 'admin' },
   { slug: 'customer-payment', route: '/customer/payment', title: 'Customer payment', auth: 'admin' },
   { slug: 'customer-balances', route: '/customer/balances', title: 'Customer balances', auth: 'admin' },
@@ -82,11 +76,11 @@ export const SCREENS: Screen[] = [
   // membership dialog opens from the POS Customer panel rather than a back-
   // office page.
 
-  // Ch.7 Approvals
+  // Ch.6 Approvals
   { slug: 'approvals', route: '/approvals', title: 'Approvals board', auth: 'admin' },
   { slug: 'approvals-settings', route: '/approvals/settings', title: 'Workflow settings', auth: 'admin' },
 
-  // Ch.8 Reports
+  // Ch.7 Reports
   { slug: 'reports-hub', route: '/reports', title: 'The reports hub', auth: 'admin' },
   { slug: 'reports-sales-summary', route: '/reports/sales/summary', title: 'Sales summary report', auth: 'admin' },
   { slug: 'reports-low-stock', route: '/reports/low-stock', title: 'Low stock report', auth: 'admin' },
@@ -95,7 +89,7 @@ export const SCREENS: Screen[] = [
   // Excel button that this figure is illustrating.
   { slug: 'reports-excel-export', route: '/reports/low-stock', title: 'Report search and Excel export', auth: 'admin' },
 
-  // Ch.9 Settings & Users
+  // Ch.8 Settings & Users
   { slug: 'settings', route: '/settings', title: 'Settings', auth: 'admin' },
   { slug: 'settings-pos-setup', route: '/settings/pos-setup', title: 'POS setup', auth: 'admin' },
   { slug: 'settings-membership', route: '/settings/pos-setup', title: 'Membership fee setup', auth: 'admin', setup: 'posSetupGeneralTab' },

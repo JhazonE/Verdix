@@ -192,6 +192,24 @@ const SETUPS: Record<string, (page: Page) => Promise<void>> = {
   },
 
   async dataBackupTab(page) {
+    // The folders and files shown come from the machine running the server,
+    // which for a capture is a developer's checkout. Serve the setup the
+    // manual recommends instead: an installed copy saving to an external drive.
+    await page.route('**/api/settings/backup/schedule', (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({ json: {
+            enabled: true, frequency: 'daily', time: '21:00',
+            directory: 'E:\\VendixBackups',
+            defaultDirectory: 'C:\\ProgramData\\Verdix\\backups',
+            effectiveDirectory: 'E:\\VendixBackups',
+          } })
+        : route.continue());
+    await page.route('**/api/settings/backup/files', (route) =>
+      route.fulfill({ json: [
+        { name: 'backup-verdix-2026-01-15T13-00-00-000Z.sql', size: 1_572_864, created: '2026-01-15T13:00:00.000Z' },
+        { name: 'backup-verdix-2026-01-14T13-00-00-000Z.sql', size: 1_548_288, created: '2026-01-14T13:00:00.000Z' },
+      ] }));
+    await page.reload();
     await page.getByRole('tab', { name: /backup & restore/i }).click();
     await page.getByText(/automatic backup schedule/i).waitFor({ timeout: 10_000 });
   },

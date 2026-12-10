@@ -86,7 +86,7 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'para',
-            text: 'The back office is where managers and admin staff manage products, inventory, purchases, suppliers, customers, reports, and settings. Cashiers who only work the counter do not need this login — see Chapter 2 for the separate cashier login screen at the POS terminal.',
+            text: 'The back office is where managers and admin staff manage products, inventory, customers, reports, and settings. Cashiers who only work the counter do not need this login — see Chapter 2 for the separate cashier login screen at the POS terminal.',
           },
           {
             kind: 'steps',
@@ -112,7 +112,7 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'para',
-            text: 'After signing in as an admin or manager, you land on the Dashboard. It shows a quick snapshot of the business: sales charts, top-selling products, sales by category, and a supplier delivery schedule. Use the sidebar on the left to move to any other part of the system — Products, Inventory, Purchases, Suppliers, Customers, Approvals, Reports, User Management, and Settings all live there.',
+            text: 'After signing in as an admin or manager, you land on the Dashboard. It shows a quick snapshot of the business: sales charts, top-selling products, and sales by category. Use the sidebar on the left to move to any other part of the system — Products, Inventory, Customers, Approvals, Reports, User Management, and Settings all live there.',
           },
           { kind: 'figure', slug: 'dashboard' },
           {
@@ -392,7 +392,7 @@ export const CHAPTERS: Chapter[] = [
           {
             kind: 'note',
             variant: 'tip',
-            text: 'Both the confirmation box and the lockout can be switched off by an admin in Settings → POS Setup → Confirmations. Leave them on unless you have a specific reason not to — see Chapter 9 for the compliance warning that goes with turning the lockout off.',
+            text: 'Both the confirmation box and the lockout can be switched off by an admin in Settings → POS Setup → Confirmations. Leave them on unless you have a specific reason not to — see Chapter 8 for the compliance warning that goes with turning the lockout off.',
           },
         ],
       },
@@ -491,7 +491,7 @@ export const CHAPTERS: Chapter[] = [
           {
             kind: 'note',
             variant: 'warning',
-            text: 'If your store has "Bulk Price Update Approval" switched on in Settings, the change does not take effect straight away — it goes to the Approvals board for a second person to review first (see Chapter 7). Until it is approved, the products keep their old prices.',
+            text: 'If your store has "Bulk Price Update Approval" switched on in Settings, the change does not take effect straight away — it goes to the Approvals board for a second person to review first (see Chapter 6). Until it is approved, the products keep their old prices.',
           },
         ],
       },
@@ -617,7 +617,7 @@ export const CHAPTERS: Chapter[] = [
               'Go to Inventory → Stock Counts.',
               'Start a new count for the products or warehouse you want to check.',
               'Walk the floor and enter the physical quantity counted for each product.',
-              'Submit the count. Any variance between the counted quantity and the system quantity is recorded and, depending on your store\'s settings, may need approval before the stock is corrected (see Chapter 7 — Approvals).',
+              'Submit the count. Any variance between the counted quantity and the system quantity is recorded and, depending on your store\'s settings, may need approval before the stock is corrected (see Chapter 6 — Approvals).',
             ],
           },
           {
@@ -660,7 +660,7 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'para',
-            text: 'Every stock change in Vendix — a sale, a purchase received, a transfer, an adjustment, or a repackaging — writes a record so it can be traced later. The "Stock Movement" page lists these movements per product with the date, type (sale, purchase, transfer, and so on), and quantity change. The "Adjustment History" page focuses specifically on manual stock adjustments, showing the reason for each one and whether it is still pending approval.',
+            text: 'Every stock change in Vendix — a sale, stock received, a transfer, an adjustment, or a repackaging — writes a record so it can be traced later. The "Stock Movement" page lists these movements per product with the date, type (sale, transfer, adjustment, and so on), and quantity change. The "Adjustment History" page focuses specifically on manual stock adjustments, showing the reason for each one and whether it is still pending approval.',
           },
           { kind: 'figure', slug: 'inventory-movement' },
           { kind: 'figure', slug: 'inventory-history' },
@@ -674,147 +674,10 @@ export const CHAPTERS: Chapter[] = [
   },
 
   // ────────────────────────────────────────────────────────────────────
-  // Chapter 5 — Purchasing & Suppliers
+  // Chapter 5 — Customers
   // ────────────────────────────────────────────────────────────────────
   {
     number: 5,
-    title: 'Purchasing & Suppliers',
-    intro:
-      'This chapter covers ordering stock from suppliers, receiving deliveries, recording damaged or defective goods, and tracking what your store owes each supplier and when payments are made.',
-    sections: [
-      {
-        heading: 'Creating a purchase order',
-        blocks: [
-          {
-            kind: 'para',
-            text: 'A purchase order (PO) records what you are ordering from a supplier, at what cost, before the goods arrive.',
-          },
-          {
-            kind: 'steps',
-            items: [
-              'Go to Purchases.',
-              'Click "Add New Purchase Order".',
-              'Choose the supplier and add each product with the quantity and cost being ordered.',
-              'Save the order — it appears in the purchase orders table with a status of pending delivery.',
-            ],
-          },
-          { kind: 'figure', slug: 'purchases' },
-          {
-            kind: 'para',
-            text: 'Once goods arrive, open the order and use the receive action to record the delivery. This updates stock levels through the FIFO batch system — new stock is added as a new cost batch, and future sales will still deplete the oldest batch first before touching this new stock.',
-          },
-        ],
-      },
-      {
-        heading: 'How receiving a delivery changes cost and retail price',
-        blocks: [
-          {
-            kind: 'para',
-            text: 'When you receive a delivery, Vendix does not simply overwrite the product\'s cost and retail price with whatever is on the new purchase order. It follows one simple rule, which applies to the cost and the retail price separately: the higher value always wins.',
-          },
-          {
-            kind: 'para',
-            text: 'In other words, a delivery can raise a product\'s cost and retail price, but it can never lower them. If your supplier charges more this time, the product takes the new, higher cost and retail price. If your supplier charges less this time, the product keeps the older, higher figures it already had.',
-          },
-          {
-            kind: 'table',
-            headers: ['What happened on the new delivery', 'What the product ends up with'],
-            rows: [
-              ['New cost is HIGHER than the current cost', 'The product takes the new, higher cost.'],
-              ['New cost is LOWER than the current cost', 'The product keeps its existing, higher cost. The new lower cost is ignored.'],
-              ['New retail price is HIGHER than the current retail price', 'The product takes the new, higher retail price.'],
-              ['New retail price is LOWER than the current retail price', 'The product keeps its existing, higher retail price.'],
-              ['The retail price is left blank on the purchase order', 'The product keeps its existing retail price — a blank price never lowers it.'],
-            ],
-          },
-          {
-            kind: 'para',
-            text: 'Here is a worked example. A product currently has a cost of 100 pesos and a retail price of 130 pesos. A delivery arrives where the same product cost 120 pesos, so the cost rises to 120 and, if the purchase order also carries a higher retail price, the retail price rises with it. On the next delivery the supplier charges only 90 pesos. Because 90 is lower than 120, the product keeps its cost of 120 — the cheaper price does not pull it back down.',
-          },
-          {
-            kind: 'para',
-            text: 'The cost being compared is the landed cost, not just the price on the supplier\'s invoice. Landed cost is the item cost plus that item\'s share of the shipping fee entered on the purchase order. So a delivery with a large shipping fee can raise a product\'s cost even when the supplier\'s unit price has not changed.',
-          },
-          {
-            kind: 'note',
-            variant: 'tip',
-            text: 'Tip: This rule protects your selling price from dropping by accident when a supplier happens to give you one cheap delivery. If you genuinely want a product to cost or sell for less, change it yourself on the Products page — receiving a cheaper delivery alone will not do it.',
-          },
-          {
-            kind: 'note',
-            variant: 'warning',
-            text: 'Warning: Your profit reports are not distorted by this rule. Each delivery is still stored as its own FIFO cost batch at the real price you actually paid, so batch and profit-margin reports show true costs. The highest-wins rule only affects the single headline cost and retail price shown on the product record.',
-          },
-        ],
-      },
-      {
-        heading: 'Recording a bad order',
-        blocks: [
-          {
-            kind: 'para',
-            text: 'If goods arrive damaged, expired, or otherwise unusable, record them as a bad order rather than adjusting stock directly. This keeps a clear record for supplier claims and credits.',
-          },
-          {
-            kind: 'steps',
-            items: [
-              'Go to Purchases → Bad Orders.',
-              'Click the button to record a new bad order.',
-              'Select the supplier and purchase order the damaged goods came from, and list the affected items and quantities.',
-              'Submit the report — it starts with "Reported" status and moves through "Return Requested", "Replaced", "Credited", or "Resolved" as it is worked through with the supplier.',
-            ],
-          },
-          { kind: 'figure', slug: 'purchases-bad-orders' },
-        ],
-      },
-      {
-        heading: 'Managing suppliers',
-        blocks: [
-          {
-            kind: 'para',
-            text: 'The Supplier List holds every supplier\'s contact details, address, and payment terms.',
-          },
-          {
-            kind: 'steps',
-            items: [
-              'Go to Suppliers → Supplier List.',
-              'Click "Add Supplier" to create a new one, filling in its name, contact number, address, and payment terms.',
-              'Click a supplier row to edit its details, or use the "Export as CSV" or "Export as PDF" buttons to download the list.',
-            ],
-          },
-          { kind: 'figure', slug: 'suppliers-list' },
-        ],
-      },
-      {
-        heading: 'Balance to supplier and payments',
-        blocks: [
-          {
-            kind: 'para',
-            text: 'The "Balance to Supplier" page shows how much your store currently owes each supplier, including overdue amounts, so you know who needs to be paid first.',
-          },
-          {
-            kind: 'steps',
-            items: [
-              'Go to Suppliers → Balance to Supplier to see the summary of what is owed.',
-              'Click into a supplier\'s row to view their transaction history, or use the "Make Payment" action to record a payment against their balance.',
-              'For paying several suppliers at once, use the bulk payment option after selecting multiple suppliers in the table.',
-            ],
-          },
-          { kind: 'figure', slug: 'suppliers-balance' },
-          {
-            kind: 'para',
-            text: 'Every payment you record here shows up under Suppliers → Payment Suppliers, which is a running log of all supplier payments made, searchable by date range and payment method.',
-          },
-          { kind: 'figure', slug: 'suppliers-payment' },
-        ],
-      },
-    ],
-  },
-
-  // ────────────────────────────────────────────────────────────────────
-  // Chapter 6 — Customers
-  // ────────────────────────────────────────────────────────────────────
-  {
-    number: 6,
     title: 'Customers',
     intro:
       'This chapter covers keeping a record of your regular customers, tracking what they owe on credit accounts, recording their payments, and managing loyalty points.',
@@ -891,7 +754,7 @@ export const CHAPTERS: Chapter[] = [
         blocks: [
           {
             kind: 'para',
-            text: 'A membership fee is what the customer pays to activate a new loyalty card, or to renew one that has run out. It is separate from the points described in the previous section: points are earned and redeemed on purchases, while the membership fee is what keeps the card itself valid for a set number of months. The fee amount and how long a membership lasts are both configured in Settings — see Chapter 9, POS setup.',
+            text: 'A membership fee is what the customer pays to activate a new loyalty card, or to renew one that has run out. It is separate from the points described in the previous section: points are earned and redeemed on purchases, while the membership fee is what keeps the card itself valid for a set number of months. The fee amount and how long a membership lasts are both configured in Settings — see Chapter 8, POS setup.',
           },
           {
             kind: 'para',
@@ -926,20 +789,20 @@ export const CHAPTERS: Chapter[] = [
   },
 
   // ────────────────────────────────────────────────────────────────────
-  // Chapter 7 — Approvals
+  // Chapter 6 — Approvals
   // ────────────────────────────────────────────────────────────────────
   {
-    number: 7,
+    number: 6,
     title: 'Approvals',
     intro:
-      'Certain changes in Vendix — purchase orders, stock counts, stock transfers, bad orders, and bulk adjustments — do not take effect immediately. They go through an approvals queue first, so a second person can review and confirm the change before it becomes final. The Approvals pages are switched off on a new installation; ask your Vendix supplier to switch them on if your store needs them.',
+      'Certain changes in Vendix — stock counts, stock transfers, and bulk adjustments — do not take effect immediately. They go through an approvals queue first, so a second person can review and confirm the change before it becomes final. The Approvals pages are switched off on a new installation; ask your Vendix supplier to switch them on if your store needs them.',
     sections: [
       {
         heading: 'Working the Approvals board',
         blocks: [
           {
             kind: 'para',
-            text: 'The Approvals page shows every pending request as a card, filterable by type: All, Adjust, POs, Transfers, Receive, Bad Order, Counts, Repack, Shelf, or Add Product. Each card shows what is being requested, who requested it, and what step of the approval workflow it is currently on.',
+            text: 'The Approvals page shows every pending request as a card, filterable by type, for example Adjust, Transfers, Counts, Repack, Shelf, or Add Product. Each card shows what is being requested, who requested it, and what step of the approval workflow it is currently on.',
           },
           {
             kind: 'steps',
@@ -968,7 +831,7 @@ export const CHAPTERS: Chapter[] = [
             kind: 'steps',
             items: [
               'Go to Approvals → Workflow Settings.',
-              'Choose the transaction type you want to configure (for example Stock Adjustment or Purchase Order).',
+              'Choose the transaction type you want to configure (for example Stock Adjustment).',
               'Set how many approval levels are required and which role is responsible for each level.',
               'Save your changes. New requests of this type will now follow the updated workflow; requests already pending keep the workflow that was active when they were created.',
             ],
@@ -980,20 +843,20 @@ export const CHAPTERS: Chapter[] = [
   },
 
   // ────────────────────────────────────────────────────────────────────
-  // Chapter 8 — Reports
+  // Chapter 7 — Reports
   // ────────────────────────────────────────────────────────────────────
   {
-    number: 8,
+    number: 7,
     title: 'Reports',
     intro:
-      'Vendix includes a large library of reports covering sales, inventory, purchases, and compliance. Rather than walking through each one individually, this chapter shows you how to get to the Reports hub and gives you an index of every available report and what it is for.',
+      'Vendix includes a large library of reports covering sales, inventory, and compliance. Rather than walking through each one individually, this chapter shows you how to get to the Reports hub and gives you an index of every available report and what it is for.',
     sections: [
       {
         heading: 'The Reports hub',
         blocks: [
           {
             kind: 'para',
-            text: 'All reports are reached from a single hub page, organized into categories such as Sales, Purchases, Inventory, and Compliance. Click any report tile to open it, then use its own filters (usually a date range and sometimes a product, customer, or supplier filter) to narrow the results.',
+            text: 'All reports are reached from a single hub page, organized into categories such as Sales, Inventory, and Compliance. Click any report tile to open it, then use its own filters (usually a date range and sometimes a product or customer filter) to narrow the results.',
           },
           {
             kind: 'steps',
@@ -1046,7 +909,7 @@ export const CHAPTERS: Chapter[] = [
           { kind: 'figure', slug: 'reports-low-stock' },
           {
             kind: 'para',
-            text: 'Low Stock lists every product that has fallen below its reorder point — check this before creating purchase orders so nothing is missed.',
+            text: 'Low Stock lists every product that has fallen below its reorder point — check this before reordering so nothing is missed.',
           },
         ],
       },
@@ -1069,13 +932,10 @@ export const CHAPTERS: Chapter[] = [
               ['Merchandise Credits', '/sales/returns', 'Merchandise credits and returned items. Listed under POS Reports.'],
               ['Sales, COGS & Gross Profit Monitoring', '/reports/sales/gross-profit', 'One row per day of a chosen month: sales, cost of goods sold, gross profit, gross profit margin % and markup on cost %, with month totals and the average per selling day.'],
               ['BIR Summary', '/reports/sales/bir-summary', 'Official BIR-format summary of sales invoice numbers and totals for tax filing.'],
-              ['Purchases Summary', '/reports/purchases/summary', 'Total purchase spend for a chosen period.'],
-              ['Purchases by Supplier', '/reports/purchases/by-supplier', 'Purchases grouped by supplier, showing who you buy the most from.'],
-              ['Purchases by Product', '/reports/purchases/by-product', 'Purchases grouped by product, showing what you restock most often.'],
               ['Inventory', '/reports/inventory', 'Current stock levels valued at cost and at selling price, potential profit, and margin.'],
               ['Low Stock', '/reports/low-stock', 'Products that have fallen below their reorder point and need restocking.'],
               ['Expiring Soon', '/reports/expiring-soon', 'Products approaching their expiration date, so they can be sold or pulled first.'],
-              ['Movements', '/reports/movements', 'Full log of every stock movement (sales, purchases, returns, transfers and adjustments) with the running balance. Quantities only, no cost.'],
+              ['Movements', '/reports/movements', 'Full log of every stock movement (sales, returns, stock received, transfers and adjustments) with the running balance. Quantities only, no cost.'],
               ['Adjustments', '/reports/adjustments', 'Stock adjustments grouped per transaction, with the peso value added or removed, reasons and warehouse. Use this for the cost of damaged or lost stock.'],
               ['Velocity', '/reports/velocity', 'How fast each product sells, useful for planning reorder quantities.'],
               ['Membership', '/reports/membership', 'Membership activations and renewals, with amount, payment method, cashier, and how long each membership runs.'],
@@ -1089,10 +949,10 @@ export const CHAPTERS: Chapter[] = [
   },
 
   // ────────────────────────────────────────────────────────────────────
-  // Chapter 9 — Settings & Users
+  // Chapter 8 — Settings & Users
   // ────────────────────────────────────────────────────────────────────
   {
-    number: 9,
+    number: 8,
     title: 'Settings & Users',
     intro:
       'This chapter covers store-wide configuration — POS terminals, tax rates, and general settings — plus managing the user accounts allowed to log in to Vendix. These pages are for admins only and change how the whole system behaves, so treat them carefully.',
@@ -1182,9 +1042,16 @@ export const CHAPTERS: Chapter[] = [
             kind: 'steps',
             items: [
               'Go to Settings → Data Management and open the "Backup & Restore" tab.',
-              'Click "Create Backup Now" to make a back-up immediately, or switch on "Enable Scheduled Backups" and choose when.',
-              'Copy back-up files from C:\\ProgramData\\Verdix\\backups to an external drive regularly.',
+              'Under "Backup Folder", click Browse and choose where back-ups are saved — preferably an external drive or a network folder. Leave it blank to use C:\\ProgramData\\Verdix\\backups.',
+              'Switch on "Enable Scheduled Backups", choose Daily or Weekly and a time, then click "Save Schedule". The schedule is refused with a message if the folder cannot be written to.',
+              'Click "Create Backup Now" to make a back-up immediately. It is saved to the same folder and appears under "Recent Backups".',
+              'If the Backup Folder is on this computer, copy the back-up files to an external drive regularly.',
             ],
+          },
+          {
+            kind: 'note',
+            variant: 'tip',
+            text: 'Back-ups can be made while the store is selling. A back-up that does not finish is discarded, so every file under "Recent Backups" is complete. A scheduled back-up is skipped if the computer is off or the Backup Folder cannot be reached (the drive unplugged), so check the list.',
           },
           { kind: 'figure', slug: 'settings-backup' },
           {
@@ -1244,7 +1111,7 @@ export const CHAPTERS: Chapter[] = [
           },
           {
             kind: 'para',
-            text: 'The same card also holds "Bulk Price Update Approval", which sends bulk price changes to the Approvals board instead of applying them immediately (see Chapter 3), alongside the approval switches for stock adjustments, transfers, purchase orders, and new products.',
+            text: 'The same card also holds "Bulk Price Update Approval", which sends bulk price changes to the Approvals board instead of applying them immediately (see Chapter 3), alongside the approval switches for stock adjustments, transfers, and new products.',
           },
         ],
       },
@@ -1304,7 +1171,7 @@ export const CHAPTERS: Chapter[] = [
               'Click the "Add User" button, filling in their name, username, password, and user type.',
               'Use "Manage User Types" if you need to create or edit the permission sets assigned to users (for example Admin, Manager, Cashier).',
               'Click a user\'s row actions to edit their details or deactivate their account.',
-              'Switch to the "Activity Logs" tab to see an audit trail of actions taken across Inventory, Sales, Customers, Purchases, Suppliers, Products, and more.',
+              'Switch to the "Activity Logs" tab to see an audit trail of actions taken across Inventory, Sales, Customers, Products, and more.',
             ],
           },
           { kind: 'figure', slug: 'user-management' },
