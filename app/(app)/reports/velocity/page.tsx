@@ -89,7 +89,7 @@ export default function FastSlowMovingReportPage() {
           { header: 'Product Name', cell: (p) => p.name },
           { header: 'Category', cell: (p) => p.category },
           { header: 'Warehouse', cell: (p) => p.warehouse_name || '-' },
-          { header: 'Units Sold (30d)', align: 'right', emphasize: true, cell: (p) => p.total_sold },
+          { header: 'Units Sold (30d)', align: 'right', emphasize: true, cell: (p) => formatQuantity(p.total_sold) },
           { header: 'Revenue Generated', align: 'right', cell: (p) => formatCurrency(p.total_revenue) },
           { header: 'Current Stock', align: 'right', cell: (p) => formatQuantity(p.stock) },
         ],
@@ -149,7 +149,7 @@ export default function FastSlowMovingReportPage() {
           { header: 'Product Name', cell: (p) => p.name },
           { header: 'Category', cell: (p) => p.category },
           { header: 'Warehouse', cell: (p) => p.warehouse_name || '-' },
-          { header: 'Units Sold (30d)', align: 'right', cell: (p) => p.total_sold },
+          { header: 'Units Sold (30d)', align: 'right', cell: (p) => Number(formatQuantity(p.total_sold)) },
           { header: 'Revenue Generated', align: 'right', cell: (p) => p.total_revenue },
           { header: 'Current Stock', align: 'right', cell: (p) => p.stock },
         ],
@@ -312,7 +312,7 @@ export default function FastSlowMovingReportPage() {
                             <TableCell>{product.category}</TableCell>
                             <TableCell className="text-muted-foreground">{product.warehouse_name || '-'}</TableCell>
                             <TableCell className={`text-right font-bold ${activeTab === 'fast' ? 'text-green-600' : activeTab === 'slow' ? 'text-orange-600' : 'text-red-600'}`}>
-                                {product.total_sold}
+                                {formatQuantity(product.total_sold)}
                             </TableCell>
                             <TableCell className="text-right">{formatCurrency(product.total_revenue)}</TableCell>
                             <TableCell className="text-right">{formatQuantity(product.stock)}</TableCell>

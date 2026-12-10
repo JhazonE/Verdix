@@ -16,7 +16,7 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
-import { Loader2, Printer, FileSpreadsheet } from 'lucide-react';
+import { Loader2, Printer, FileSpreadsheet, Boxes, Layers, Wallet, Tag, TrendingUp, Percent, type LucideIcon } from 'lucide-react';
 import { formatCurrency, formatStockQuantity } from '@/lib/utils';
 import { ReportHeader } from '@/components/reports/ReportHeader';
 import { getApiUrl } from '@/lib/api-config';
@@ -234,17 +234,18 @@ export default function InventoryReportPage() {
     }
   };
 
-  const cards: { label: string; value: string; className?: string }[] = [
-    { label: 'Total Items', value: summary.totalItems.toLocaleString() },
-    { label: 'Total Quantity', value: formatStockQuantity(summary.totalStock) },
-    { label: 'Total Cost Value', value: formatCurrency(summary.totalCostValue) },
-    { label: 'Total Retail Value', value: formatCurrency(summary.totalRetailValue) },
+  const cards: { label: string; value: string; icon: LucideIcon; className?: string }[] = [
+    { label: 'Total Items', value: summary.totalItems.toLocaleString(), icon: Boxes },
+    { label: 'Total Quantity', value: formatStockQuantity(summary.totalStock), icon: Layers },
+    { label: 'Total Cost Value', value: formatCurrency(summary.totalCostValue), icon: Wallet },
+    { label: 'Total Retail Value', value: formatCurrency(summary.totalRetailValue), icon: Tag },
     {
       label: 'Potential Profit',
       value: formatCurrency(summary.totalProfit),
+      icon: TrendingUp,
       className: summary.totalProfit < 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400',
     },
-    { label: 'Overall Margin', value: `${summary.marginPct.toFixed(1)}%` },
+    { label: 'Overall Margin', value: `${summary.marginPct.toFixed(1)}%`, icon: Percent },
   ];
 
   return (
@@ -292,13 +293,22 @@ export default function InventoryReportPage() {
         </div>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-3 xl:grid-cols-6">
-        {cards.map((c) => (
-          <Card key={c.label}>
-            <CardHeader className="pb-2"><CardTitle className="text-sm font-medium">{c.label}</CardTitle></CardHeader>
-            <CardContent><div className={`text-2xl font-bold ${c.className ?? ''}`}>{c.value}</div></CardContent>
-          </Card>
-        ))}
+      {/* At most three per row: peso totals reach tens of millions and must never be clipped or wrapped. */}
+      <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">
+        {cards.map((c) => {
+          const Icon = c.icon;
+          return (
+            <Card key={c.label} className="min-w-0">
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium text-muted-foreground">{c.label}</CardTitle>
+                <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
+              </CardHeader>
+              <CardContent>
+                <div className={`text-2xl font-bold tabular-nums whitespace-nowrap ${c.className ?? ''}`}>{c.value}</div>
+              </CardContent>
+            </Card>
+          );
+        })}
       </div>
 
       <div className="bg-background p-4 rounded-md border">
