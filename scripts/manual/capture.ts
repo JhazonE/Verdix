@@ -451,11 +451,30 @@ async function stockTestWarehouse(): Promise<() => Promise<void>> {
   };
 }
 
-/** Some pages are switched off on a new installation; the manual shows them too. */
-async function showHiddenPages(): Promise<void> {
+/**
+ * Pages the manual deliberately does not document (purchasing and suppliers),
+ * hidden while capturing so they do not appear in any screenshot's sidebar.
+ */
+const UNDOCUMENTED_PAGES = ['purchases', 'purchases_bad_orders', 'suppliers_list', 'suppliers_balance', 'suppliers_payment'];
+
+/**
+ * Some pages are switched off on a new installation; the manual shows them too.
+ * The undocumented ones are switched off instead. Returns the undo, which puts
+ * them back so the E2E suite still finds them.
+ */
+async function setManualPageVisibility(): Promise<() => Promise<void>> {
   // The first read creates the table and switches the default pages off.
   await fetch(`${BASE_URL}/api/developer/disabled-pages`);
   await testQuery("DELETE FROM disabled_pages WHERE page_key <> '__defaults_seeded__'");
+  for (const key of UNDOCUMENTED_PAGES) {
+    await testQuery('INSERT IGNORE INTO disabled_pages (page_key) VALUES (?)', [key]);
+  }
+  return async () => {
+    await testQuery(
+      `DELETE FROM disabled_pages WHERE page_key IN (${UNDOCUMENTED_PAGES.map(() => '?').join(', ')})`,
+      UNDOCUMENTED_PAGES,
+    );
+  };
 }
 
 async function main() {
@@ -478,7 +497,7 @@ async function main() {
     console.log(`manual: capturing ${targets.length} of ${SCREENS.length} screens`);
   }
 
-  await showHiddenPages();
+  restorePageVisibility = await setManualPageVisibility();
 
   const browser = await chromium.launch();
   const failed: { slug: string; message: string }[] = [];
@@ -528,7 +547,14 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error('manual:capture crashed:', err);
-  process.exitCode = 1;
-});
+/** Set once the page visibility has been changed; run however the capture ends. */
+let restorePageVisibility: (() => Promise<void>) | null = null;
+
+main()
+  .catch((err) => {
+    console.error('manual:capture crashed:', err);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    await restorePageVisibility?.();
+  });
