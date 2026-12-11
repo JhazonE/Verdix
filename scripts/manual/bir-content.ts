@@ -170,7 +170,7 @@ export const SYSTEM_DESCRIPTION: ManualDocument = {
           heading: 'Electronic journal',
           blocks: [
             { kind: 'para', text: 'The e-journal is a set of plain text (.txt) files for each date: sales invoices, voided transactions, merchandise credits, X-Readings and Z-Readings. Each document in the files is produced by the same routine that prints it, so the text is a copy of the printout.' },
-            { kind: 'para', text: 'The files for a day are rewritten automatically after a void, return, exchange, X-Reading or Z-Reading, and can be written at any time from Settings → POS Setup → BIR → "Save E-Journal". On an installed computer they are kept in C:\\ProgramData\\Verdix\\EJournals, in one folder per date.' },
+            { kind: 'para', text: 'The files for a day are rewritten automatically after a void, return, exchange, X-Reading or Z-Reading, and can be written at any time from Settings → POS Setup → BIR → "Save E-Journal". They are written to the "E-Journal Folder" chosen on the same screen with Browse (for example an external drive or a network folder), in one folder per date; when none is chosen, an installed computer keeps them in C:\\ProgramData\\Verdix\\EJournals.' },
           ],
         },
       ],
@@ -195,7 +195,7 @@ export const SYSTEM_DESCRIPTION: ManualDocument = {
         {
           heading: 'Back-up and recovery',
           blocks: [
-            { kind: 'para', text: 'The database can be backed up manually or on a daily or weekly schedule, to a folder chosen by the administrator (for example an external drive or a network folder), and restored from the same screen. A back-up is a consistent copy taken while selling continues, and a back-up that did not finish is discarded rather than listed. The procedures are in the separate document "Back-up Procedure and Disaster Recovery Plan".' },
+            { kind: 'para', text: 'The database can be backed up manually or on a daily or weekly schedule, to a folder chosen by the administrator (for example an external drive or a network folder), and restored from the same screen. A back-up is a consistent copy taken while selling continues, and a back-up that did not finish is discarded rather than listed. The e-journal files are likewise written to a folder chosen by the administrator. The procedures are in the separate document "Back-up Procedure and Disaster Recovery Plan".' },
           ],
         },
       ],
@@ -238,7 +238,8 @@ export const BACKUP_AND_RECOVERY: ManualDocument = {
                 ['Database (sales, invoices, readings, stock, users, activity log, settings)', 'C:\\ProgramData\\Verdix\\mysql-data', 'Yes'],
                 ['Database back-up files', 'The folder set as "Backup Folder" (default C:\\ProgramData\\Verdix\\backups)', 'This is the back-up'],
                 ['Back-up schedule (schedule.json)', 'C:\\ProgramData\\Verdix\\backups, whichever Backup Folder is chosen', 'No — set again after a restore on a new computer'],
-                ['E-journal text files', 'C:\\ProgramData\\Verdix\\EJournals', 'No — copy the folder'],
+                ['E-journal text files', 'The folder set as "E-Journal Folder" (default C:\\ProgramData\\Verdix\\EJournals), on each computer that writes them', 'No — copy the folder, or write it again from the database'],
+                ['E-journal folder setting (ejournal-folder.json)', 'C:\\ProgramData\\Verdix\\EJournals, whichever E-Journal Folder is chosen', 'No — set again after a restore on a new computer'],
                 ['Licence file', 'C:\\ProgramData\\Verdix\\license.dat', 'No — reissued for a new computer'],
                 ['Connection settings', 'C:\\Program Files\\Vendix\\.env', 'No — copy the file'],
               ],
@@ -271,6 +272,22 @@ export const BACKUP_AND_RECOVERY: ManualDocument = {
           ],
         },
         {
+          heading: 'E-journal folder',
+          blocks: [
+            {
+              kind: 'steps',
+              items: [
+                'On each computer that runs Vendix POS, open Settings → POS Setup → BIR.',
+                'Under "E-Journal Folder", click Browse and choose where the e-journal files are saved — preferably an external drive or a network folder, so that each day\'s files are already off the computer. A new folder can be created in the same window.',
+                'Click "Select This Folder". The choice is saved at once, the folder is created if it does not exist, and it is refused with a message if it cannot be written to. "Default" returns to C:\\ProgramData\\Verdix\\EJournals.',
+                'Click "Save E-Journal" for today\'s date and check that a folder for the date, holding the five e-journal files, appears in the chosen folder.',
+              ],
+            },
+            { kind: 'para', text: 'The automatic e-journal saves after voids, returns, exchanges, X-Readings and Z-Readings, and "Save E-Journal", all write to this folder. Each save rewrites the files for the whole day from the database, so a day\'s e-journal can be written again at any time while the database holds that day.' },
+            { kind: 'note', variant: 'warning', text: 'If the E-Journal Folder cannot be reached when a save runs (the external drive unplugged, the network folder offline), that save is skipped without a warning on screen. After reconnecting it, choose the date and click "Save E-Journal" to write the missed day.' },
+          ],
+        },
+        {
           heading: 'End-of-day back-up',
           blocks: [
             {
@@ -279,7 +296,7 @@ export const BACKUP_AND_RECOVERY: ManualDocument = {
                 'After the Z-Reading, open Settings → Data Management → "Backup & Restore".',
                 'Click "Create Backup Now" and wait for the new file to appear under "Recent Backups".',
                 'If the Backup Folder is on this computer, download the file, or copy it from the Backup Folder, to an external drive or other storage that is not this computer.',
-                'Copy the day\'s folder from C:\\ProgramData\\Verdix\\EJournals to the same storage.',
+                'Open Settings → POS Setup → BIR, choose today\'s date and click "Save E-Journal". If the E-Journal Folder is on this computer, copy the day\'s folder from it to the same storage.',
               ],
             },
           ],
@@ -368,7 +385,7 @@ export const BACKUP_AND_RECOVERY: ManualDocument = {
                 'Install Vendix POS of the same or a newer version on the replacement computer.',
                 'Activate it. The licence is bound to the computer, so ask the supplier for a licence for the new machine.',
                 'Copy the latest back-up file into C:\\ProgramData\\Verdix\\backups and follow "Restoring a back-up". Afterwards set the Backup Folder and schedule again under Settings → Data Management → "Backup & Restore".',
-                'Copy the saved e-journal folders into C:\\ProgramData\\Verdix\\EJournals.',
+                'Set the E-Journal Folder again under Settings → POS Setup → BIR, and copy the saved e-journal folders into it. Days still held by the restored database can instead be written again with "Save E-Journal".',
                 'Check the terminal\'s MIN, serial number and permit details under Settings → POS Terminals. Ask the accountant what BIR registration or permit update a replaced machine requires before selling.',
                 'On other terminals, set the connection to the new database computer.',
                 'Print a test document, check that the next SI number follows the last one printed, and resume selling.',
