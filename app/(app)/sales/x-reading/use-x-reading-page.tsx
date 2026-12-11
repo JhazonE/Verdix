@@ -211,6 +211,14 @@ export function useXReadingPage() {
       cell: ({ row }) => row.getValue('cashierName') || 'N/A',
     },
     {
+      // The terminal's display name from pos_terminals; the raw id is only a
+      // fallback for a terminal since deleted.
+      id: 'terminal',
+      accessorFn: (r) => r.terminalName || r.terminalId || '',
+      header: 'Terminal',
+      cell: ({ row }) => row.original.terminalName || row.original.terminalId || 'N/A',
+    },
+    {
       accessorKey: 'shiftStatus',
       header: 'Status',
       cell: ({ row }) => {

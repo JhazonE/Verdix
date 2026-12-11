@@ -99,6 +99,7 @@ export async function GET(request: NextRequest) {
         sales.max_sale_or_id,
         COALESCE(sales.void_amount, 0) as void_amount,
         COALESCE(sales.refund_amount, 0) as refund_amount,
+        pt_term.name as terminal_name,
         pt_term.min_number as terminal_min,
         pt_term.serial_number as terminal_sn,
         pt_term.permit_no as terminal_permit_no,
@@ -494,6 +495,7 @@ export async function GET(request: NextRequest) {
         cashierName: shift.cashier_name || shift.username || 'Unknown',
         cashierId: shift.cashier_id,
         terminalId: shift.terminal_id || 'Counter 1',
+        terminalName: shift.terminal_name || undefined,
         shiftStatus: shift.shift_status,
         
         // Cash Count Fields for Layout
