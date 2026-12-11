@@ -347,22 +347,27 @@ export default function PricingClient() {
           message="No products match this warehouse and search. Try a different term."
         />
       ) : (
-        <>
-          {productTable}
-          {bp.preview.length > 0 && (
-            <div className="border-t-4 border-border mt-2">
-              <div className="flex items-center gap-2 px-6 py-3 bg-muted/30">
-                <ArrowRight className="h-3.5 w-3.5 text-primary" />
-                <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Preview — {bp.preview.length} change{bp.preview.length !== 1 ? 's' : ''}
-                </span>
-              </div>
-              {previewTable}
-            </div>
-          )}
-        </>
+        productTable
       )}
     </>
+  );
+
+  // Pinned below the product list rather than appended after it: with a long
+  // list the preview used to sit past the last product, and users had to
+  // scroll the whole list to see what their change would do.
+  const previewPanel = bp.preview.length > 0 && (
+    <div
+      data-testid="pricing-preview"
+      className="shrink-0 max-h-[40%] flex flex-col min-h-0 border-t-4 border-primary/30 bg-card shadow-[0_-2px_12px_rgba(0,0,0,0.06)]"
+    >
+      <div className="flex items-center gap-2 px-6 py-3 bg-muted/30 shrink-0">
+        <ArrowRight className="h-3.5 w-3.5 text-primary" />
+        <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+          Preview — {bp.preview.length} change{bp.preview.length !== 1 ? 's' : ''}
+        </span>
+      </div>
+      <div className="flex-1 min-h-0 overflow-y-auto">{previewTable}</div>
+    </div>
   );
 
   return (
@@ -383,7 +388,8 @@ export default function PricingClient() {
           <div className="px-6 py-4 border-b border-border bg-card shrink-0">
             {searchBar()}
           </div>
-          <ScrollArea className="flex-1">{listBody}</ScrollArea>
+          <ScrollArea className="flex-1 min-h-0">{listBody}</ScrollArea>
+          {previewPanel}
         </div>
 
         {/* Right: Config Sidebar */}
@@ -446,7 +452,8 @@ export default function PricingClient() {
             <div className="px-4 py-3 bg-card border-b border-border shrink-0">
               {searchBar(true)}
             </div>
-            <div className="flex-1 overflow-y-auto">{listBody}</div>
+            <div className="flex-1 min-h-0 overflow-y-auto">{listBody}</div>
+            {previewPanel}
           </div>
         )}
 
