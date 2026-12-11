@@ -51,6 +51,10 @@ export function useUploadPriceList(warehouseId: string, onUpdated?: () => void) 
     form.append('mode', mode);
     if (confirmCreate) form.append('confirmCreate', '1');
 
+    // fetch reports no upload progress, and the server's first frame only
+    // arrives once the whole file is in — without this the dialog shows
+    // nothing for those first seconds on a big file or a slow link.
+    setProgress({ phase: 'uploading', done: 0, total: 0 });
     const response = await fetch('/api/products/price-list/process', { method: 'POST', body: form });
     // Errors raised before streaming starts (approval gate, unreadable file)
     // come back as ordinary JSON, not as a stream.

@@ -15,6 +15,16 @@ interface Props {
   onUpdated?: () => void;
 }
 
+// The server sends 'parsing' once the rows are read and BEFORE its slow step,
+// the product lookup — so that phase is labelled for the lookup, and
+// 'matching' arrives already at 100% just before the preview.
+const PHASE_LABEL: Record<string, string> = {
+  uploading: 'Uploading file',
+  parsing: 'Looking up products',
+  matching: 'Matching products',
+  applying: 'Applying changes',
+};
+
 function getCurrentUserId(): string {
   try {
     const raw = localStorage.getItem('mock-user-session');
@@ -54,22 +64,32 @@ export function UploadPriceListDialog({ open, onOpenChange, warehouseId, onUpdat
           }}
         />
 
-        {up.isParsing && <p className="text-sm text-muted-foreground">Reading file...</p>}
+        {up.isParsing && !up.progress && <p className="text-sm text-muted-foreground">Reading file...</p>}
 
-        {up.progress && (
-          <div className="space-y-1">
-            <p className="text-sm text-muted-foreground">
-              {up.progress.phase === 'applying' ? 'Applying changes' : 'Matching products'}
-              {up.progress.total > 0 && ` — ${up.progress.done.toLocaleString()} / ${up.progress.total.toLocaleString()}`}
-            </p>
-            <div className="h-2 w-full rounded bg-muted overflow-hidden">
-              <div
-                className="h-full bg-primary transition-all"
-                style={{ width: up.progress.total > 0 ? `${Math.round((up.progress.done / up.progress.total) * 100)}%` : '0%' }}
-              />
+        {up.progress && (() => {
+          const { phase, done, total } = up.progress;
+          // A phase with no count yet (upload, parsing) shows a pulsing full
+          // bar rather than an empty one, which reads as stuck.
+          const counted = total > 0 && (phase === 'matching' || phase === 'applying');
+          return (
+            <div className="space-y-1">
+              <p className="text-sm text-muted-foreground">
+                {PHASE_LABEL[phase] ?? 'Working'}
+                {counted
+                  ? ` — ${done.toLocaleString()} / ${total.toLocaleString()} (${Math.round((done / total) * 100)}%)`
+                  : total > 0
+                    ? ` for ${total.toLocaleString()} row(s)...`
+                    : '...'}
+              </p>
+              <div className="h-2 w-full rounded bg-muted overflow-hidden">
+                <div
+                  className={counted ? 'h-full bg-primary transition-all' : 'h-full w-full bg-primary/40 animate-pulse'}
+                  style={counted ? { width: `${Math.round((done / total) * 100)}%` } : undefined}
+                />
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {up.preview && (
           <div className="space-y-4">
