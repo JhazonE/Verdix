@@ -34,8 +34,8 @@ export default function OverallReadingPage() {
                   <CalendarIcon className="mr-2 h-4 w-4 text-primary" />
                   {p.dateRange?.from ? (
                     p.dateRange.to ? (
-                      <>{format(p.dateRange.from, 'yyyy-MM-dd')} - {format(p.dateRange.to, 'yyyy-MM-dd')}</>
-                    ) : format(p.dateRange.from, 'yyyy-MM-dd')
+                      <>{format(p.dateRange.from, 'MMM d, yyyy')} – {format(p.dateRange.to, 'MMM d, yyyy')}</>
+                    ) : format(p.dateRange.from, 'MMM d, yyyy')
                   ) : (
                     <span>Pick a date range</span>
                   )}

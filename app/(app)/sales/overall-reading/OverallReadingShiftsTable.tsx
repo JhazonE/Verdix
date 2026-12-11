@@ -32,7 +32,7 @@ export function OverallReadingShiftsTable({ shifts, isLoading, selectedShift, se
       cell: ({ row }) => (
         <div className="flex flex-col gap-0.5">
           <span className="font-medium text-foreground text-sm">{row.getValue('cashier_name') || 'Unknown'}</span>
-          <span className="text-xs text-muted-foreground">{row.original.terminal_id}</span>
+          <span className="text-xs text-muted-foreground">{row.original.terminal_name || row.original.terminal_id}</span>
           <span className="text-[10px] text-muted-foreground/70">{format(new Date(row.original.end_time), 'PPp')}</span>
         </div>
       ),

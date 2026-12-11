@@ -22,6 +22,7 @@ export interface Shift {
   id: string;
   cashier_name: string;
   terminal_id: string;
+  terminal_name?: string | null;
   end_time: string;
 }
 

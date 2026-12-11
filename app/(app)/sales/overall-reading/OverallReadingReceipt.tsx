@@ -71,7 +71,7 @@ export function OverallReadingReceipt({ data }: Props) {
         {data.terminalInfo?.min && <div style={{ fontSize: '10px' }}>MIN: {data.terminalInfo.min}</div>}
         {data.terminalInfo?.sn  && <div style={{ fontSize: '10px' }}>S/N: {data.terminalInfo.sn}</div>}
         <div style={{ fontSize: '10px' }}>
-          Terminal: {data.terminalId}{data.terminalName ? ` (${data.terminalName})` : ''}
+          Terminal: {data.terminalName || data.terminalId}
         </div>
       </div>
 

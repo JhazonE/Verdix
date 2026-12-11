@@ -97,7 +97,7 @@ export function OverallReadingA4({ data }: Props) {
         <div style={a4Styles.subtitle}>OVERALL READING REPORT</div>
         <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '10px', fontSize: '12px' }}>
           <div>
-            <strong>Terminal:</strong> {data.terminalId} {data.terminalName ? `(${data.terminalName})` : ''}
+            <strong>Terminal:</strong> {data.terminalName || data.terminalId}
           </div>
           <div>
             <strong>Date:</strong> {format(new Date(), 'PPpp')}

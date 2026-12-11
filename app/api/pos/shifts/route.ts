@@ -194,9 +194,10 @@ export async function GET(request: NextRequest) {
     const endDate = searchParams.get('endDate');
 
     let sql = `
-      SELECT s.id, s.user_id, s.terminal_id, s.starting_cash, s.actual_cash, s.start_time, s.end_time, s.status, u.display_name as cashier_name
+      SELECT s.id, s.user_id, s.terminal_id, t.name as terminal_name, s.starting_cash, s.actual_cash, s.start_time, s.end_time, s.status, u.display_name as cashier_name
       FROM shifts s
       LEFT JOIN users u ON s.user_id = u.uid
+      LEFT JOIN pos_terminals t ON t.id = s.terminal_id
       WHERE s.status = 'completed'
     `;
     const params: any[] = [];
