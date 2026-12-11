@@ -181,9 +181,12 @@ export function useZReadingPage() {
       cell: ({ row }) => format(new Date(row.getValue('date')), 'PP'),
     },
     {
-      accessorKey: 'terminalId',
+      // The terminal's display name from pos_terminals; the raw id
+      // (terminal_1784…) is only a fallback for a terminal since deleted.
+      id: 'terminal',
+      accessorFn: (r) => r.terminalName || r.terminalId || '',
       header: 'Terminal',
-      cell: ({ row }) => row.original.terminalId || 'N/A',
+      cell: ({ row }) => row.original.terminalName || row.original.terminalId || 'N/A',
     },
     {
       accessorKey: 'cashierName',

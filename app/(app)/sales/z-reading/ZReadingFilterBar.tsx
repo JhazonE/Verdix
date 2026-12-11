@@ -24,14 +24,14 @@ interface Props {
 export function ZReadingFilterBar({ dateRange, setDateRange, terminal, setTerminal, table, onShowReport }: Props) {
   return (
     <div className="flex items-end gap-4 p-1 bg-background rounded-lg">
-      <div className="space-y-2">
-        <label className="text-sm font-medium leading-none">Date</label>
+      <div className="flex flex-col gap-2">
+        <label className="text-sm font-medium leading-none">Date Range</label>
         <Popover>
           <PopoverTrigger asChild>
             <Button variant="outline" className={cn('w-[300px] justify-start text-left font-normal', !dateRange && 'text-muted-foreground')}>
               <CalendarIcon className="mr-2 h-4 w-4" />
               {dateRange?.from ? (
-                dateRange.to ? <>{format(dateRange.from, 'yyyy-MM-dd')} - {format(dateRange.to, 'yyyy-MM-dd')}</> : format(dateRange.from, 'yyyy-MM-dd')
+                dateRange.to ? <>{format(dateRange.from, 'MMM d, yyyy')} – {format(dateRange.to, 'MMM d, yyyy')}</> : format(dateRange.from, 'MMM d, yyyy')
               ) : <span>Pick a date range</span>}
             </Button>
           </PopoverTrigger>
@@ -41,7 +41,7 @@ export function ZReadingFilterBar({ dateRange, setDateRange, terminal, setTermin
         </Popover>
       </div>
 
-      <div className="space-y-2">
+      <div className="flex flex-col gap-2">
         <label className="text-sm font-medium leading-none">Terminal</label>
         <TerminalSelector terminalId={terminal} onTerminalChange={setTerminal} showAllOption={true} />
       </div>
