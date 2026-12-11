@@ -65,9 +65,10 @@ export function backupDir(): string {
  * Checks that back-ups can be written to `dir`, creating it if it is missing.
  * Returns why not, or null when it is usable. The check writes and removes a
  * small file, since a folder can exist and still refuse writes (a read-only
- * share, a USB stick with its lock switch on, Program Files).
+ * share, a USB stick with its lock switch on, Program Files). `what` names the
+ * files in the message, since the e-journal folder shares this check.
  */
-export function checkBackupDir(dir: string): string | null {
+export function checkBackupDir(dir: string, what = 'Backups'): string | null {
   if (!path.isAbsolute(dir)) return 'Enter a full folder path, such as D:\\Backups\\Verdix.';
   if (fs.existsSync(dir) && !fs.statSync(dir).isDirectory()) return 'That path is a file, not a folder.';
   try {
@@ -80,7 +81,7 @@ export function checkBackupDir(dir: string): string | null {
     fs.writeFileSync(probe, 'ok');
     fs.rmSync(probe, { force: true });
   } catch (error: any) {
-    return `Backups cannot be saved in that folder: ${describeFsError(error)}`;
+    return `${what} cannot be saved in that folder: ${describeFsError(error)}`;
   }
   return null;
 }

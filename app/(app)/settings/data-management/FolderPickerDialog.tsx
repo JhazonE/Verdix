@@ -19,13 +19,23 @@ interface Props {
   /** Where to start: the folder now chosen, if it can be opened. */
   initialPath?: string;
   onSelect: (path: string) => void;
+  /** Wording for what the folder is for; defaults to back-ups. */
+  title?: string;
+  description?: string;
+  newFolderPlaceholder?: string;
 }
 
 /**
- * Picks the back-up folder from the folders of the machine running the
- * server, the one that writes the back-ups, whichever PC the page is open on.
+ * Picks a folder (back-ups, e-journals) from the folders of the machine
+ * running the server, the one that writes the files, whichever PC the page is
+ * open on.
  */
-export function FolderPickerDialog({ open, onOpenChange, initialPath, onSelect }: Props) {
+export function FolderPickerDialog({
+  open, onOpenChange, initialPath, onSelect,
+  title = "Choose Backup Folder",
+  description = "Folders on the computer running the Verdix server, which is where backups are written.",
+  newFolderPlaceholder = "New folder name (optional), e.g. Verdix Backups",
+}: Props) {
   const [listing, setListing] = useState<Listing | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -65,8 +75,8 @@ export function FolderPickerDialog({ open, onOpenChange, initialPath, onSelect }
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Choose Backup Folder</DialogTitle>
-          <DialogDescription>Folders on the computer running the Verdix server, which is where backups are written.</DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
         <div className="flex items-center gap-2">
@@ -107,7 +117,7 @@ export function FolderPickerDialog({ open, onOpenChange, initialPath, onSelect }
             <Input
               value={newFolder}
               onChange={(e) => setNewFolder(e.target.value)}
-              placeholder="New folder name (optional), e.g. Verdix Backups"
+              placeholder={newFolderPlaceholder}
               className="h-8"
             />
           </div>

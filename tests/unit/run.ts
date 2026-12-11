@@ -36,6 +36,7 @@ import './discount-reopen-restores.test';
 import './reprint-watermark-browser.test';
 import './ejournal-writer.test';
 import './ejournal-escpos-text.test';
+import './ejournal-folder.test';
 import './audit-changes.test';
 import './audit-actor.test';
 import './adjustment-slips.test';

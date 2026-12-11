@@ -2,11 +2,9 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import { fetchEJournalData } from './ejournal-data';
 import { buildFiles } from './ejournal-build';
-import { dataDir } from '../data-dirs';
+import { ejournalRoot } from './ejournal-folder';
 
-export function ejournalRoot(): string {
-  return dataDir('EJournals', process.env.VERDIX_EJOURNAL_DIR);
-}
+export { ejournalRoot };
 
 export async function saveEJournalFiles(
   date: string, terminalId?: string
