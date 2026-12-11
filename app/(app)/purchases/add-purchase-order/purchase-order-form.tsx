@@ -46,6 +46,7 @@ import { InlinePaymentMethodSelect } from '../../components/inline-selects/inlin
 import { InlineSupplierSelect } from '../../components/inline-selects/inline-supplier-select';
 
 import { calculateMarkupPercentage, calculateSuggestedPrice } from '@/lib/purchase-utils';
+import { suggestOrderQuantity, REORDER_FALLBACK_DAYS, type ReorderSuggestionData } from '@/lib/reorder-suggestion';
 import { UnitStockView } from '@/components/unit-stock-view';
 import { useToast } from '@/hooks/use-toast';
 
@@ -107,6 +108,65 @@ export function PurchaseOrderForm({ controller, isEdit, onCancel }: PurchaseOrde
   const toggleFilterBySupplier = (checked: boolean) => {
     setFilterBySupplier(checked);
     try { localStorage.setItem(PO_FILTER_BY_SUPPLIER_KEY, checked ? '1' : '0'); } catch { /* ignore */ }
+  };
+
+  // The wand on each line: units sold since the product's last PO delivery plus
+  // its reorder point, in the line's selling unit, rounded up to a whole number
+  // (lib/reorder-suggestion.ts). The Qty input still accepts a typed decimal.
+  const [suggestingIndex, setSuggestingIndex] = useState<number | null>(null);
+  const applySuggestedQuantity = async (index: number) => {
+    const line = form.getValues(`items.${index}`);
+    if (!line?.productId) return;
+    setSuggestingIndex(index);
+    try {
+      const res = await fetch(`/api/products/${encodeURIComponent(line.productId)}/reorder-suggestion`);
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !body?.success) throw new Error(body?.error || 'Failed to load sales');
+      const data = body.data as ReorderSuggestionData;
+
+      const qty = suggestOrderQuantity({
+        soldBase: data.soldBase,
+        reorderPointBase: data.reorderPointBase,
+        factor: line.sellingUnitFactor,
+      });
+      const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+      const sinceLabel = new Date(data.since.replace(' ', 'T'))
+        .toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      const windowLabel = data.fromLastDelivery
+        ? `since last delivery (${sinceLabel})`
+        : `in the last ${REORDER_FALLBACK_DAYS} days (never delivered on a PO)`;
+
+      if (qty <= 0) {
+        toast({
+          title: 'No Suggestion Available',
+          description: `Nothing sold ${windowLabel} and no Reorder Point set for ${line.productName}.`,
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      form.setValue(`items.${index}.quantity`, qty, {
+        shouldValidate: true,
+        shouldDirty: true,
+        shouldTouch: true,
+      });
+      const factor = Number(line.sellingUnitFactor) || 1;
+      const unitNote = factor > 1 && line.sellingUnitName
+        ? ` ÷ ${fmt(factor)} per ${line.sellingUnitName}, rounded up`
+        : '';
+      toast({
+        title: `Quantity set to ${fmt(qty)}`,
+        description: `Sold ${windowLabel}: ${fmt(Math.max(data.soldBase, 0))} + Reorder Point ${fmt(data.reorderPointBase)}${unitNote}.`,
+      });
+    } catch (err: any) {
+      toast({
+        title: 'Could not suggest a quantity',
+        description: err?.message || 'Failed to load sales for this product.',
+        variant: 'destructive',
+      });
+    } finally {
+      setSuggestingIndex(null);
+    }
   };
 
   // An edit/reorder opens pre-filled, so only a user-made change counts as dirty there.
@@ -688,42 +748,23 @@ export function PurchaseOrderForm({ controller, isEdit, onCancel }: PurchaseOrde
 
                                 <TableCell className="py-1 text-center">
                                   <div className="flex items-center gap-1 justify-center">
-                                    {(() => {
-                                      const rop = fields[index].reorderPoint || 0;
-                                      const hasRop = rop > 0;
-                                      return (
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="icon"
-                                          className={`h-8 w-8 transition-colors ${hasRop ? 'text-primary hover:text-primary/80' : 'text-muted-foreground hover:text-foreground'}`}
-                                          title={hasRop ? `Suggest Order Qty: ${rop}` : 'No Reorder Point set'}
-                                          onClick={(e) => {
-                                            e.preventDefault();
-                                            e.stopPropagation();
-                                            if (!hasRop || rop <= 0) {
-                                              toast({
-                                                title: 'No Suggestion Available',
-                                                description: 'Please set a Reorder Point for this product in settings to use auto-fill.',
-                                                variant: 'destructive',
-                                              });
-                                              return;
-                                            }
-                                            form.setValue(`items.${index}.quantity`, rop, {
-                                              shouldValidate: true,
-                                              shouldDirty: true,
-                                              shouldTouch: true,
-                                            });
-                                            toast({
-                                              title: 'Quantity Updated',
-                                              description: `Set quantity to ${rop} (based on Reorder Point).`,
-                                            });
-                                          }}
-                                        >
-                                          <Wand2 className="h-4 w-4" />
-                                        </Button>
-                                      );
-                                    })()}
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-8 w-8 text-primary hover:text-primary/80 transition-colors"
+                                      title="Suggest order qty: sold since last delivery + reorder point"
+                                      disabled={suggestingIndex === index}
+                                      onClick={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        applySuggestedQuantity(index);
+                                      }}
+                                    >
+                                      {suggestingIndex === index
+                                        ? <Loader2 className="h-4 w-4 animate-spin" />
+                                        : <Wand2 className="h-4 w-4" />}
+                                    </Button>
                                     <Button
                                       type="button"
                                       variant="ghost"
