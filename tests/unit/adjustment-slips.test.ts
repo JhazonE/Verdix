@@ -70,6 +70,13 @@ for (const name of ['printed exchange slip', 'on-screen exchange slip']) {
   assert.match(documents[name], /SI NO\.: 000044/, `${name} keeps its own invoice number`);
 }
 
+// The thermal printer's code page has no peso sign: "₱12.50" printed, and
+// went into the e-journal, as "?12.50". Printed slips show plain amounts.
+for (const name of ['printed void slip', 'printed credit slip', 'printed exchange slip']) {
+  assert.ok(!documents[name].includes('?'), `${name} has no unprintable character:\n${documents[name]}`);
+}
+assert.match(documents['printed credit slip'], /TOTAL CREDIT: 50\.00/);
+
 // A terminal with nothing configured falls back to the general settings.
 const bare = paper(new ExchangeSlipGenerator().generate({
   ...exchange, terminalMin: '', terminalSerialNumber: '', terminalAccreditationNo: '', terminalPermitNo: '',

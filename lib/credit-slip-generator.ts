@@ -132,7 +132,7 @@ export class CreditSlipGenerator {
 
         // ─── TOTALS ───────────────────────────────────
         enc.line('-'.repeat(COLS));
-        enc.bold(true).line(this.row('TOTAL CREDIT:', `₱${this.fmt(totalAmount)}`)).bold(false);
+        enc.bold(true).line(this.row('TOTAL CREDIT:', this.fmt(totalAmount))).bold(false);
         enc.line('-'.repeat(COLS));
 
         // ─── SIGNATURES ────────────────────────────────────────────
