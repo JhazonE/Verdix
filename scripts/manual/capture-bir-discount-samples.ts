@@ -115,7 +115,7 @@ async function ringUp(page: Page, sale: Sale) {
   // Setup and on the terminal (receipts fall back to the former, readings do not).
   const ID = { min: '26121500000001', sn: 'VDX-T1-0001', accr: 'SAMPLE-ACCR-0001', ptu: 'SAMPLE-PTU-0001' };
   await testQuery(
-    `UPDATE pos_settings SET business_name = 'Vendix Test Store', address = 'Poblacion, Paniqui, Tarlac',
+    `UPDATE pos_settings SET business_name = 'Vendix Test Store', address = 'Tagum, Davao del Norte',
        tin = '123-456-789-00000', vat_registration = 'VAT', min_number = ?, serial_number = ?,
        bir_accreditation_number = ?, bir_permit_number = ?`,
     [ID.min, ID.sn, ID.accr, ID.ptu],
@@ -153,14 +153,12 @@ async function ringUp(page: Page, sale: Sale) {
     await page.getByRole('button', { name: /confirm and end shift/i }).click();
     await page.getByRole('heading', { name: /shift ended successfully/i }).waitFor({ timeout: 30_000 });
     await page.waitForTimeout(1_000);
-    await debug(page, '1-picker');
 
     // X-reading of the shift that rang up the five invoices.
     await page.getByRole('button', { name: /^x-reading$/i }).click();
     await maybeAuth(page);
     await page.getByText(/x-reading report/i).last().waitFor({ timeout: 30_000 });
     await page.waitForTimeout(2_500);
-    await debug(page, '2-x');
     await shot(page, page.locator('div.bg-white.shadow-lg.h-fit').last(), '06-x-reading');
 
     // Z-reading of the day: Finalize saves it, then the saved reading is shown.

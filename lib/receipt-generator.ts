@@ -642,7 +642,7 @@ export class ReceiptGenerator {
 
         // Use settings from API exactly as-is (no forced uppercase)
         const bizName = settings?.businessName || "NICOLE'S SUPERMARKET";
-        const address = settings?.address || 'Paniqui, Tarlac';
+        const address = settings?.address || 'Tagum, Davao del Norte';
         const tin = settings?.tin || '123-456-789-00000';
         const minNumber = data.terminalMin || settings?.minNumber || '1234567890';
         const serialNumber = data.terminalSerialNumber || settings?.serialNumber || '0987654321-11';
