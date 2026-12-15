@@ -44,7 +44,7 @@ assert.equal(lineMoney(sc({ taxType: undefined, vatStatus: 'Subject to 12% VAT' 
 assert.deepEqual(lineMoney(sc({ discountType: 'percent' })), { gross: 112, vatExemption: 0, discount: 22.4, net: 89.6 });
 assert.equal(lineMoney(sc({ discountType: undefined, discount: 0 })).net, 112);
 assert.equal(lineMoney(sc({ discount: 0 })).vatExemption, 0, 'a type with no discount applies nothing');
-// NAAC (RA 10699) is deliberately left as it was, pending an accountant's ruling.
+// NAAC (RA 10699) is a discount only: no VAT removed (see naac-stays-vatable.test.ts).
 assert.equal(lineMoney(sc({ discountType: 'naac' })).vatExemption, 0);
 
 // --- a filed line keeps what was filed --------------------------------------

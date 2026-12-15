@@ -1,6 +1,8 @@
 export type TaxType = 'VAT' | 'NON_VAT' | 'ZERO_RATED' | 'VAT_EXEMPT';
 
-const STATUTORY_VAT_EXEMPT_DISCOUNTS = new Set(['senior', 'pwd', 'naac', 'solo_parent']);
+// NAAC (RA 10699) is a discount only, with no VAT exemption: it keeps the
+// product's own tax type. Must match VAT_REMOVED_DISCOUNTS in lib/line-money.ts.
+const STATUTORY_VAT_EXEMPT_DISCOUNTS = new Set(['senior', 'pwd', 'solo_parent']);
 
 /** Classifies a product's free-text `vat_status` into the four BIR tax types. */
 export function mapVatStatusToTaxType(vatStatus?: string): TaxType {
@@ -29,8 +31,9 @@ export function applyRegistrationToTaxType(taxType: TaxType, vatRegistration?: s
 }
 
 /**
- * RA 9994 (Senior Citizens), RA 10754 (PWD), RA 10699 (NAAC) and RA 11861 (Solo Parents)
- * exempt the qualifying purchase from VAT, not just discount it — the statutory discount
+ * RA 9994 (Senior Citizens), RA 10754 (PWD) and RA 11861 (Solo Parents) exempt the
+ * qualifying purchase from VAT, not just discount it. NAAC (RA 10699) does not: its 20%
+ * is taken off the VAT-inclusive price and the line stays VAT-able — the statutory discount
  * must be computed on the VAT-exclusive price. A line carrying one of these discount types
  * is therefore always VAT_EXEMPT for tax purposes, overriding the product's own tax setup.
  *

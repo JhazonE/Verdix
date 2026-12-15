@@ -13,8 +13,9 @@
  * `discount` here is the discount alone (20.00); the VAT removed is its own
  * figure, because BIR reports them in separate columns.
  *
- * NAAC (RA 10699) is deliberately NOT in the list: whether its discount carries
- * a VAT exemption is awaiting an accountant's ruling.
+ * NAAC (RA 10699) is NOT in the list: it is a discount with no VAT exemption,
+ * so it comes off the VAT-inclusive price and the line stays VAT-able
+ * (lib/tax-utils.ts resolveEffectiveTaxType agrees).
  *
  * Pure and client-safe: the cart, the receipts and the checkout route all use
  * it, so they cannot disagree.

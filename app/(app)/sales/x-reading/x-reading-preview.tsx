@@ -4,6 +4,7 @@ import { format } from 'date-fns';
 import { BusinessSettings } from '../z-reading/z-reading-preview';
 import type { CashTransferLine } from '@/lib/types';
 import { hasOrRange } from '@/lib/or-range';
+import { formatShortOver } from '@/lib/short-over';
 
 export type XReadingData = {
   id: string;
@@ -381,7 +382,7 @@ export function XReadingPreview({ data, printerFormat = '58mm', businessSettings
        <div style={{ ...styles.section, ...styles.bold }}>
          <div style={styles.row}>
           <span>SHORT/OVER:</span>
-          <span>{Math.abs(data.overShort || 0).toFixed(2)}{data.overShort && data.overShort >= 0 ? '+' : '-'}</span>
+          <span>{formatShortOver(data.overShort)}</span>
         </div>
       </div>
       

@@ -4,6 +4,7 @@ import { supplierFooterLines } from './supplier-footer';
 import { format } from 'date-fns';
 import { XReadingData } from './types';
 import { hasOrRange } from './or-range';
+import { formatShortOver } from './short-over';
 
 // Characters per line: 58mm thermal paper = 32, 80mm = 48 (matches
 // ReceiptGenerator.getLayout). Column widths below are written for 32; on
@@ -95,13 +96,6 @@ export class XReadingGenerator {
         const timeStr = format(new Date(reportDate), 'h:mm a');
         const formatCurrency = (amount: number) => amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         
-        // Helper to format short/over with sign at end
-        const formatShortOver = (val: number) => {
-            const absVal = Math.abs(val || 0);
-            const sign = (val || 0) >= 0 ? '+' : '-';
-            return `${absVal.toFixed(2)}${sign}`;
-        };
-
         const enc = this.encoder
             .initialize()
             .codepage('cp437');

@@ -16,6 +16,14 @@ export const safeInt = (val: any): number => {
     return parseInt(val);
 }
 
+// The Z-reading INSERT writes `vatable_sales`; `vat_sales` is a legacy column
+// left at its default (see lib/integrations/sta-lucia/send-z-reading.ts).
+// Reading the legacy one reprinted every filed reading with VATABLE SALES 0.00.
+export const filedVatableSales = (row: { vatable_sales?: unknown; vat_sales?: unknown }): number =>
+    row.vatable_sales === null || row.vatable_sales === undefined
+        ? safeParseFloat(row.vat_sales)
+        : safeParseFloat(row.vatable_sales);
+
 // Where a reading's period began when no earlier reading marks it: the first
 // transaction it covers. Null when there was none — the report then says so
 // rather than inventing an opening hour.
@@ -98,7 +106,7 @@ export async function loadFiledZReadings(
             returns: safeParseFloat(row.returns),
             discounts: safeParseFloat(row.discounts),
             netSales: safeParseFloat(row.net_sales),
-            vatSales: safeParseFloat(row.vat_sales), 
+            vatSales: filedVatableSales(row),
             vatAmount: safeParseFloat(row.vat_amount),
             vatExempt: safeParseFloat(row.vat_exempt),
             zeroRated: safeParseFloat(row.zero_rated),
