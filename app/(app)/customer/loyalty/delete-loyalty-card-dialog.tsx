@@ -15,6 +15,7 @@ import {
 import { Trash2 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { getApiUrl } from '@/lib/api-config';
+import { formatQuantity } from '@/lib/utils';
 
 interface CustomerWithLoyalty {
   id: string;
@@ -96,7 +97,7 @@ export function DeleteLoyaltyCardDialog({
             Are you sure you want to delete the loyalty card for <strong>{customer.name}</strong>?
             This action cannot be undone and will permanently remove:
             <br />
-            • All loyalty points ({customer.loyaltyPoints} points)
+            • All loyalty points ({formatQuantity(customer.loyaltyPoints)} points)
             <br />
             • RFID card information ({customer.rfid_code || 'No RFID code'})
             <br />

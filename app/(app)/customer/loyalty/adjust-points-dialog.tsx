@@ -26,7 +26,7 @@ import { Input } from '@/components/ui/input';
 import { Loader2, Plus, Minus, Star, Wallet, History, ArrowLeft, TrendingUp, TrendingDown, ScanBarcode } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import type { Customer } from '@/lib/types';
-import { cn } from '@/lib/utils';
+import { cn, formatQuantity } from '@/lib/utils';
 import { getApiUrl } from '@/lib/api-config';
 
 interface CustomerWithLoyalty extends Customer {
@@ -177,7 +177,7 @@ export function AdjustPointsForm({
 
         toast({
           title: 'Points Adjusted',
-          description: `${customer.name}'s new balance is ${newPoints} points.`,
+          description: `${customer.name}'s new balance is ${formatQuantity(newPoints)} points.`,
         });
 
         // Trigger parent update if available
@@ -356,7 +356,7 @@ export function AdjustPointsForm({
           <div className="relative z-10 text-center space-y-2">
             <div className="text-sm font-medium text-slate-400 uppercase tracking-widest">Available Balance</div>
             <div className="text-6xl font-black tracking-tighter">
-              {customer.loyaltyPoints}
+              {formatQuantity(customer.loyaltyPoints)}
             </div>
             <div className="text-sm text-blue-400 font-bold">LOYALTY POINTS</div>
             <div className="text-xs text-slate-500 mt-2 font-mono italic">
@@ -388,7 +388,7 @@ export function AdjustPointsForm({
         {customer && (
           <div className="mt-2 flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800/60 rounded-lg border">
             <span className="font-semibold text-primary">{customer.name}</span>
-            <span className="text-sm font-medium text-slate-500 dark:text-slate-400">Current Balance: <span className="text-slate-900 dark:text-slate-100 font-bold">{customer.loyaltyPoints}</span></span>
+            <span className="text-sm font-medium text-slate-500 dark:text-slate-400">Current Balance: <span className="text-slate-900 dark:text-slate-100 font-bold">{formatQuantity(customer.loyaltyPoints)}</span></span>
           </div>
         )}
       </DialogHeader>

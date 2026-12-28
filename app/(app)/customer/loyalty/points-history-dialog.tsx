@@ -22,6 +22,7 @@ import { Badge } from '@/components/ui/badge';
 import { History, ArrowUp, ArrowDown, ShoppingCart, Gift, AlertTriangle } from 'lucide-react';
 import { format } from 'date-fns';
 import { getApiUrl } from '@/lib/api-config';
+import { formatQuantity } from '@/lib/utils';
 
 interface PointHistoryEntry {
   id: string;
@@ -168,7 +169,7 @@ export function PointsHistoryDialog({
                       'text-gray-600'
                     }`}>
                       {entry.transaction_type === 'add' ? '+' : entry.transaction_type === 'remove' || entry.transaction_type === 'redemption' || entry.transaction_type === 'expiration' ? '-' : ''}
-                      {entry.points}
+                      {formatQuantity(entry.points)}
                     </TableCell>
                     <TableCell className="max-w-xs truncate" title={entry.reason || 'No reason provided'}>
                       {entry.reason || 'No reason provided'}

@@ -40,6 +40,7 @@ import {
 import type { Customer } from '@/lib/types';
 import { format } from 'date-fns';
 import { getApiUrl } from '@/lib/api-config';
+import { formatQuantity } from '@/lib/utils';
 import { matchesCustomerSearch } from '@/lib/customer-search';
 import { AdjustPointsDialog } from './adjust-points-dialog';
 import { LoyaltySettingsDialog } from './loyalty-settings-dialog';
@@ -106,7 +107,7 @@ function CustomerRow({ customer, onRefresh }: { customer: CustomerWithLoyalty; o
           {customer.rfid_code || '-'}
         </TableCell>
         <TableCell className="text-center font-semibold text-lg text-primary">
-          {customer.loyaltyPoints}
+          {formatQuantity(customer.loyaltyPoints)}
         </TableCell>
         <TableCell className="text-center">{customer.point_setting || 'Not set'}</TableCell>
         <TableCell className="text-center">
