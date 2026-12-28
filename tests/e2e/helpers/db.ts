@@ -60,3 +60,29 @@ export async function testQuery(sql: string, params: any[] = []): Promise<any> {
     await conn.end();
   }
 }
+
+/** A supplier with 2 POs, 3 payments and 1 credit memo: 3,000 - 1,500 - 200 = 1,300 owed. */
+export async function seedSupplierWithHistory(id: string, name: string, company: string): Promise<void> {
+  const conn = await getConn();
+  try {
+    await conn.query('INSERT INTO suppliers (id, name, company) VALUES (?, ?, ?)', [id, name, company]);
+    for (const [i, total, status] of [[1, 1000, 'Received'], [2, 2000, 'Received'], [3, 9999, 'Cancelled']]) {
+      await conn.query(
+        'INSERT INTO purchase_orders (id, supplier_id, supplier_name, date, total, status) VALUES (?, ?, ?, NOW(), ?, ?)',
+        [`${id}-po${i}`, id, name, total, status],
+      );
+    }
+    for (const i of [1, 2, 3]) {
+      await conn.query(
+        "INSERT INTO supplier_payments (id, supplier_id, amount, date, payment_method) VALUES (?, ?, 500, NOW(), 'Cash')",
+        [`${id}-sp${i}`, id],
+      );
+    }
+    await conn.query('INSERT INTO supplier_credit_memos (id, supplier_id, amount, date) VALUES (?, ?, 200, CURDATE())', [
+      `${id}-cm`,
+      id,
+    ]);
+  } finally {
+    await conn.end();
+  }
+}

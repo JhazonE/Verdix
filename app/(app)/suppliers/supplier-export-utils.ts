@@ -14,6 +14,7 @@ export async function exportToCSV(data: any[], fileName: string) {
     'Order Schedule': s.orderSchedule || '-',
     'Total Purchases': s.totalPurchases.toFixed(2),
     'Total Payments': s.totalPayments.toFixed(2),
+    'Credit Memos': s.totalCreditMemos.toFixed(2),
     'Balance': s.balance.toFixed(2)
   }));
 
@@ -47,9 +48,10 @@ export async function exportToPDF(data: any[], fileName: string, profile: any) {
   doc.text('Company', 60, startY);
   doc.text('Contact No', 110, startY);
   doc.text('Terms', 150, startY);
-  doc.text('Purchases', 190, startY);
-  doc.text('Payments', 230, startY);
-  doc.text('Balance', 270, startY);
+  doc.text('Purchases', 180, startY);
+  doc.text('Payments', 208, startY);
+  doc.text('Credits', 236, startY);
+  doc.text('Balance', 262, startY);
   doc.line(14, startY + 2, 285, startY + 2);
   
   // Table Rows
@@ -68,9 +70,10 @@ export async function exportToPDF(data: any[], fileName: string, profile: any) {
       doc.text('Company', 60, currentY);
       doc.text('Contact No', 110, currentY);
       doc.text('Terms', 150, currentY);
-      doc.text('Purchases', 190, currentY);
-      doc.text('Payments', 230, currentY);
-      doc.text('Balance', 270, currentY);
+      doc.text('Purchases', 180, currentY);
+      doc.text('Payments', 208, currentY);
+      doc.text('Credits', 236, currentY);
+      doc.text('Balance', 262, currentY);
       doc.line(14, currentY + 2, 285, currentY + 2);
       doc.setFont('helvetica', 'normal');
       currentY += 10;
@@ -80,9 +83,10 @@ export async function exportToPDF(data: any[], fileName: string, profile: any) {
     doc.text((s.company || '-').substring(0, 25), 60, currentY);
     doc.text(s.contactNumber || '-', 110, currentY);
     doc.text(s.paymentTerms || '-', 150, currentY);
-    doc.text(`${s.totalPurchases.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, 190, currentY);
-    doc.text(`${s.totalPayments.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, 230, currentY);
-    doc.text(`${s.balance.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, 270, currentY);
+    doc.text(`${s.totalPurchases.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, 180, currentY);
+    doc.text(`${s.totalPayments.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, 208, currentY);
+    doc.text(`${s.totalCreditMemos.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, 236, currentY);
+    doc.text(`${s.balance.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, 262, currentY);
     
     currentY += rowHeight;
   });

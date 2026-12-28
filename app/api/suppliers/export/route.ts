@@ -10,22 +10,34 @@ export async function GET(request: NextRequest) {
     const company = searchParams.get('company');
     const hasBalance = searchParams.get('hasBalance') === 'true';
 
+    // Each total is summed on its own: joining the tables directly counted every
+    // PO once per payment and every payment once per PO. The balance must match
+    // getSuppliersWithBalance (Balance to Supplier page).
     let sql = `
-      SELECT 
+      SELECT
         s.*,
-        COALESCE(SUM(po.total), 0) as total_purchases,
-        COALESCE(SUM(sp.amount), 0) as total_payments,
-        (COALESCE(SUM(po.total), 0) - COALESCE(SUM(sp.amount), 0)) as balance
+        COALESCE(po.total, 0) as total_purchases,
+        COALESCE(sp.total, 0) as total_payments,
+        COALESCE(cm.total, 0) as total_credit_memos,
+        COALESCE(po.total, 0) - COALESCE(sp.total, 0) - COALESCE(cm.total, 0) as balance
       FROM suppliers s
-      LEFT JOIN purchase_orders po ON s.id = po.supplier_id AND po.status != 'Cancelled'
-      LEFT JOIN supplier_payments sp ON s.id = sp.supplier_id
+      LEFT JOIN (
+        SELECT supplier_id, SUM(total) as total FROM purchase_orders
+        WHERE status != 'Cancelled' GROUP BY supplier_id
+      ) po ON s.id = po.supplier_id
+      LEFT JOIN (
+        SELECT supplier_id, SUM(amount) as total FROM supplier_payments GROUP BY supplier_id
+      ) sp ON s.id = sp.supplier_id
+      LEFT JOIN (
+        SELECT supplier_id, SUM(amount) as total FROM supplier_credit_memos GROUP BY supplier_id
+      ) cm ON s.id = cm.supplier_id
       WHERE 1=1
     `;
     const params: any[] = [];
 
     if (search) {
-      sql += ' AND (s.name LIKE ? OR s.contact_number LIKE ? OR s.email LIKE ?)';
-      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+      sql += ' AND (s.name LIKE ? OR s.company LIKE ?)';
+      params.push(`%${search}%`, `%${search}%`);
     }
 
     if (paymentTerms && paymentTerms !== 'all') {
@@ -43,10 +55,8 @@ export async function GET(request: NextRequest) {
       params.push(`%${company}%`);
     }
 
-    sql += ' GROUP BY s.id';
-
     if (hasBalance) {
-      sql += ' HAVING (total_purchases - total_payments) > 0.01';
+      sql += ' HAVING balance > 0';
     }
 
     sql += ' ORDER BY s.name ASC';
@@ -64,6 +74,7 @@ export async function GET(request: NextRequest) {
         markupPercentage: s.markup_percentage ? parseFloat(s.markup_percentage) : 0,
         totalPurchases: parseFloat(s.total_purchases || 0),
         totalPayments: parseFloat(s.total_payments || 0),
+        totalCreditMemos: parseFloat(s.total_credit_memos || 0),
         balance: parseFloat(s.balance || 0)
       })),
       timestamp: new Date().toISOString()
