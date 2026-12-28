@@ -57,6 +57,10 @@ export async function GET(request: NextRequest) {
           ${unitCostExpr('si', 'p_cost', { hasCostAtSale: true })} as unit_cost,
           GREATEST(0, COALESCE(pti.discount_amount, 0)) as discount_amount,
           ${lineDateExpr('si', 'st.invoice_date')} as transaction_date,
+          -- When it happened, for display. invoice_date is a DATE column, so
+          -- showing transaction_date printed every sale at 00:00. The filter
+          -- stays on transaction_date to keep matching /api/sales/by-product.
+          ${lineDateExpr('si', 'COALESCE(pt.transaction_time, TIMESTAMP(st.invoice_date, TIME(st.created_at)))')} as occurred_at,
           pt.order_number as order_number,
           pt.si_number as si_number,
           c.name as customer_name,
@@ -92,6 +96,7 @@ export async function GET(request: NextRequest) {
           ${unitCostExpr('sii', 'p_cost', { hasCostAtSale: true })} as unit_cost,
           0 as discount_amount,
           sinv.invoice_date as transaction_date,
+          TIMESTAMP(sinv.invoice_date, TIME(sinv.created_at)) as occurred_at,
           -- The invoice reference (INV-001012), not its internal id.
           REGEXP_REPLACE(sinv.reference, '^INV-', '') as order_number,
           NULL as si_number,
@@ -116,6 +121,7 @@ export async function GET(request: NextRequest) {
           ${unitCostExpr('soi', 'p_cost', { hasCostAtSale: false })} as unit_cost,
           0 as discount_amount,
           so.order_date as transaction_date,
+          TIMESTAMP(so.order_date, TIME(so.created_at)) as occurred_at,
           so.reference as order_number,
           NULL as si_number,
           c.name as customer_name,
@@ -130,7 +136,7 @@ export async function GET(request: NextRequest) {
       SELECT
         al.product_id,
         p.name as product_name,
-        al.transaction_date,
+        COALESCE(al.occurred_at, al.transaction_date) as occurred_at,
         al.order_number,
         al.si_number,
         al.customer_name,
@@ -177,7 +183,7 @@ export async function GET(request: NextRequest) {
 
     // Oldest first within a product, so an exported history reads as a ledger.
     // Asking for one more than the cap is how we detect that we hit it.
-    const fullSql = `${sql}${where} ORDER BY al.product_id, al.transaction_date ASC LIMIT ?`;
+    const fullSql = `${sql}${where} ORDER BY al.product_id, al.transaction_date ASC, al.occurred_at ASC LIMIT ?`;
     const rows = await query(fullSql, [...params, maxRows + 1]);
 
     const truncated = rows.length > maxRows;
@@ -195,7 +201,7 @@ export async function GET(request: NextRequest) {
       return {
         productId: r.product_id,
         productName: r.product_name,
-        date: r.transaction_date,
+        date: r.occurred_at,
         orderNumber: r.order_number != null ? String(r.order_number) : '',
         siNumber: r.si_number != null ? String(r.si_number) : null,
         customerName: r.customer_name || 'Walk-in Customer',
