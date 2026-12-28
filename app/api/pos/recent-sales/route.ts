@@ -3,75 +3,95 @@ import { query } from '@/lib/mysql';
 import { ensureBuyerColumns } from '@/lib/ensure-buyer-columns';
 import { SALE_DOCUMENT_SELECT, hydrateSales } from '@/lib/pos/sale-documents';
 
+const PAGE_SIZE = 20;
+
+/**
+ * POS sales, newest first, one page at a time. Pass the previous response's
+ * `nextCursor` as `cursor` for the next page; it is null on the last one.
+ *
+ * The page's ids are picked first, off the created_at index, and only those
+ * sales are read in full — so a page costs the same however long the history.
+ */
 export async function GET(request: NextRequest) {
   try {
     await ensureBuyerColumns();
 
-    // 1. Fetch recent sales transactions
     const { searchParams } = new URL(request.url);
     const terminalId = searchParams.get('terminalId');
-    const queryParam = searchParams.get('query');
+    const search = searchParams.get('query');
     const customerId = searchParams.get('customerId');
     const dateFrom = searchParams.get('dateFrom');
     const dateTo = searchParams.get('dateTo');
+    const cursor = searchParams.get('cursor');
 
-    // 1. Fetch sales transactions
-    // We join with pos_transactions to get terminal info and strictly filter POS sales
-    let salesQuery = `${SALE_DOCUMENT_SELECT}
-      WHERE LOWER(st.status) NOT IN ('voided', 'returned')
-    `;
-
+    const where = ["st.status NOT IN ('Voided', 'Returned')"];
     const params: any[] = [];
-    
+
+    // Only sales rung up on a POS. EXISTS, not a join: a sale with returns has
+    // several pos_transactions rows and must still count once towards the page.
+    let posRow = 'SELECT 1 FROM pos_transactions pt WHERE pt.sale_id = st.id';
     if (terminalId && terminalId !== 'all') {
-        salesQuery += ' AND pt.terminal_id = ?';
-        params.push(terminalId);
+      posRow += ' AND pt.terminal_id = ?';
+      params.push(terminalId);
     }
+    where.push(`EXISTS (${posRow})`);
 
-    if (queryParam) {
-        salesQuery += ' AND (pt.order_number LIKE ? OR st.id LIKE ? OR pt.si_number LIKE ? OR c.name LIKE ?)';
-        params.push(`%${queryParam}%`, `%${queryParam}%`, `%${queryParam}%`, `%${queryParam}%`);
+    if (search) {
+      const like = `%${search}%`;
+      where.push(`(st.id LIKE ? OR c.name LIKE ? OR EXISTS (
+        SELECT 1 FROM pos_transactions ps
+         WHERE ps.sale_id = st.id AND (ps.order_number LIKE ? OR ps.si_number LIKE ?)))`);
+      params.push(like, like, like, like);
     }
-
     if (customerId) {
-        salesQuery += ' AND st.customer_id = ?';
-        params.push(customerId);
+      where.push('st.customer_id = ?');
+      params.push(customerId);
     }
-
+    // Compared as ranges, not DATE(created_at), so the index applies.
     if (dateFrom) {
-        salesQuery += ' AND DATE(st.created_at) >= ?';
-        params.push(dateFrom);
+      where.push('st.created_at >= ?');
+      params.push(dateFrom);
     }
-
     if (dateTo) {
-        salesQuery += ' AND DATE(st.created_at) <= ?';
-        params.push(dateTo);
+      where.push('st.created_at < DATE_ADD(?, INTERVAL 1 DAY)');
+      params.push(dateTo);
+    }
+    // The cursor is a sale id: MySQL looks its created_at up itself, so the
+    // timestamp never makes a timezone-lossy round trip through the browser.
+    if (cursor) {
+      const cursorAt = '(SELECT cur.created_at FROM sales_transactions cur WHERE cur.id = ?)';
+      where.push(`st.created_at <= ${cursorAt} AND (st.created_at < ${cursorAt} OR st.id < ?)`);
+      params.push(cursor, cursor, cursor);
     }
 
-    salesQuery += ' ORDER BY st.created_at DESC';
+    const pageRows = (await query(
+      `SELECT /*+ NO_SEMIJOIN() */ st.id
+         FROM sales_transactions st
+         ${search ? 'LEFT JOIN customers c ON st.customer_id = c.id' : ''}
+        WHERE ${where.join(' AND ')}
+        ORDER BY st.created_at DESC, st.id DESC
+        LIMIT ${PAGE_SIZE + 1}`,
+      params
+    )) as any[];
 
-    const isFiltered = !!(queryParam || dateFrom || dateTo);
-    salesQuery += isFiltered ? ' LIMIT 100' : ' LIMIT 50';
+    const ids = pageRows.slice(0, PAGE_SIZE).map((r) => r.id);
+    const nextCursor = pageRows.length > PAGE_SIZE ? ids[ids.length - 1] : null;
 
-    const rawSales = await query(salesQuery, params);
-    
-    // Deduplicate sales by ID
-    const uniqueSalesMap = new Map();
-    rawSales.forEach((sale: any) => {
-        if (!uniqueSalesMap.has(sale.id)) {
-            uniqueSalesMap.set(sale.id, sale);
-        }
-    });
+    let data: any[] = [];
+    if (ids.length) {
+      // The sale's own POS row sorts before its returns, so it is the one kept.
+      const rows = (await query(
+        `${SALE_DOCUMENT_SELECT}
+          WHERE st.id IN (?)
+          ORDER BY pt.transaction_type = 'sale' DESC`,
+        [ids]
+      )) as any[];
+      const byId = new Map<string, any>();
+      for (const row of rows) if (!byId.has(row.id)) byId.set(row.id, row);
+      data = await hydrateSales(ids.map((id) => byId.get(id)).filter(Boolean));
+    }
 
-    // Cap results: more room when filtering, small "recent" view otherwise
-    const sales = Array.from(uniqueSalesMap.values()).slice(0, isFiltered ? 50 : 20);
-
-    const salesWithItems = await hydrateSales(sales);
-
-    return NextResponse.json({
-      success: true,
-      data: salesWithItems,
-    });
+    return NextResponse.json({ success: true, data, nextCursor });
   } catch (error: any) {
     console.error('Error fetching recent sales:', error);
     return NextResponse.json(

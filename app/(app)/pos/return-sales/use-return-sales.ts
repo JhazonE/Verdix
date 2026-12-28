@@ -11,7 +11,7 @@ import { pickSupplier } from '@/lib/supplier-footer';
 import { ExchangeSlipGenerator, ExchangeSlipData } from '@/lib/exchange-slip-generator';
 import { getApiUrl } from '@/lib/api-config';
 import { useReactToPrint } from 'react-to-print';
-import { buildRecentSalesQuery } from '../transaction-search/build-recent-sales-query';
+import { useSalesList } from '../transaction-search/use-sales-list';
 import { calculateExchangeBalance } from '@/lib/pos/exchange-balance';
 import { refundsForLines } from '@/lib/pos/refund-amount';
 import type { ExchangeReplacementItem, ExchangeResult } from './return-sales-types';
@@ -53,8 +53,6 @@ export function useReturnSales({
   const [mcNumber, setMcNumber] = useState('');
   // The BIR numbers of the terminal that filed the return, for its slip.
   const [returnTerminal, setReturnTerminal] = useState<TerminalBirFields>({});
-  const [recentSales, setRecentSales] = useState<Sale[]>([]);
-  const [isRecentLoading, setIsRecentLoading] = useState(false);
   const [exchangeReturnItem, setExchangeReturnItem] = useState<SaleItem | null>(null);
   const [replacementItem, setReplacementItem] = useState<ExchangeReplacementItem | null>(null);
   const [exchangeResult, setExchangeResult] = useState<ExchangeResult | null>(null);
@@ -152,19 +150,7 @@ export function useReturnSales({
     }
   }, [isOpen]);
 
-  useEffect(() => {
-    if (!(isOpen && step === 'input_so')) return;
-    const t = setTimeout(() => {
-      setIsRecentLoading(true);
-      const qs = buildRecentSalesQuery({ query: searchText, dateFrom, dateTo });
-      fetch(getApiUrl(`/pos/recent-sales${qs}`), { cache: 'no-store' })
-        .then(res => res.json())
-        .then(result => { if (result.success) setRecentSales(result.data || []); })
-        .catch(() => {})
-        .finally(() => setIsRecentLoading(false));
-    }, 300);
-    return () => clearTimeout(t);
-  }, [isOpen, step, searchText, dateFrom, dateTo]);
+  const recentList = useSalesList({ enabled: isOpen && step === 'input_so', searchText, dateFrom, dateTo });
 
   const handlePickSale = useCallback((sale: Sale) => {
     setSelectedSale(sale);
@@ -483,8 +469,7 @@ export function useReturnSales({
     returnedTotal,
     mcNumber,
     returnTerminal,
-    recentSales,
-    isRecentLoading,
+    recentList,
     posSettings,
     exchangeReturnItem,
     exchangeReturnValue,

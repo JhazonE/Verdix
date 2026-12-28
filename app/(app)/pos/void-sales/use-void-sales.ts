@@ -6,7 +6,7 @@ import { usePrinter } from '@/lib/use-printer';
 import { VoidSlipGenerator } from '@/lib/void-slip-generator';
 import type { Sale } from '@/lib/types';
 import type { VoidStep, PosSettings } from './void-sales-types';
-import { buildRecentSalesQuery } from '../transaction-search/build-recent-sales-query';
+import { useSalesList } from '../transaction-search/use-sales-list';
 
 type Options = {
   isOpen: boolean;
@@ -22,8 +22,6 @@ export function useVoidSales({ isOpen, onOpenChange }: Options) {
   const [searchError, setSearchError] = useState('');
   const [selectedSale, setSelectedSale] = useState<Sale | null>(null);
   const [posSettings, setPosSettings] = useState<PosSettings | null>(null);
-  const [recentSales, setRecentSales] = useState<Sale[]>([]);
-  const [isRecentLoading, setIsRecentLoading] = useState(false);
   const [isVoiding, setIsVoiding] = useState(false);
   const [voidError, setVoidError] = useState('');
   const [voidReason, setVoidReason] = useState('');
@@ -74,19 +72,7 @@ export function useVoidSales({ isOpen, onOpenChange }: Options) {
     }
   }, [isOpen]);
 
-  useEffect(() => {
-    if (!(isOpen && step === 'input_so')) return;
-    const t = setTimeout(() => {
-      setIsRecentLoading(true);
-      const qs = buildRecentSalesQuery({ query: searchText, dateFrom, dateTo });
-      fetch(getApiUrl(`/pos/recent-sales${qs}`), { cache: 'no-store' })
-        .then(res => res.json())
-        .then(result => { if (result.success) setRecentSales(result.data || []); })
-        .catch(() => {})
-        .finally(() => setIsRecentLoading(false));
-    }, 300);
-    return () => clearTimeout(t);
-  }, [isOpen, step, searchText, dateFrom, dateTo]);
+  const recentList = useSalesList({ enabled: isOpen && step === 'input_so', searchText, dateFrom, dateTo });
 
   const handlePickSale = useCallback((sale: Sale) => {
     setSelectedSale(sale);
@@ -196,8 +182,7 @@ export function useVoidSales({ isOpen, onOpenChange }: Options) {
     searchError,
     selectedSale,
     posSettings,
-    recentSales,
-    isRecentLoading,
+    recentList,
     isVoiding,
     voidError,
     voidReason,

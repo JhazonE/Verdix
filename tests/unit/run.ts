@@ -28,6 +28,7 @@ import './z-reading-period.test';
 import './z-reading-return-vat.test';
 import './z-reading-filed-vatable.test';
 import './naac-stays-vatable.test';
+import './sales-pages.test';
 import './short-over-format.test';
 import './return-credit-void-refund.test';
 import './terminal-identity-resolve.test';

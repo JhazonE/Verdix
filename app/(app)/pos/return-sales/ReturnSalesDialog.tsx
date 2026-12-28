@@ -18,6 +18,7 @@ import { useReturnSales } from './use-return-sales';
 import type { ReturnSalesDialogProps } from './return-sales-types';
 import { format } from 'date-fns';
 import { TransactionSearchBar } from '../transaction-search/TransactionSearchBar';
+import { LoadMoreRow } from '../transaction-search/LoadMoreRow';
 
 export function ReturnSalesDialog({
   isOpen,
@@ -60,8 +61,7 @@ export function ReturnSalesDialog({
     returnedTotal,
     mcNumber,
     returnTerminal,
-    recentSales,
-    isRecentLoading,
+    recentList,
     posSettings,
     exchangeReturnItem,
     exchangeReturnValue,
@@ -89,6 +89,7 @@ export function ReturnSalesDialog({
     creditSlipRef,
     exchangeSlipRef,
   });
+  const { sales: recentSales, isLoading: isRecentLoading } = recentList;
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -215,11 +216,19 @@ export function ReturnSalesDialog({
                       <Loader2 className="h-4 w-4 animate-spin" /> Loading…
                     </div>
                   ) : recentSales.length > 0 ? (
-                    recentSales.map((sale: any, index: number) => (
-                      <TransactionPickRow key={sale.id} sale={sale} onPick={handlePickSale} isHighlighted={highlightedIndex === index} />
-                    ))
+                    <>
+                      {recentSales.map((sale: any, index: number) => (
+                        <TransactionPickRow key={sale.id} sale={sale} onPick={handlePickSale} isHighlighted={highlightedIndex === index} />
+                      ))}
+                      <LoadMoreRow
+                        hasMore={recentList.hasMore}
+                        isLoadingMore={recentList.isLoadingMore}
+                        loadFailed={recentList.loadFailed}
+                        onLoadMore={recentList.loadMore}
+                      />
+                    </>
                   ) : (
-                    <div className="p-6 text-center text-sm text-muted-foreground">No recent transactions.</div>
+                    <div className="p-6 text-center text-sm text-muted-foreground">{recentList.loadFailed ? 'Could not load transactions.' : (searchText || dateFrom || dateTo) ? 'No transactions match your search.' : 'No recent transactions.'}</div>
                   )}
                 </ScrollArea>
               </div>

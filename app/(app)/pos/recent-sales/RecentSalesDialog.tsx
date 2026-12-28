@@ -17,6 +17,7 @@ import type { RecentSalesDialogProps } from './recent-sales-types';
 import { formatCurrency } from './recent-sales-utils';
 import { formatSINumber } from '@/lib/si-number';
 import { TransactionSearchBar } from '../transaction-search/TransactionSearchBar';
+import { LoadMoreRow } from '../transaction-search/LoadMoreRow';
 
 export function RecentSalesDialog({
   isOpen,
@@ -28,8 +29,7 @@ export function RecentSalesDialog({
     step,
     saleToPrint,
     selectedSale,
-    recentSales,
-    isLoading,
+    recentList,
     posSettings,
     setSelectedSale,
     handleAuthSuccess,
@@ -45,6 +45,7 @@ export function RecentSalesDialog({
     printMode,
     initialSettings,
   });
+  const { sales: recentSales, isLoading } = recentList;
 
   const [highlightedIndex, setHighlightedIndex] = useState<number | null>(null);
   const [largeInvoiceSale, setLargeInvoiceSale] = useState<Sale | null>(null);
@@ -151,7 +152,7 @@ export function RecentSalesDialog({
                   <div className="flex flex-col border-b bg-muted/40 px-3 py-2 shrink-0 gap-2">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Transactions</span>
-                      {!isLoading && <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">{recentSales.length}</span>}
+                      {!isLoading && <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">{recentSales.length}{recentList.hasMore ? '+' : ''}</span>}
                     </div>
                     <TransactionSearchBar
                       searchText={searchText}
@@ -184,7 +185,7 @@ export function RecentSalesDialog({
                             </div>
                             <div className="mt-0.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
                               <span className="truncate">{sale.customer?.name || 'Walk-in'}</span>
-                              <span className="shrink-0">{format(new Date(sale.date || new Date()), 'p')}</span>
+                              <span className="shrink-0">{format(new Date(sale.date || new Date()), 'MMM d, p')}</span>
                             </div>
                             <div className="mt-1">
                               <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
@@ -196,8 +197,16 @@ export function RecentSalesDialog({
                       })
                     ) : (
                       <div className="p-4 text-center text-sm text-muted-foreground">
-                        {(searchText || dateFrom || dateTo) ? 'No transactions match your search.' : 'No recent sales found.'}
+                        {recentList.loadFailed ? 'Could not load transactions.' : (searchText || dateFrom || dateTo) ? 'No transactions match your search.' : 'No recent sales found.'}
                       </div>
+                    )}
+                    {!isLoading && recentSales.length > 0 && (
+                      <LoadMoreRow
+                        hasMore={recentList.hasMore}
+                        isLoadingMore={recentList.isLoadingMore}
+                        loadFailed={recentList.loadFailed}
+                        onLoadMore={recentList.loadMore}
+                      />
                     )}
                   </ScrollArea>
                 </div>

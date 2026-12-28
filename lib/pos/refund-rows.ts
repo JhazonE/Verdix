@@ -15,6 +15,11 @@ export const REFUND_ROWS_SQL = `
    WHERE sale_id = ?
    ORDER BY created_at, CHAR_LENGTH(id), id`;
 
+/** REFUND_ROWS_SQL for many sales at once, each row carrying its sale_id. */
+export const REFUND_ROWS_BY_SALE_SQL = REFUND_ROWS_SQL
+  .replace('SELECT ', 'SELECT sale_id, ')
+  .replace('sale_id = ?', 'sale_id IN (?)');
+
 export function toRefundRows(rows: any[]): RefundRow[] {
   return (rows || []).map(r => ({
     productId: String(r.product_id),

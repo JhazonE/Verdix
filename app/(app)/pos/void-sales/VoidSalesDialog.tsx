@@ -29,6 +29,7 @@ import { AdminAuthDialog } from '../admin-auth/AdminAuthDialog';
 import { useVoidSales } from './use-void-sales';
 import type { VoidSalesDialogProps } from './void-sales-types';
 import { TransactionSearchBar } from '../transaction-search/TransactionSearchBar';
+import { LoadMoreRow } from '../transaction-search/LoadMoreRow';
 
 const peso = (n: number) => `₱${(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -226,8 +227,7 @@ export function VoidSalesDialog(props: VoidSalesDialogProps) {
     clearSearch,
     searchError,
     selectedSale,
-    recentSales,
-    isRecentLoading,
+    recentList,
     isVoiding,
     voidError,
     voidReason,
@@ -239,6 +239,7 @@ export function VoidSalesDialog(props: VoidSalesDialogProps) {
     handleBackToSearch,
   } = useVoidSales({ isOpen, onOpenChange });
 
+  const { sales: recentSales, isLoading: isRecentLoading } = recentList;
   const [highlightedIndex, setHighlightedIndex] = useState<number | null>(null);
 
   useEffect(() => {
@@ -329,11 +330,19 @@ export function VoidSalesDialog(props: VoidSalesDialogProps) {
                                     <Loader2 className="h-4 w-4 animate-spin" /> Loading…
                                 </div>
                             ) : recentSales.length > 0 ? (
-                                recentSales.map((sale: any, index: number) => (
-                                    <TransactionPickRow key={sale.id} sale={sale} onPick={handlePickSale} accent="rose" isHighlighted={highlightedIndex === index} />
-                                ))
+                                <>
+                                  {recentSales.map((sale: any, index: number) => (
+                                      <TransactionPickRow key={sale.id} sale={sale} onPick={handlePickSale} accent="rose" isHighlighted={highlightedIndex === index} />
+                                  ))}
+                                  <LoadMoreRow
+                                    hasMore={recentList.hasMore}
+                                    isLoadingMore={recentList.isLoadingMore}
+                                    loadFailed={recentList.loadFailed}
+                                    onLoadMore={recentList.loadMore}
+                                  />
+                                </>
                             ) : (
-                                <div className="p-6 text-center text-sm text-muted-foreground">No recent transactions.</div>
+                                <div className="p-6 text-center text-sm text-muted-foreground">{recentList.loadFailed ? 'Could not load transactions.' : (searchText || dateFrom || dateTo) ? 'No transactions match your search.' : 'No recent transactions.'}</div>
                             )}
                         </ScrollArea>
                     </div>

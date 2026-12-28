@@ -7,7 +7,7 @@ import { useToast } from '@/hooks/use-toast';
 import { ReceiptGenerator } from '@/lib/receipt-generator';
 import { getApiUrl } from '@/lib/api-config';
 import { mapSaleToReceiptDetails } from './recent-sales-utils';
-import { buildRecentSalesQuery } from '../transaction-search/build-recent-sales-query';
+import { useSalesList } from '../transaction-search/use-sales-list';
 
 type Options = {
   isOpen: boolean;
@@ -16,12 +16,11 @@ type Options = {
   initialSettings?: SystemSettings | null;
 };
 
-type ReturnType = {
+type RecentSalesState = {
   step: 'loading' | 'auth' | 'list';
   saleToPrint: any;
   selectedSale: any;
-  recentSales: any[];
-  isLoading: boolean;
+  recentList: ReturnType<typeof useSalesList>;
   posSettings: any;
   isPrinting: boolean;
   setSelectedSale: (sale: any) => void;
@@ -45,17 +44,16 @@ export function useRecentSales({
   onOpenChange,
   printMode,
   initialSettings
-}: Options): ReturnType {
+}: Options): RecentSalesState {
   const [step, setStep] = useState<'loading' | 'auth' | 'list'>('loading');
   const [saleToPrint, setSaleToPrint] = useState<Sale | null>(null);
   const [selectedSale, setSelectedSale] = useState<Sale | null>(null);
-  const [recentSales, setRecentSales] = useState<Sale[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [searchText, setSearchText] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
-  const searchParamsRef = useRef({ query: '', dateFrom: '', dateTo: '' });
-  searchParamsRef.current = { query: searchText, dateFrom, dateTo };
+  const recentList = useSalesList({
+    enabled: isOpen && step === 'list', searchText, dateFrom, dateTo, pollMs: 3000,
+  });
   const [posSettings, setPosSettings] = useState<SystemSettings | null>(initialSettings || null);
   const nativePrinterName = typeof window !== 'undefined' ? localStorage.getItem('pos_printer_name') || undefined : undefined;
   const { isPrinting, isConnected, connect, print } = usePrinter(printMode, nativePrinterName);
@@ -66,7 +64,6 @@ export function useRecentSales({
     if (isOpen) {
       authSucceededRef.current = false;
       setStep('loading');
-      setIsLoading(true);
       setSaleToPrint(null);
       setSelectedSale(null);
       setSearchText('');
@@ -106,45 +103,11 @@ export function useRecentSales({
     }
   }, [isOpen]);
 
+  // Open on the newest sale, so its products show without a click.
+  const newestSale = recentList.isLoading ? undefined : recentList.sales[0];
   useEffect(() => {
-    if (isOpen && step === 'list') {
-      const fetchRecentSales = async () => {
-        try {
-          const qs = buildRecentSalesQuery(searchParamsRef.current);
-          const response = await fetch(getApiUrl(`/pos/recent-sales${qs}`), { cache: 'no-store' });
-          if (!response.ok) throw new Error(`API error ${response.status}`);
-          const result = await response.json();
-
-          if (result.success) {
-            setRecentSales(result.data);
-            setSelectedSale(prev => prev || result.data[0] || null);
-          } else {
-            console.error('Failed to fetch recent sales:', result.error);
-          }
-        } catch (error) {
-          console.error('Error fetching recent sales:', error);
-        } finally {
-          setIsLoading(false);
-        }
-      };
-
-      fetchRecentSales();
-      const interval = setInterval(fetchRecentSales, 3000);
-      return () => clearInterval(interval);
-    }
-  }, [isOpen, step]);
-
-  useEffect(() => {
-    if (!(isOpen && step === 'list')) return;
-    const t = setTimeout(() => {
-      const qs = buildRecentSalesQuery(searchParamsRef.current);
-      fetch(getApiUrl(`/pos/recent-sales${qs}`), { cache: 'no-store' })
-        .then(res => res.json())
-        .then(result => { if (result.success) setRecentSales(result.data); })
-        .catch(() => {});
-    }, 300);
-    return () => clearTimeout(t);
-  }, [searchText, dateFrom, dateTo, isOpen, step]);
+    if (isOpen && step === 'list' && newestSale) setSelectedSale(prev => prev || newestSale);
+  }, [isOpen, step, newestSale]);
 
   const handleAuthSuccess = useCallback(() => {
     authSucceededRef.current = true;
@@ -229,8 +192,7 @@ export function useRecentSales({
     step,
     saleToPrint,
     selectedSale,
-    recentSales,
-    isLoading,
+    recentList,
     posSettings,
     isPrinting,
     setSelectedSale,
