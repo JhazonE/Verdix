@@ -170,6 +170,7 @@ import './169_add_large_invoice_paper_size';
 import './170_add_large_invoice_margins';
 import './171_index_recent_sales';
 import './172_add_supplier_payment_number';
+import './173_add_cost_at_sale_to_order_items';
 
 // Import runner functions
 import { migrateUp, migrateDown } from './runner';

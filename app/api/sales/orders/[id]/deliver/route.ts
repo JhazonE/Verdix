@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withTransaction } from '../../../../../../lib/mysql';
 import { baseQuantity, getBaseUnit } from '@/lib/selling-units';
 import { updateStockAndRecordMovement } from '@/lib/stock-movements';
+import { deductFromBatches, getBatchCostingSettings } from '@/lib/batch-deduction';
+import { resolveCostAtSale } from '@/lib/selling-unit-cost';
 import { isService } from '@/lib/product-type';
 import { assertNoPackages } from '@/lib/package-components-db';
 import { PACKAGE_SALES_REFUSAL, isPackageRefusal } from '@/lib/package-components';
@@ -42,7 +44,8 @@ export async function POST(
       //    whole delivery, and with negative inventory enabled it would instead
       //    drive the service's stock negative.
       const [items]: any = await connection.query(
-        `SELECT soi.product_id, soi.product_name, soi.quantity, soi.selling_unit_factor, p.type
+        `SELECT soi.id, soi.product_id, soi.product_name, soi.quantity,
+                soi.selling_unit_id, soi.selling_unit_factor, p.type
          FROM sales_order_items soi
          LEFT JOIN products p ON p.id = soi.product_id
          WHERE soi.sales_order_id = ?`,
@@ -59,7 +62,7 @@ export async function POST(
       //     A line's own recorded factor wins (the order was placed in that unit);
       //     an order written before selling units has NULL, so fall back to the
       //     product's base unit, then to factor 1.
-      const linesInBase: Array<{ item: any; qtyInBase: number }> = [];
+      const linesInBase: Array<{ item: any; qtyInBase: number; factor: number }> = [];
       for (const item of stockedItems) {
         let factor = Number(item.selling_unit_factor ?? 0);
         if (!Number.isFinite(factor) || factor <= 0) {
@@ -72,7 +75,7 @@ export async function POST(
             `Invalid quantity on order item for product ${item.product_id}: ${item.quantity}`
           );
         }
-        linesInBase.push({ item, qtyInBase: baseQuantity(qty, factor) });
+        linesInBase.push({ item, qtyInBase: baseQuantity(qty, factor), factor });
       }
 
       // 3. Stock availability check (unless negative inventory is allowed).
@@ -90,7 +93,12 @@ export async function POST(
       }
 
       // 4. Deduct stock — one product, one stock figure, in base units.
-      for (const { item, qtyInBase } of linesInBase) {
+      //    A 'sale' movement leaves inventory_batches alone, so the FIFO batches
+      //    are drawn here too, after the movement has locked the product row.
+      //    Their cost is kept on the order line for the invoice to copy: by the
+      //    time it is written, other sales may have moved the batches on.
+      const { oversellBlock } = await getBatchCostingSettings(connection);
+      for (const { item, qtyInBase, factor } of linesInBase) {
         await updateStockAndRecordMovement(
           item.product_id,
           -qtyInBase,
@@ -99,6 +107,15 @@ export async function POST(
           'sale',
           `Delivery of Sales Order: ${order.reference || orderId} (${item.product_name})`,
           connection as any
+        );
+        const deduction = await deductFromBatches(item.product_id, qtyInBase, oversellBlock, connection);
+        await connection.query(
+          'UPDATE sales_order_items SET cost_at_sale = ?, batch_source = ? WHERE id = ?',
+          [
+            await resolveCostAtSale(deduction, factor, item.selling_unit_id, connection),
+            JSON.stringify(deduction.splits),
+            item.id,
+          ]
         );
       }
 
@@ -109,7 +126,9 @@ export async function POST(
     });
   } catch (error: any) {
     console.error('Error delivering sales order:', error);
-    const status = isPackageRefusal(error) || error.message?.includes('Insufficient stock') ? 400 : 500;
+    const status = isPackageRefusal(error)
+      || error.message?.includes('Insufficient stock')
+      || error.message?.startsWith('Batch stock exhausted') ? 400 : 500;
     return NextResponse.json({ success: false, error: error.message || 'Failed to deliver order' }, { status });
   }
 }

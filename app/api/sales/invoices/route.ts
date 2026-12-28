@@ -123,8 +123,9 @@ export async function POST(request: NextRequest) {
         await conn.execute(
           `INSERT INTO sales_invoice_items (
              id, sales_invoice_id, product_id, product_name, quantity, price,
-             selling_unit_id, selling_unit_name, selling_unit_factor, vatable, created_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+             selling_unit_id, selling_unit_name, selling_unit_factor, vatable,
+             cost_at_sale, batch_source, created_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
           [
             itemId,
             invoiceId,
@@ -136,6 +137,12 @@ export async function POST(request: NextRequest) {
             item.selling_unit_name ?? null,
             item.selling_unit_factor ?? null,
             item.vatable ? 1 : 0,
+            // Recorded when the order was delivered (that is when the stock
+            // left). NULL on orders delivered before migration 173.
+            item.cost_at_sale ?? null,
+            item.batch_source == null || typeof item.batch_source === 'string'
+              ? item.batch_source ?? null
+              : JSON.stringify(item.batch_source),
           ]
         );
       }
