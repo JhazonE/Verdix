@@ -246,7 +246,7 @@ export default function BatchProfitPage() {
         <CardContent>
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-2">
-              <label className="text-sm font-medium">From</label>
+              <label className="block text-sm font-medium">From</label>
               <Popover>
                 <PopoverTrigger asChild>
                   <Button
@@ -269,7 +269,7 @@ export default function BatchProfitPage() {
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-medium">To</label>
+              <label className="block text-sm font-medium">To</label>
               <Popover>
                 <PopoverTrigger asChild>
                   <Button
