@@ -171,6 +171,7 @@ import './170_add_large_invoice_margins';
 import './171_index_recent_sales';
 import './172_add_supplier_payment_number';
 import './173_add_cost_at_sale_to_order_items';
+import './174_add_cash_count_reading_toggles';
 
 // Import runner functions
 import { migrateUp, migrateDown } from './runner';

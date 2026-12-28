@@ -16,6 +16,7 @@ export function ZReadingWarningDialog({
   open,
   onOpenChange,
   onConfirm,
+  saveOnly = false,
 }: ZReadingWarningDialogProps) {
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -23,7 +24,7 @@ export function ZReadingWarningDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Generate Z-Reading?</AlertDialogTitle>
           <AlertDialogDescription>
-            This will close out the current business day for this terminal. No further sales can be made here until a new shift is started. Continue?
+            This will close out the current business day for this terminal. No further sales can be made here until a new shift is started. {saveOnly ? 'The reading will be saved without a preview or print. ' : ''}Continue?
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

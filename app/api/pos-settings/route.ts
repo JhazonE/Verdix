@@ -86,6 +86,8 @@ export async function GET(request: NextRequest) {
       { name: 'large_invoice_margin_left', type: 'DECIMAL(4,2) NULL' },
       { name: 'large_invoice_margin_right', type: 'DECIMAL(4,2) NULL' },
       { name: 'enable_idle_logout', type: 'TINYINT(1) NOT NULL DEFAULT 1' },
+      { name: 'enable_shift_settlement', type: 'TINYINT(1) NOT NULL DEFAULT 1' },
+      { name: 'reading_save_only', type: 'TINYINT(1) NOT NULL DEFAULT 0' },
       ...SUPPLIER_FIELDS.map((f) => ({ name: f.column, type: `${f.type} NULL` }))
     ];
 
@@ -213,6 +215,8 @@ export async function GET(request: NextRequest) {
         enable_quick_add_customer AS enableQuickAddCustomer,
         enable_browser_pos AS enableBrowserPos,
         enable_idle_logout AS enableIdleLogout,
+        enable_shift_settlement AS enableShiftSettlement,
+        reading_save_only AS readingSaveOnly,
         show_cost_on_sales_invoice AS showCostOnSalesInvoice,
         large_invoice_show_business_name AS largeInvoiceShowBusinessName,
         large_invoice_show_counted_items AS largeInvoiceShowCountedItems,
@@ -488,6 +492,8 @@ export async function POST(request: NextRequest) {
         enableQuickAddCustomer: 'enable_quick_add_customer',
         enableBrowserPos: 'enable_browser_pos',
         enableIdleLogout: 'enable_idle_logout',
+        enableShiftSettlement: 'enable_shift_settlement',
+        readingSaveOnly: 'reading_save_only',
         showCostOnSalesInvoice: 'show_cost_on_sales_invoice',
         largeInvoiceShowBusinessName: 'large_invoice_show_business_name',
         largeInvoiceShowCountedItems: 'large_invoice_show_counted_items',

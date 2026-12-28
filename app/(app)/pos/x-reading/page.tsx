@@ -10,7 +10,7 @@ import { useXReading } from './use-x-reading';
 export default function XReadingPage() {
   const {
     isAuthDialogOpen, setIsAuthDialogOpen,
-    showReport, xReadingData, businessSettings, loading,
+    showReport, xReadingData, businessSettings, loading, saveOnly,
     handleAdminAuthSuccess,
     loadXReadingData,
     handlePrint,
@@ -36,6 +36,12 @@ export default function XReadingPage() {
             <RefreshCw className="h-4 w-4 animate-spin" />
             <span>Loading X-Reading data...</span>
           </div>
+        </div>
+      ) : saveOnly ? (
+        <div className="min-h-screen bg-background flex items-center justify-center p-6 text-center">
+          <p className="max-w-md text-muted-foreground">
+            The X-Reading is saved automatically when the shift ends. View or print it from Sales › X-Reading.
+          </p>
         </div>
       ) : xReadingData ? (
         <XReadingReportView data={xReadingData} businessSettings={businessSettings} onPrint={handlePrint} />

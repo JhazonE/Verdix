@@ -508,6 +508,8 @@ export interface SystemSettings {
   overallReadingAuthUsername?: string | null;
   overallReadingAuthPassword?: string | null;
   enableIdleLogout?: boolean;
+  enableShiftSettlement?: boolean;
+  readingSaveOnly?: boolean;
   enableCashTransferAuth?: boolean;
   cashTransferAuthUsername?: string | null;
   cashTransferAuthPassword?: string | null;

@@ -29,11 +29,12 @@ function signedInUserId(): string | undefined {
 
 // onBack asks before closing (the back arrow); onDone closes outright, used
 // once a finalize has finished and there is nothing left to lose.
-function ZReadingReportView({ onBack, onDone, printMode, terminalId, terminalName, initialData }: { onBack: () => void, onDone: () => void, printMode: 'browser' | 'escpos' | 'usb' | 'native', terminalId?: string, terminalName?: string, initialData?: ZReadingData | null }): JSX.Element {
+function ZReadingReportView({ onBack, onDone, printMode, terminalId, terminalName, initialData, saveOnly = false }: { onBack: () => void, onDone: () => void, printMode: 'browser' | 'escpos' | 'usb' | 'native', terminalId?: string, terminalName?: string, initialData?: ZReadingData | null, saveOnly?: boolean }): JSX.Element {
   const [data, setData] = useState<ZReadingData | null>(initialData || null);
   const [businessSettings, setBusinessSettings] = useState<BusinessSettings | null>(null);
   const [isLoading, setIsLoading] = useState(!initialData);
   const [isSaving, setIsSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const nativePrinterName = typeof window !== 'undefined' ? localStorage.getItem('pos_printer_name') || undefined : undefined;
   const { isPrinting, isConnected, connect, print } = usePrinter(printMode, nativePrinterName);
   const { toast } = useToast();
@@ -155,6 +156,7 @@ function ZReadingReportView({ onBack, onDone, printMode, terminalId, terminalNam
     let savedId: string | undefined;
     try {
       setIsSaving(true);
+      setSaveFailed(false);
       const saveResponse = await fetch(getApiUrl('/sales/z-reading'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -165,6 +167,7 @@ function ZReadingReportView({ onBack, onDone, printMode, terminalId, terminalNam
       savedId = saveResult.data?.[0]?.id;
     } catch (error: any) {
       console.error('Z-Reading Error:', error);
+      setSaveFailed(true);
       toast({ title: 'Error', description: error.message || 'Failed to finalize Z-Reading.', variant: 'destructive' });
       return;
     } finally {
@@ -192,6 +195,15 @@ function ZReadingReportView({ onBack, onDone, printMode, terminalId, terminalNam
     setTimeout(() => onDone(), 1500);
   };
 
+  // Save-only: file the reading once, as soon as its figures arrive. A failed
+  // save waits for the Retry button rather than looping.
+  const autoSaveStartedRef = useRef(false);
+  useEffect(() => {
+    if (!saveOnly || data?.id !== 'PREVIEW' || autoSaveStartedRef.current) return;
+    autoSaveStartedRef.current = true;
+    handlePrintAndFinalize(false);
+  }, [saveOnly, data]);
+
   if (isLoading) {
     return (
       <div className="flex flex-col h-full max-h-[85vh]">
@@ -214,6 +226,32 @@ function ZReadingReportView({ onBack, onDone, printMode, terminalId, terminalNam
         </SheetHeader>
         <div className="flex flex-col items-center justify-center flex-1">
           <p className="text-muted-foreground">No Z-Reading data available.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (saveOnly) {
+    return (
+      <div className="flex flex-col h-full max-h-[85vh]">
+        <SheetHeader className="px-4 py-3 border-b flex-none text-left space-y-0">
+          <SheetTitle>Z-READING REPORT</SheetTitle>
+        </SheetHeader>
+        <div className="flex flex-col items-center justify-center flex-1 gap-4">
+          {saveFailed ? (
+            <>
+              <p className="text-muted-foreground">The Z-Reading was not saved.</p>
+              <div className="flex gap-2">
+                <Button variant="outline" onClick={onDone}>Close</Button>
+                <Button onClick={() => handlePrintAndFinalize(false)}>Try Again</Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+              <p className="text-muted-foreground">Saving Z-Reading...</p>
+            </>
+          )}
         </div>
       </div>
     );
@@ -257,7 +295,7 @@ function ZReadingReportView({ onBack, onDone, printMode, terminalId, terminalNam
   );
 }
 
-export function ZReadingDialog({ isOpen, onOpenChange, terminalId, terminalName, printMode, initialData, autoShow, requireAuth = true, authCredentials }: ZReadingDialogProps) {
+export function ZReadingDialog({ isOpen, onOpenChange, terminalId, terminalName, printMode, initialData, autoShow, saveOnly, requireAuth = true, authCredentials }: ZReadingDialogProps) {
   // initialData/autoShow are the end-shift report paths; !requireAuth is the
   // POS Setup toggle being off. All three go straight to the report.
   const skipAuth = !!initialData || !!autoShow || !requireAuth;
@@ -299,7 +337,9 @@ export function ZReadingDialog({ isOpen, onOpenChange, terminalId, terminalName,
           authSucceededRef.current = false;
         }}
         title="Z-Reading Authorization"
-        description="Admin password is required to generate the report."
+        description={saveOnly
+          ? 'Admin password is required. The reading is saved right away and closes this terminal\'s business day.'
+          : 'Admin password is required to generate the report.'}
         onSuccess={handleAuthSuccess}
       />
 
@@ -318,6 +358,7 @@ export function ZReadingDialog({ isOpen, onOpenChange, terminalId, terminalName,
             terminalId={terminalId}
             terminalName={terminalName}
             initialData={initialData}
+            saveOnly={saveOnly}
           />
           <ReadingConfirm
             open={isCloseConfirmOpen}

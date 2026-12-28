@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
+import { isReadingSaveOnly } from '@/lib/pos/cash-count-settings';
 import { Button } from '@/components/ui/button';
 import { ZReadingDialog } from '../z-reading-report/ZReadingDialog';
 import { useZReadingPage } from './use-z-reading-page';
@@ -46,6 +47,7 @@ export default function ZReadingPage() {
         printMode={settings?.printMode || 'browser'}
         // This address is reachable outside the POS screen, so it always asks.
         requireAuth
+        saveOnly={isReadingSaveOnly(settings?.readingSaveOnly)}
         authCredentials={settings?.enableZReadingAuth
           ? { username: settings.zReadingAuthUsername, password: settings.zReadingAuthPassword }
           : null}

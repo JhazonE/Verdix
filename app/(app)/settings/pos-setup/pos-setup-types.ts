@@ -72,6 +72,8 @@ export interface PosSettings extends SupplierSettings {
   overallReadingAuthUsername?: string | null;
   overallReadingAuthPassword?: string | null;
   enableIdleLogout?: boolean;
+  enableShiftSettlement?: boolean;
+  readingSaveOnly?: boolean;
   enableCashTransferAuth?: boolean;
   cashTransferAuthUsername?: string | null;
   cashTransferAuthPassword?: string | null;
@@ -177,6 +179,8 @@ export const DEFAULT_POS_SETTINGS: PosSettings = {
   overallReadingAuthUsername: '',
   overallReadingAuthPassword: '',
   enableIdleLogout: true,
+  enableShiftSettlement: true,
+  readingSaveOnly: false,
   enableCashTransferAuth: false,
   cashTransferAuthUsername: '',
   cashTransferAuthPassword: '',

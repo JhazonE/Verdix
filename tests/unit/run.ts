@@ -26,6 +26,7 @@ import './reprint-watermark.test';
 import './z-reading-discount-summary.test';
 import './z-reading-or-range.test';
 import './z-reading-record-before-print.test';
+import './cash-count-settings.test';
 import './z-reading-period.test';
 import './z-reading-return-vat.test';
 import './z-reading-filed-vatable.test';

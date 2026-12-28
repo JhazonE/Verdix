@@ -7,6 +7,7 @@ import { DiscountDialog } from '../discount/DiscountDialog';
 import { PriceEditDialog } from '../price-edit/PriceEditDialog';
 import { SuspendNoteDialog } from '../suspend-note/SuspendNoteDialog';
 import { AdminAuthDialog } from '../admin-auth/AdminAuthDialog';
+import { isShiftSettlementOn } from '@/lib/pos/cash-count-settings';
 import { EndShiftDialog } from '../end-shift/EndShiftDialog';
 import { CashTransferDialog } from '../cash-transfer/CashTransferDialog';
 import { CustomerAccountDialog } from '../customer-account/CustomerAccountDialog';
@@ -199,6 +200,7 @@ export function PosDialogs(pos: Props) {
         cashIn={pos.cashDeposits}
         cashOut={pos.cashPickups}
         onShiftEnd={pos.handleConfirmEndShift}
+        showSettlement={isShiftSettlementOn(pos.businessSettings?.enableShiftSettlement)}
       />
 
       <CashTransferDialog
@@ -265,12 +267,14 @@ export function PosDialogs(pos: Props) {
         autoShow={false}
         requireAuth={!!pos.businessSettings?.enableZReadingAuth}
         authCredentials={pos.zReadingAuthCredentials}
+        saveOnly={pos.readingSaveOnly}
       />
 
       <ZReadingWarningDialog
         open={pos.isZReadingWarningOpen}
         onOpenChange={pos.zReadingWarningOpenChange}
         onConfirm={pos.handleConfirmZReadingWarning}
+        saveOnly={pos.readingSaveOnly}
       />
 
       <OverallReadingDialog
@@ -287,6 +291,7 @@ export function PosDialogs(pos: Props) {
         onOpenOverallReading={pos.handleOpenOverallReadingFromEndShiftReport}
         onOpenXReading={pos.handleOpenXReadingFromEndShiftReport}
         onOpenZReadingWarning={pos.handleOpenZReadingWarningFromEndShiftReport}
+        saveOnly={pos.readingSaveOnly}
       />
 
       <XReadingDialog

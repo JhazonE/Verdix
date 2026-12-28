@@ -4,4 +4,6 @@ export interface EndShiftReportDialogProps {
   onOpenOverallReading: () => void;
   onOpenXReading: () => void;
   onOpenZReadingWarning: () => void;
+  /** Readings are saved without a preview, so X and Overall open nothing. */
+  saveOnly?: boolean;
 }

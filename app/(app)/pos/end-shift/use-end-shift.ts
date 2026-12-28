@@ -13,6 +13,8 @@ type Options = {
   membershipCash: number;
   cashIn: number;
   cashOut: number;
+  /** Count by denomination only, whatever mode this terminal remembered. */
+  denominationsOnly?: boolean;
 };
 
 /** How the drawer is counted: per denomination, or typed as one figure. */
@@ -22,8 +24,9 @@ export type CashCountMode = 'denominations' | 'exact';
 const EXACT_AMOUNT_PATTERN = /^\d*(\.\d{0,2})?$/;
 const MODE_STORAGE_KEY = 'pos_end_shift_mode';
 
-export function useEndShift({ isOpen, onShiftEnd, startingCash, cashSales, merchandiseCreditSlip = 0, membershipCash, cashIn, cashOut }: Options) {
-  const [mode, setMode] = useState<CashCountMode>('denominations');
+export function useEndShift({ isOpen, onShiftEnd, startingCash, cashSales, merchandiseCreditSlip = 0, membershipCash, cashIn, cashOut, denominationsOnly = false }: Options) {
+  const [preferredMode, setMode] = useState<CashCountMode>('denominations');
+  const mode: CashCountMode = denominationsOnly ? 'denominations' : preferredMode;
   const [counts, setCounts] = useState<Record<number, number>>({});
   // Kept as the raw string the cashier typed: a number re-parsed on every
   // keystroke can never hold an in-progress "1500." on its way to "1500.50".

@@ -14,6 +14,7 @@ import { resolveEffectiveTaxType } from '@/lib/tax-utils';
 import { lineMoney, cartTotal } from '@/lib/line-money';
 import { resolveTerminalIdentity } from '@/lib/pos/resolve-terminal-identity';
 import { readSavedCart, writeSavedCart, dropSoldLines, clearSavedCart, isPaymentPending, clearPaymentPending } from '@/lib/pos/cart-persistence';
+import { isReadingSaveOnly } from '@/lib/pos/cash-count-settings';
 import { getApiUrl } from '@/lib/api-config';
 import { formatStockQuantity } from '@/lib/utils';
 import { isProductUnavailable, PRODUCT_UNAVAILABLE_TITLE, productUnavailableMessage } from '@/lib/product-availability';
@@ -1536,6 +1537,48 @@ export function usePOS() {
     } catch {}
   };
 
+  // One save per shift: the End Shift save and a tap on the X-Reading button
+  // share the same attempt, so the reading cannot be filed twice. Only a
+  // failed attempt is forgotten, which lets the button retry it.
+  const xReadingSaveRef = useRef<{ shiftId: string; saved: Promise<boolean> } | null>(null);
+
+  const saveXReading = (shiftId: string): Promise<boolean> => {
+    if (xReadingSaveRef.current?.shiftId === shiftId) return xReadingSaveRef.current.saved;
+    const saved = fileXReading(shiftId).then((ok) => {
+      if (!ok) xReadingSaveRef.current = null;
+      return ok;
+    });
+    xReadingSaveRef.current = { shiftId, saved };
+    return saved;
+  };
+
+  const fileXReading = async (shiftId: string): Promise<boolean> => {
+    try {
+      const xReadingRes = await fetch(getApiUrl(`/sales/x-reading?shiftId=${shiftId}&limit=1`));
+      if (!xReadingRes.ok) throw new Error(`HTTP ${xReadingRes.status}`);
+      const xReadingResult = await xReadingRes.json();
+      if (!xReadingResult.success || !xReadingResult.data.length) throw new Error('No X-Reading data for this shift');
+      const xData = xReadingResult.data[0];
+      const timestampSuffix = new Date().toISOString().replace(/\D/g, '').slice(-6);
+      // shiftId, not id: id is now a per-sales-day row key
+      // ("<shift>|YYYY-MM-DD"), because a shift that sold across more
+      // than one day returns one row per day. Slicing that would yield
+      // the same leading characters for every shift.
+      const readingNo = `X-${(xData.shiftId || xData.id || shiftId).substring(0, 10).toUpperCase()}-${timestampSuffix}`;
+      const saveRes = await fetch(getApiUrl('/sales/x-reading'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ readingNumber: readingNo, reportDate: xData.reportDate, shiftStart: xData.shiftStart, shiftEnd: xData.shiftEnd, terminalId: xData.terminalId, cashierName: xData.cashierName, cashierId: xData.cashierId, grossSales: xData.grossSales, returns: xData.returns, discounts: xData.discounts, netSales: xData.netSales, vatAmount: xData.vatAmount, paymentMethods: xData.paymentMethods, transactionCount: xData.transactionCount, startingCash: xData.startingCash, cashSales: xData.cashSales, cashInDrawer: xData.cashInDrawer, shiftStatus: 'completed', minSaleId: xData.minSaleId, maxSaleId: xData.maxSaleId, minSaleOrId: xData.minSaleOrId, maxSaleOrId: xData.maxSaleOrId, voidAmount: xData.voidAmount, refundAmount: xData.refundAmount, readingData: xData }),
+      });
+      const saveResult = await saveRes.json();
+      if (!saveResult.success) throw new Error(saveResult.error || 'Failed to save X-Reading');
+      return true;
+    } catch (error) {
+      console.error('X-Reading save failed:', error);
+      return false;
+    }
+  };
+
   const handleConfirmEndShift = async (data: { actualCash: number; cashDifference: number; notes: string; cashDenominations: any[] }) => {
     if (!currentShiftId || isEndingShift) return;
     setIsEndingShift(true);
@@ -1564,27 +1607,11 @@ export function usePOS() {
         setSelectedCustomer(WALK_IN_CUSTOMER);
         setShowEndShiftReport(true);
 
-        try {
-          const xReadingRes = await fetch(getApiUrl(`/sales/x-reading?shiftId=${currentShiftId}&limit=1`));
-          if (!xReadingRes.ok) throw new Error(`HTTP ${xReadingRes.status}`);
-          const xReadingResult = await xReadingRes.json();
-          if (xReadingResult.success && xReadingResult.data.length > 0) {
-            const xData = xReadingResult.data[0];
-            const timestampSuffix = new Date().toISOString().replace(/\D/g, '').slice(-6);
-            // shiftId, not id: id is now a per-sales-day row key
-            // ("<shift>|YYYY-MM-DD"), because a shift that sold across more
-            // than one day returns one row per day. Slicing that would yield
-            // the same leading characters for every shift.
-            const readingNo = `X-${(xData.shiftId || xData.id || currentShiftId).substring(0, 10).toUpperCase()}-${timestampSuffix}`;
-            await fetch(getApiUrl('/sales/x-reading'), {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ readingNumber: readingNo, reportDate: xData.reportDate, shiftStart: xData.shiftStart, shiftEnd: xData.shiftEnd, terminalId: xData.terminalId, cashierName: xData.cashierName, cashierId: xData.cashierId, grossSales: xData.grossSales, returns: xData.returns, discounts: xData.discounts, netSales: xData.netSales, vatAmount: xData.vatAmount, paymentMethods: xData.paymentMethods, transactionCount: xData.transactionCount, startingCash: xData.startingCash, cashSales: xData.cashSales, cashInDrawer: xData.cashInDrawer, shiftStatus: 'completed', minSaleId: xData.minSaleId, maxSaleId: xData.maxSaleId, minSaleOrId: xData.minSaleOrId, maxSaleOrId: xData.maxSaleOrId, voidAmount: xData.voidAmount, refundAmount: xData.refundAmount, readingData: xData }),
-            });
-          }
-        } catch {}
-
-        toast({ title: 'Shift Ended', description: 'Shift closed and X-Reading saved.' });
+        if (await saveXReading(currentShiftId)) {
+          toast({ title: 'Shift Ended', description: 'Shift closed and X-Reading saved.' });
+        } else {
+          toast({ title: 'Shift Ended — X-Reading Not Saved', description: 'The shift is closed, but its X-Reading could not be saved. Tap X-Reading to try again.', variant: 'destructive' });
+        }
       } else throw new Error(result.error);
     } catch (error: any) {
       toast({ title: 'Error', description: 'Failed to end shift: ' + error.message, variant: 'destructive' });
@@ -1807,17 +1834,40 @@ export function usePOS() {
     else setIsEndShiftOpen(true);
   };
 
+  const readingSaveOnly = isReadingSaveOnly(businessSettings?.readingSaveOnly);
+
   const handleOpenOverallReading = () => {
+    if (readingSaveOnly) {
+      // The Overall Reading has no table of its own: the back office computes
+      // it from the shift's recorded sales, so there is nothing left to write.
+      toast({ title: 'Overall Reading Saved', description: 'View or print it from Sales › Overall Reading.' });
+      return;
+    }
     if (businessSettings?.enableOverallReadingAuth) setIsOverallReadingAuthOpen(true);
     else setIsOverallReadingOpen(true);
   };
 
-  const handleOpenXReading = () => {
+  const handleOpenXReading = async () => {
+    if (readingSaveOnly) {
+      // The picker this is opened from only shows once the shift has ended.
+      if (!lastEndedShiftId) {
+        toast({ title: 'X-Reading', description: 'The X-Reading is saved when the shift ends.' });
+      } else if (await saveXReading(lastEndedShiftId)) {
+        toast({ title: 'X-Reading Saved', description: 'View or print it from Sales › X-Reading.' });
+      } else {
+        toast({ title: 'X-Reading Not Saved', description: 'Could not save the X-Reading. Check the connection and try again.', variant: 'destructive' });
+      }
+      return;
+    }
+    // Retries the End Shift save if it failed; a no-op once it has succeeded.
+    if (lastEndedShiftId) void saveXReading(lastEndedShiftId);
     setIsXReadingOpen(true);
   };
 
   const handleOpenZReadingWarning = () => {
-    if (businessSettings?.requireZReadingConfirmation === false) setIsZReadingOpen(true);
+    // Save-only always warns: with no preview, this is the last chance to back
+    // out before the reading is filed and the terminal's day is closed.
+    if (!readingSaveOnly && businessSettings?.requireZReadingConfirmation === false) setIsZReadingOpen(true);
     else setIsZReadingWarningOpen(true);
   };
 
@@ -1874,12 +1924,14 @@ export function usePOS() {
   // the reading dialog should return to that picker instead of just closing,
   // since the cashier likely wants to check another one of the 3 reports.
   const handleOpenOverallReadingFromEndShiftReport = () => {
+    if (readingSaveOnly) return handleOpenOverallReading();
     setShowEndShiftReport(false);
     setReturnToEndShiftReport(true);
     handleOpenOverallReading();
   };
 
   const handleOpenXReadingFromEndShiftReport = () => {
+    if (readingSaveOnly) { void handleOpenXReading(); return; }
     setShowEndShiftReport(false);
     setReturnToEndShiftReport(true);
     handleOpenXReading();
@@ -1985,7 +2037,7 @@ export function usePOS() {
     handleReadingDialogOpenChange,
     handleOverallReadingAuthSuccess,
     overallReadingAuthOpenChange,
-    lastEndedShiftId,
+    lastEndedShiftId, readingSaveOnly,
     // cart
     items, inputValue, setInputValue, inventoryLocation,
     selectedItemId, setSelectedItemId, selectedItem,

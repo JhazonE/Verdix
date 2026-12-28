@@ -21,12 +21,12 @@ import type { EndShiftDialogProps } from './end-shift-types';
 
 const fmt = (n: number) => new Intl.NumberFormat('en-PH', { minimumFractionDigits: 2 }).format(n);
 
-export function EndShiftDialog({ isOpen, onOpenChange, onShiftEnd, startingCash, cashSales, otherPaymentMethods = [], membershipCash = 0, merchandiseCredit = 0, merchandiseCreditSlip = 0, postVoid = 0, cashIn = 0, cashOut = 0 }: EndShiftDialogProps) {
+export function EndShiftDialog({ isOpen, onOpenChange, onShiftEnd, startingCash, cashSales, otherPaymentMethods = [], membershipCash = 0, merchandiseCredit = 0, merchandiseCreditSlip = 0, postVoid = 0, cashIn = 0, cashOut = 0, showSettlement = true }: EndShiftDialogProps) {
   const {
     mode, setMode,
     counts, exactAmount, countedCash, expectedCash, variance,
     handleCountChange, handleExactAmountChange, handleEndShift,
-  } = useEndShift({ isOpen, onShiftEnd, startingCash, cashSales, merchandiseCreditSlip, membershipCash, cashIn, cashOut });
+  } = useEndShift({ isOpen, onShiftEnd, startingCash, cashSales, merchandiseCreditSlip, membershipCash, cashIn, cashOut, denominationsOnly: !showSettlement });
 
   const otherPaymentMethodsTotal = otherPaymentMethods.reduce((acc, pm) => acc + pm.amount, 0);
   const totalSales = cashSales + otherPaymentMethodsTotal;
@@ -43,15 +43,17 @@ export function EndShiftDialog({ isOpen, onOpenChange, onShiftEnd, startingCash,
             <div className="space-y-0.5">
               <SheetTitle className="text-lg font-bold">End Current Shift</SheetTitle>
               <SheetDescription>
-                Count the cash in your drawer and confirm the totals to end your shift.
+                {showSettlement
+                  ? 'Count the cash in your drawer and confirm the totals to end your shift.'
+                  : 'Count the cash in your drawer to end your shift.'}
               </SheetDescription>
             </div>
           </div>
         </SheetHeader>
 
-        <div className="flex-1 min-h-0 overflow-hidden px-6 py-5 grid lg:grid-cols-5 gap-6">
+        <div className={`flex-1 min-h-0 overflow-hidden px-6 py-5 grid gap-6 ${showSettlement ? 'lg:grid-cols-5' : 'w-full max-w-3xl mx-auto'}`}>
           {/* Cash Drawer Count */}
-          <div className="lg:col-span-3 flex flex-col min-h-0 space-y-3">
+          <div className={`${showSettlement ? 'lg:col-span-3 ' : ''}flex flex-col min-h-0 space-y-3`}>
             <div className="flex items-center justify-between px-1 shrink-0">
               <div className="flex items-center gap-2">
                 <Calculator className="w-4 h-4 text-primary" />
@@ -61,12 +63,14 @@ export function EndShiftDialog({ isOpen, onOpenChange, onShiftEnd, startingCash,
                 ₱{fmt(countedCash)}
               </span>
             </div>
+            {showSettlement && (
             <Tabs value={mode} onValueChange={(v) => setMode(v as CashCountMode)} className="shrink-0">
               <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="denominations">Denominations</TabsTrigger>
                 <TabsTrigger value="exact">Exact Amount</TabsTrigger>
               </TabsList>
             </Tabs>
+            )}
             {mode === 'exact' ? (
             <div className="flex-1 min-h-0 rounded-2xl border bg-slate-50/60 dark:bg-slate-800/40 p-6 flex flex-col justify-center gap-3">
               <Label htmlFor="end-shift-exact-amount" className="text-base font-semibold text-slate-700 dark:text-slate-200">
@@ -131,7 +135,8 @@ export function EndShiftDialog({ isOpen, onOpenChange, onShiftEnd, startingCash,
             )}
           </div>
 
-          {/* Shift Settlement */}
+          {/* Shift Settlement — hidden from the cashier when POS Setup turns it off */}
+          {showSettlement && (
           <div className="lg:col-span-2 flex flex-col min-h-0 overflow-y-auto space-y-4">
             <div className="flex items-center gap-2 px-1">
               <FileText className="w-4 h-4 text-primary" />
@@ -270,6 +275,7 @@ export function EndShiftDialog({ isOpen, onOpenChange, onShiftEnd, startingCash,
               </div>
             </div>
           </div>
+          )}
         </div>
 
         <SheetFooter className="px-6 py-4 border-t bg-background gap-2 sm:justify-end">

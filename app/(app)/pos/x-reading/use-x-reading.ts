@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useToast } from '@/hooks/use-toast';
+import { isReadingSaveOnly } from '@/lib/pos/cash-count-settings';
 import { getApiUrl } from '@/lib/api-config';
 import { pickSupplier } from '@/lib/supplier-footer';
 import { withTerminalPaperSize } from '@/lib/pos-paper-size';
@@ -19,6 +20,7 @@ export function useXReading() {
   const [xReadingData, setXReadingData] = useState<XReadingData | null>(null);
   const [businessSettings, setBusinessSettings] = useState<BusinessSettings | null>(null);
   const [loading, setLoading] = useState(false);
+  const [saveOnly, setSaveOnly] = useState(false);
   const { toast } = useToast();
 
   useEffect(() => {
@@ -32,6 +34,9 @@ export function useXReading() {
       if (!settingsResponse.ok) throw new Error(`API error ${settingsResponse.status}`);
       const settingsResult = await settingsResponse.json();
       if (settingsResult.success) setBusinessSettings(withTerminalPaperSize(settingsResult.data));
+      const isSaveOnly = isReadingSaveOnly(settingsResult.data?.readingSaveOnly);
+      setSaveOnly(isSaveOnly);
+      if (isSaveOnly) return;
 
       // Prefer the current POS session's own shift (mirrors the in-POS
       // X-Reading dialog at pos/x-reading-report/use-x-reading-report.tsx).
@@ -109,7 +114,7 @@ export function useXReading() {
 
   return {
     isAuthDialogOpen, setIsAuthDialogOpen,
-    showReport, setShowReport,
+    showReport, setShowReport, saveOnly,
     xReadingData, businessSettings, loading,
     handleAdminAuthSuccess,
     loadXReadingData,

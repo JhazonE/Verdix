@@ -13,6 +13,7 @@ import { BirComplianceCard } from './BirComplianceCard';
 import { SecuritySettingsCard } from './SecuritySettingsCard';
 import { TerminalCard } from './TerminalCard';
 import { CustomerDisplayCard } from './CustomerDisplayCard';
+import { CashCountReadingsCard } from './CashCountReadingsCard';
 import { MembershipCard } from './MembershipCard';
 import { StartupCard } from './StartupCard';
 import { DataManagementGrid } from './DataManagementGrid';
@@ -75,6 +76,7 @@ export default function PosSetupPage() {
                 <TerminalCard currentTerminalId={settings.currentTerminalId} currentTerminalName={settings.currentTerminalName} set={set} />
               </div>
               <div className="space-y-4">
+                <CashCountReadingsCard settings={settings} set={set} />
                 <CustomerDisplayCard settings={settings} set={set} />
                 <MembershipCard settings={settings} set={set} />
                 <StartupCard />

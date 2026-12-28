@@ -19,6 +19,7 @@ export function EndShiftReportDialog({
   onOpenOverallReading,
   onOpenXReading,
   onOpenZReadingWarning,
+  saveOnly = false,
 }: EndShiftReportDialogProps) {
   const openThen = (action: () => void) => () => {
     onOpenChange(false);
@@ -28,6 +29,9 @@ export function EndShiftReportDialog({
     // trap singleton and can leave the new dialog unable to receive clicks.
     setTimeout(action, 0);
   };
+
+  // Save-only X and Overall open no dialog, so this picker stays put.
+  const run = (action: () => void) => (saveOnly ? action : openThen(action));
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -40,18 +44,20 @@ export function EndShiftReportDialog({
             <div className="space-y-0.5">
               <AlertDialogTitle>Shift Ended Successfully</AlertDialogTitle>
               <AlertDialogDescription>
-                Choose a report to view, or close this and view them later from the footer actions.
+                {saveOnly
+                  ? 'Choose a reading to save. Saved readings can be viewed and printed from the back office.'
+                  : 'Choose a report to view, or close this and view them later from the footer actions.'}
               </AlertDialogDescription>
             </div>
           </div>
         </AlertDialogHeader>
 
         <div className="grid grid-cols-3 gap-3 py-2">
-          <Button type="button" variant="outline" className="h-auto flex-col gap-2 py-4" onClick={openThen(onOpenOverallReading)}>
+          <Button type="button" variant="outline" className="h-auto flex-col gap-2 py-4" onClick={run(onOpenOverallReading)}>
             <Files className="h-5 w-5 text-purple-600" />
             <span className="text-xs font-semibold">Overall</span>
           </Button>
-          <Button type="button" variant="outline" className="h-auto flex-col gap-2 py-4" onClick={openThen(onOpenXReading)}>
+          <Button type="button" variant="outline" className="h-auto flex-col gap-2 py-4" onClick={run(onOpenXReading)}>
             <BookOpen className="h-5 w-5 text-purple-600" />
             <span className="text-xs font-semibold">X-Reading</span>
           </Button>

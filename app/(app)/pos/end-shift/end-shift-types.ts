@@ -14,6 +14,8 @@ export interface EndShiftDialogProps {
   postVoid?: number;
   cashIn?: number;
   cashOut?: number;
+  /** POS Setup: when false, only the denomination count is shown (no expected cash or variance). */
+  showSettlement?: boolean;
 }
 
 export const billDenominations = [
