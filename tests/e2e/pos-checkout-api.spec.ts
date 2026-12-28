@@ -100,6 +100,58 @@ test.describe('POST /api/pos/checkout', () => {
     expect(Number(product[0].stock)).toBe(8);
   });
 
+  // RA 10699: NAAC is a discount, not a VAT exemption. Its book used to show the
+  // VAT of the undiscounted price and gross / 1.12 as "VAT Exempt Sales".
+  test('an NAAC sale stays VAT-able, and its sales book shows no VAT-exempt sales', async ({ request }) => {
+    await testQuery(
+      `INSERT INTO products (id, name, price, cost, stock, sku, availability, type)
+       VALUES (?, 'Checkout Test Product', 112, 25, 10, 'SKU-SEEDED-CHECKOUT', 'Available', 'standard')`,
+      [PRODUCT_ID]
+    );
+    await testQuery(
+      `INSERT INTO product_selling_units (id, product_id, name, factor, cost, price, is_base)
+       VALUES ('psu-base-seeded-checkout', ?, 'Piece', 1, 25, 112, 1)`,
+      [PRODUCT_ID]
+    );
+    await testQuery(
+      `INSERT INTO shifts (id, user_id, terminal_id, status, start_time, starting_cash)
+       VALUES ('shift-checkout-api', ?, ?, 'active', NOW(), 0)`,
+      [ADMIN_UID, TERMINAL_ID]
+    );
+
+    const res = await request.post('/api/pos/checkout', {
+      data: {
+        items: [{
+          id: PRODUCT_ID, name: 'Checkout Test Product', quantity: 1, price: 112,
+          discount: 20, discountType: 'naac', taxType: 'VAT',
+          discountIdNumber: 'NAAC-0001', discountHolderName: 'Pedro Athlete',
+        }],
+        customer: { id: 'walk-in' },
+        paymentMethod: 'Cash',
+        totalDue: 89.6, subtotal: 112, discountAmount: 22.4, taxAmount: 9.6,
+        userId: ADMIN_UID, shiftId: 'shift-checkout-api', terminalId: TERMINAL_ID,
+        amountTendered: 89.6, change: 0,
+        payments: [{ method: 'Cash', amount: 89.6 }],
+      },
+    });
+    const body = await res.json();
+    expect(body.error, 'checkout returned an error').toBeUndefined();
+
+    const lines: any[] = await testQuery(
+      'SELECT vat_exemption, discount_amount, line_total, tax_type FROM pos_transaction_items WHERE pos_transaction_id = ?',
+      [body.data.posTransId]
+    );
+    expect(lines.map(l => [Number(l.vat_exemption), Number(l.discount_amount), Number(l.line_total), l.tax_type]))
+      .toEqual([[0, 22.4, 89.6, 'VAT']]);
+
+    const [{ today }]: any[] = await testQuery("SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS today");
+    const bir = await (await request.get(`/api/sales/bir-summary?startDate=${today}&endDate=${today}`)).json();
+    const book = bir.data.naacBook.find((r: any) => r.idNumber === 'NAAC-0001');
+    // The VAT is the 12% inside what was paid (89.60 = 80.00 + 9.60).
+    expect([book.salesInclusiveVat, book.vatAmount, book.vatExemptSales, book.discountAmount, book.netSales])
+      .toEqual([112, 9.6, 0, 22.4, 89.6]);
+  });
+
   test('a senior citizen sale files VAT removal and discount separately, and the readings foot', async ({ request }) => {
     await testQuery(
       `INSERT INTO products (id, name, price, cost, stock, sku, availability, type)

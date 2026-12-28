@@ -254,8 +254,13 @@ export async function GET(request: NextRequest) {
           pti.discount_holder_name                                                 AS holder_name,
           pti.discount_id_number                                                   AS id_number,
           SUM(pti.quantity * pti.unit_price)                                       AS sales_inclusive_vat,
-          SUM(CASE WHEN COALESCE(pti.tax_type,'VAT') = 'VAT' THEN (pti.quantity * pti.unit_price) - ((pti.quantity * pti.unit_price) / ${VAT_RATE}) ELSE pti.vat_exemption END) AS vat_amount,
-          SUM(CASE WHEN pti.tax_type = 'VAT_EXEMPT' THEN (pti.quantity * pti.unit_price) - pti.vat_exemption ELSE (pti.quantity * pti.unit_price) / ${VAT_RATE} END) AS vat_exempt_sales,
+          -- VAT-exempt lines (SC/PWD/Solo Parent): the VAT removed, and the
+          -- VAT-exclusive price as exempt sales. A line that stays VAT-able
+          -- (NAAC, RA 10699): the VAT inside what was paid, and no exempt sales.
+          SUM(CASE WHEN pti.tax_type = 'VAT_EXEMPT' THEN pti.vat_exemption
+                   WHEN COALESCE(pti.tax_type,'VAT') = 'VAT' THEN pti.line_total - (pti.line_total / ${VAT_RATE})
+                   ELSE 0 END)                                                     AS vat_amount,
+          SUM(CASE WHEN pti.tax_type = 'VAT_EXEMPT' THEN (pti.quantity * pti.unit_price) - pti.vat_exemption ELSE 0 END) AS vat_exempt_sales,
           MAX(pti.discount_percentage)                                             AS discount_percentage,
           SUM(pti.discount_amount)                                                 AS discount_amount,
           SUM(pti.line_total)                                                      AS net_sales
