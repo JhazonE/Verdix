@@ -1,6 +1,7 @@
 'use server';
 
-import { query } from '@/lib/mysql';
+import { query, withTransaction } from '@/lib/mysql';
+import { allocateSupplierPaymentNumber } from '@/lib/next-references';
 import { revalidatePath } from 'next/cache';
 
 export type AgingBucket = 'current' | '1-30' | '31-60' | '61-90' | '90+';
@@ -196,59 +197,59 @@ export async function addSupplierPayment(data: {
   try {
     const paymentId = `sp_${Date.now()}`;
     
-    // Start transaction for atomic updates
-    await query('START TRANSACTION', []);
+    // Everything runs on this one connection. query() takes a new pooled
+    // connection per call, so a transaction cannot be built from it.
+    const paymentNumber = await withTransaction(async (connection) => {
+      const number = await allocateSupplierPaymentNumber(connection);
 
-    try {
-      const sql = `
-        INSERT INTO supplier_payments (
-          id, supplier_id, amount, date, payment_method, reference, notes
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
-      `;
+      await connection.query(
+        `INSERT INTO supplier_payments (
+          id, payment_number, supplier_id, amount, date, payment_method, reference, notes
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          paymentId,
+          number,
+          data.supplierId,
+          data.amount,
+          data.date,
+          data.paymentMethod,
+          data.reference || null,
+          data.notes || null,
+        ],
+      );
 
-      await query(sql, [
-        paymentId,
-        data.supplierId,
-        data.amount,
-        data.date,
-        data.paymentMethod,
-        data.reference || null,
-        data.notes || null,
-      ]);
+      for (const allocation of data.allocations ?? []) {
+        const allocId = `spa_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
 
-      // Handle allocations if any
-      if (data.allocations && data.allocations.length > 0) {
-        for (const allocation of data.allocations) {
-          const allocId = `spa_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
-          
-          // Link payment to PO
-          await query(`
-            INSERT INTO purchase_order_payments (id, supplier_payment_id, purchase_order_id, amount)
-            VALUES (?, ?, ?, ?)
-          `, [allocId, paymentId, allocation.purchaseOrderId, allocation.amount]);
+        // Link payment to PO
+        await connection.query(
+          `INSERT INTO purchase_order_payments (id, supplier_payment_id, purchase_order_id, amount)
+           VALUES (?, ?, ?, ?)`,
+          [allocId, paymentId, allocation.purchaseOrderId, allocation.amount],
+        );
 
-          // Update PO paid_amount and status
-          await query(`
-            UPDATE purchase_orders 
-            SET paid_amount = paid_amount + ?
-            WHERE id = ?
-          `, [allocation.amount, allocation.purchaseOrderId]);
-
-          // Check if fully paid and update status
-          const [po]: any = await query(`SELECT total, paid_amount FROM purchase_orders WHERE id = ?`, [allocation.purchaseOrderId]);
-          if (po && po.paid_amount >= po.total) {
-            await query(`UPDATE purchase_orders SET status = 'Paid' WHERE id = ?`, [allocation.purchaseOrderId]);
-          } else if (po && po.paid_amount > 0) {
-            await query(`UPDATE purchase_orders SET status = 'Partially Paid' WHERE id = ?`, [allocation.purchaseOrderId]);
-          }
+        // Update PO paid_amount and status
+        await connection.query(
+          'UPDATE purchase_orders SET paid_amount = paid_amount + ? WHERE id = ?',
+          [allocation.amount, allocation.purchaseOrderId],
+        );
+        const [poRows]: any = await connection.query(
+          'SELECT total, paid_amount FROM purchase_orders WHERE id = ?',
+          [allocation.purchaseOrderId],
+        );
+        const po = poRows[0];
+        // DECIMAL columns arrive as strings, which would compare as text.
+        const paid = Number(po?.paid_amount ?? 0);
+        if (po && paid > 0) {
+          await connection.query('UPDATE purchase_orders SET status = ? WHERE id = ?', [
+            paid >= Number(po.total) ? 'Paid' : 'Partially Paid',
+            allocation.purchaseOrderId,
+          ]);
         }
       }
 
-      await query('COMMIT', []);
-    } catch (err) {
-      await query('ROLLBACK', []);
-      throw err;
-    }
+      return number;
+    });
 
     // Sync to external accounting API (non-blocking) - simplified for brevity here
     // ... preserved existing sync logic ...
@@ -287,7 +288,7 @@ export async function addSupplierPayment(data: {
 
     revalidatePath('/suppliers/balance');
     revalidatePath('/purchases/suppliers');
-    return { success: true, message: 'Payment recorded successfully' };
+    return { success: true, message: 'Payment recorded successfully', paymentNumber };
   } catch (error) {
     console.error('Error recording supplier payment:', error);
     return { success: false, message: 'Failed to record payment' };
@@ -366,8 +367,8 @@ export async function getSupplierPayments(options: {
     const params: any[] = [];
 
     if (searchTerm) {
-      sql += ` AND (s.name LIKE ? OR sp.reference LIKE ?)`;
-      params.push(`%${searchTerm}%`, `%${searchTerm}%`);
+      sql += ` AND (s.name LIKE ? OR sp.reference LIKE ? OR sp.payment_number LIKE ?)`;
+      params.push(`%${searchTerm}%`, `%${searchTerm}%`, `%${searchTerm}%`);
     }
 
     if (from) {
@@ -397,6 +398,7 @@ export async function getSupplierPayments(options: {
 
     const data = payments.map((p: any) => ({
       id: p.id,
+      paymentNumber: p.payment_number,
       supplierId: p.supplier_id,
       supplierName: p.supplier_name,
       amount: parseFloat(p.amount),
@@ -471,7 +473,7 @@ export async function getSupplierTransactions(supplierId: string): Promise<Suppl
         sp.id,
         sp.date,
         pop.amount,
-        sp.reference,
+        CONCAT_WS(' / ', sp.payment_number, NULLIF(sp.reference, '')) as reference,
         sp.payment_method
       FROM purchase_order_payments pop
       JOIN supplier_payments sp ON pop.supplier_payment_id = sp.id
@@ -487,7 +489,7 @@ export async function getSupplierTransactions(supplierId: string): Promise<Suppl
         date,
         amount,
         payment_method,
-        reference
+        CONCAT_WS(' / ', payment_number, NULLIF(reference, '')) as reference
       FROM supplier_payments
       WHERE supplier_id = ?
       ORDER BY date DESC

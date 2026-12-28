@@ -3,6 +3,7 @@ import { z } from 'zod';
 export const transactionReferenceSchema = z.object({
   salesOrder: z.string().optional(),
   purchaseOrder: z.string().optional(),
+  paymentToSupplier: z.string().optional(),
   salesInvoice: z.string().optional(),
   customerPayment: z.string().optional(),
   stockAdjustment: z.string().optional(),
@@ -36,6 +37,7 @@ export const REFERENCE_FIELDS: {
 }[] = [
   { name: 'salesOrder',        label: 'Sales Order' },
   { name: 'purchaseOrder',     label: 'Purchase Order' },
+  { name: 'paymentToSupplier', label: 'Payment To Supplier' },
   { name: 'salesInvoice',      label: 'Sales Invoice' },
   { name: 'customerPayment',   label: 'Customer Payment', readOnlyNote: 'Automatic: follows the last payment.' },
   { name: 'stockAdjustment',   label: 'Stock Adjustment', readOnlyNote: 'Automatic: restarts each day.' },

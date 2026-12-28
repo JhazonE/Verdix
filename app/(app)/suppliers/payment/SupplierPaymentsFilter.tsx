@@ -36,7 +36,7 @@ export function SupplierPaymentsFilter({
         <div className="relative w-full sm:w-72">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Search by supplier or reference..."
+            placeholder="Search supplier, payment no. or reference..."
             className="pl-8 text-sm h-9"
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}

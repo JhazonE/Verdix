@@ -8,6 +8,7 @@ export const COUNTER_FIELDS = {
   salesOrder: { column: 'sales_order', prefix: 'SO-' },
   salesInvoice: { column: 'sales_invoice', prefix: 'INV-' },
   purchaseOrder: { column: 'purchase_order', prefix: 'PO-' },
+  paymentToSupplier: { column: 'payment_to_supplier', prefix: 'SP-' },
 } as const;
 
 export type CounterField = keyof typeof COUNTER_FIELDS;

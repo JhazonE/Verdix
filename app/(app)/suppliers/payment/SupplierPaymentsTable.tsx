@@ -35,6 +35,7 @@ export function SupplierPaymentsTable({ payments, loading, pagination, setPage, 
           <Table>
             <TableHeader>
               <TableRow className="bg-muted/50 hover:bg-muted/50">
+                <TableHead className="font-semibold">Payment No.</TableHead>
                 <TableHead className="font-semibold">Date</TableHead>
                 <TableHead className="font-semibold">Supplier</TableHead>
                 <TableHead className="font-semibold">Reference</TableHead>
@@ -47,19 +48,20 @@ export function SupplierPaymentsTable({ payments, loading, pagination, setPage, 
               {loading ? (
                 Array.from({ length: 5 }).map((_, i) => (
                   <TableRow key={i}>
-                    <TableCell colSpan={6}>
+                    <TableCell colSpan={7}>
                       <div className="h-10 w-full animate-pulse bg-muted rounded-md" />
                     </TableCell>
                   </TableRow>
                 ))
               ) : payments.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="text-center py-10 text-muted-foreground">
+                  <TableCell colSpan={7} className="text-center py-10 text-muted-foreground">
                     No payments found.
                   </TableCell>
                 </TableRow>
               ) : payments.map(payment => (
                 <TableRow key={payment.id} className="hover:bg-muted/40 transition-colors">
+                  <TableCell className="font-mono text-xs">{payment.paymentNumber || '-'}</TableCell>
                   <TableCell className="text-sm">{format(new Date(payment.date), 'MMM dd, yyyy')}</TableCell>
                   <TableCell className="font-medium">{payment.supplierName}</TableCell>
                   <TableCell className="font-mono text-xs">{payment.reference || '-'}</TableCell>

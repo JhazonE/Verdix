@@ -89,7 +89,7 @@ export function useBulkPayment({ suppliers, open, onOpenChange, onComplete }: Pr
     for (let i = 0; i < toProcess.length; i++) {
       const row = toProcess[i];
       try {
-        await addSupplierPayment({
+        const result = await addSupplierPayment({
           supplierId: row.supplierId,
           amount: row.amount,
           date,
@@ -98,6 +98,8 @@ export function useBulkPayment({ suppliers, open, onOpenChange, onComplete }: Pr
           notes: 'Bulk payment',
           allocations: [],
         });
+        // Failures are returned, not thrown.
+        if (!result.success) throw new Error(result.message);
         setRows(prev => prev.map(r => r.supplierId === row.supplierId ? { ...r, status: 'success' } : r));
       } catch {
         setRows(prev => prev.map(r => r.supplierId === row.supplierId ? { ...r, status: 'error' } : r));

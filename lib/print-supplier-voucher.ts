@@ -3,6 +3,7 @@ import { format } from 'date-fns';
 
 export interface SupplierVoucherData {
   id: string;
+  paymentNumber?: string;
   supplierName: string;
   date: Date | string;
   amount: number;
@@ -66,7 +67,7 @@ export const printSupplierVoucher = (data: SupplierVoucherData) => {
       </div>
       <div class="voucher-title">
         <h2>PAYMENT VOUCHER</h2>
-        <p>No: ${data.reference || data.id}</p>
+        <p>No: ${data.paymentNumber || data.reference || data.id}</p>
       </div>
     </div>
 

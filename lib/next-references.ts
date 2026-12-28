@@ -1,3 +1,4 @@
+import type { PoolConnection } from 'mysql2/promise';
 import { query } from './mysql';
 import { COUNTER_FIELDS, formatReference, nextPurchaseOrderNumber, parseReference } from './reference-format';
 
@@ -27,15 +28,42 @@ export async function getNextPurchaseOrderReference(): Promise<string> {
   return formatReference(PO, nextPurchaseOrderNumber(latest, counter ?? 0, taken));
 }
 
+const ISSUED_IN = {
+  salesOrder: { table: 'sales_orders', numberColumn: 'reference' },
+  salesInvoice: { table: 'sales_invoices', numberColumn: 'reference' },
+  paymentToSupplier: { table: 'supplier_payments', numberColumn: 'payment_number' },
+} as const;
+
 /** Highest number already issued in a counter series; 0 when there is none. */
-export async function getHighestIssued(field: 'salesOrder' | 'salesInvoice'): Promise<number> {
+export async function getHighestIssued(field: keyof typeof ISSUED_IN): Promise<number> {
   const { prefix } = COUNTER_FIELDS[field];
-  const table = field === 'salesOrder' ? 'sales_orders' : 'sales_invoices';
+  const { table, numberColumn } = ISSUED_IN[field];
   const rows: any = await query(
-    `SELECT MAX(CAST(SUBSTRING(reference, ?) AS UNSIGNED)) AS n FROM ${table} WHERE reference REGEXP ?`,
+    `SELECT MAX(CAST(SUBSTRING(${numberColumn}, ?) AS UNSIGNED)) AS n FROM ${table} WHERE ${numberColumn} REGEXP ?`,
     [prefix.length + 1, `^${prefix}[0-9]{1,12}$`]
   );
   return Number(rows[0]?.n ?? 0);
+}
+
+/**
+ * Allocates the next supplier payment number on the caller's transaction, so a
+ * failed payment releases it. Call it FIRST in the transaction: the row lock
+ * makes concurrent payments wait, and the MAX below must read after the wait.
+ *
+ * The MAX covers a counter reset from Data Management while payments remain,
+ * which would otherwise hit the unique index and block every payment.
+ */
+export async function allocateSupplierPaymentNumber(connection: PoolConnection): Promise<string> {
+  const { column, prefix } = COUNTER_FIELDS.paymentToSupplier;
+  const [counterRows]: any = await connection.query(
+    `SELECT ${column} AS value FROM transaction_references WHERE id = 1 FOR UPDATE`
+  );
+  const [usedRows]: any = await connection.query(
+    'SELECT MAX(CAST(SUBSTRING(payment_number, 4) AS UNSIGNED)) AS n FROM supplier_payments'
+  );
+  const next = Math.max(parseReference('', counterRows[0]?.value) ?? 0, Number(usedRows[0]?.n ?? 0)) + 1;
+  await connection.query(`UPDATE transaction_references SET ${column} = ? WHERE id = 1`, [String(next)]);
+  return formatReference(prefix, next);
 }
 
 export async function getLatestPurchaseOrderNumber(): Promise<number> {
@@ -95,8 +123,8 @@ async function getLastText(sql: string): Promise<string | null> {
 
 /** What each transaction will actually be numbered next, and what it used last. */
 export async function getReferenceOverview() {
-  const { salesOrder: so, salesInvoice: inv } = COUNTER_FIELDS;
-  const [soCounter, invCounter, nextPo, nextAdj, lastSo, lastInv, lastPo, lastPayment, lastAdj] =
+  const { salesOrder: so, salesInvoice: inv, paymentToSupplier: sp } = COUNTER_FIELDS;
+  const [soCounter, invCounter, nextPo, nextAdj, lastSo, lastInv, lastPo, lastPayment, lastAdj, spCounter, lastSp] =
     await Promise.all([
       getCounter(so.column),
       getCounter(inv.column),
@@ -110,6 +138,8 @@ export async function getReferenceOverview() {
         `SELECT reference_no AS ref FROM stock_adjustments
          WHERE reference_no IS NOT NULL AND reference_no <> '' ORDER BY created_at DESC LIMIT 1`
       ),
+      getCounter(sp.column),
+      getHighestIssued('paymentToSupplier'),
     ]);
 
   const last = (prefix: string, n: number) => (n > 0 ? formatReference(prefix, n) : null);
@@ -121,6 +151,7 @@ export async function getReferenceOverview() {
       purchaseOrder: nextPo,
       customerPayment: formatReference('', lastPayment + 1),
       stockAdjustment: nextAdj,
+      paymentToSupplier: formatReference(sp.prefix, Math.max(spCounter ?? 0, lastSp) + 1),
     },
     last: {
       salesOrder: last(so.prefix, lastSo),
@@ -128,6 +159,7 @@ export async function getReferenceOverview() {
       purchaseOrder: last(PO, lastPo),
       customerPayment: last('', lastPayment),
       stockAdjustment: lastAdj,
+      paymentToSupplier: last(sp.prefix, lastSp),
     },
   };
 }

@@ -116,6 +116,7 @@ export function useMakePayment({ supplier, onPaymentComplete, open: controlledOp
       if (result.success) {
         setLastPayment({
           id: `sp_${Date.now()}`,
+          paymentNumber: result.paymentNumber,
           supplierName: supplier.name,
           date: values.date,
           amount: values.amount,
@@ -128,7 +129,7 @@ export function useMakePayment({ supplier, onPaymentComplete, open: controlledOp
             referenceNumber: unpaidPOs.find(p => p.id === id)?.referenceNumber,
           })),
         });
-        toast({ title: 'Payment Recorded', description: `Payment of ₱${values.amount.toFixed(2)} recorded for ${supplier.name}.` });
+        toast({ title: 'Payment Recorded', description: `${result.paymentNumber}: payment of ₱${values.amount.toFixed(2)} recorded for ${supplier.name}.` });
         setOpen(false);
         form.reset();
         setSelectedPOs({});

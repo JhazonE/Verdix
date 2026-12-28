@@ -14,6 +14,7 @@ import {
 
 const DEFAULTS: TransactionReferenceFormValues = {
   salesOrder: '', purchaseOrder: '', salesInvoice: '', customerPayment: '', stockAdjustment: '',
+  paymentToSupplier: '',
 };
 
 export function useManageTransactionReference(isOpen: boolean, onUpdated?: () => void) {

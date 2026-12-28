@@ -169,6 +169,7 @@ import './168_invoice_shipping_as_line_item';
 import './169_add_large_invoice_paper_size';
 import './170_add_large_invoice_margins';
 import './171_index_recent_sales';
+import './172_add_supplier_payment_number';
 
 // Import runner functions
 import { migrateUp, migrateDown } from './runner';
