@@ -1,10 +1,13 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { seedSession } from './helpers/auth';
-import { TEST_SUPPLIER, TEST_PAYMENT_METHOD, TEST_WAREHOUSE, PO_PRODUCT } from './fixtures/test-data';
+import { TEST_PAYMENT_METHOD, TEST_WAREHOUSE, PO_PRODUCT } from './fixtures/test-data';
+
+// Its own supplier: Auto-Allocate pays the oldest PO, and other specs leave POs on the shared one.
+const SUPPLIER = { id: `sup-num-${Date.now()}`, name: `Numbered ${Date.now()}` };
 
 async function pay(page: Page, amount: string, reference?: string, allocatePo?: string) {
-  const row = page.getByRole('row').filter({ hasText: TEST_SUPPLIER.name });
+  const row = page.getByRole('row').filter({ hasText: SUPPLIER.name });
   await row.getByRole('button', { name: 'Open menu' }).click({ timeout: 90_000 });
   await page.getByRole('menuitem', { name: 'Make Payment' }).click();
   const dialog = page.getByRole('dialog');
@@ -24,16 +27,19 @@ test('each supplier payment gets the next SP number and pays its PO', async ({ p
   test.setTimeout(240_000);
   await seedSession(page);
 
+  expect((await request.post('/api/suppliers', { data: SUPPLIER })).ok()).toBeTruthy();
   const poRef = `PO-SP-${Date.now()}`;
   const created = await request.post('/api/purchase-orders', {
     data: {
-      supplierId: TEST_SUPPLIER.id, supplierName: TEST_SUPPLIER.name, date: new Date().toISOString(),
+      supplierId: SUPPLIER.id, supplierName: SUPPLIER.name, date: new Date().toISOString(),
       reference: poRef, purchaseType: 'Order', status: 'Pending', paymentMethod: TEST_PAYMENT_METHOD.name,
       receiveToWarehouse: TEST_WAREHOUSE.id,
       items: [{ productId: PO_PRODUCT.id, productName: PO_PRODUCT.name, quantity: 1, cost: 1000, discount: 0, discountType: 'amount' }],
     },
   });
   expect(created.ok()).toBeTruthy();
+  const approved = await request.patch(`/api/purchase-orders/${(await created.json()).data.id}`, { data: { status: 'Approved' } });
+  expect(approved.ok()).toBeTruthy();
 
   const nextNumber = async () =>
     (await (await request.get('/api/transaction-references')).json()).data.next.paymentToSupplier as string;

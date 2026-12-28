@@ -100,7 +100,7 @@ export function useBulkPayment({ suppliers, open, onOpenChange, onComplete }: Pr
           paymentMethod,
           reference: reference || undefined,
           notes: 'Bulk payment',
-          allocations: [],
+          allocations: 'oldest-first',
         });
         // Failures are returned, not thrown.
         if (!result.success) throw new Error(result.message);

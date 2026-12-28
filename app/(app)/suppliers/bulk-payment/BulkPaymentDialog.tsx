@@ -39,7 +39,7 @@ export function BulkPaymentDialog({ suppliers, open, onOpenChange, onComplete }:
         <DialogHeader>
           <DialogTitle>Bulk Payment — {rows.length} Suppliers</DialogTitle>
           <DialogDescription>
-            Review and adjust amounts, then record payments for all selected suppliers at once.
+            Review and adjust amounts, then record payments for all selected suppliers at once. Each payment goes to the supplier's oldest unpaid POs first.
           </DialogDescription>
         </DialogHeader>
 

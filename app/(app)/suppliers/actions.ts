@@ -1,5 +1,6 @@
 'use server';
 
+import type { PoolConnection } from 'mysql2/promise';
 import { query, withTransaction } from '@/lib/mysql';
 import { allocateSupplierPaymentNumber } from '@/lib/next-references';
 import { revalidatePath } from 'next/cache';
@@ -185,6 +186,30 @@ export async function getSuppliersWithBalance(search?: string, filters?: Supplie
 }
 
 
+/** Same order as the Make Payment dialog's Auto-Allocate. Any excess stays as advance credit. */
+async function allocateOldestFirst(connection: PoolConnection, supplierId: string, amount: number) {
+  // Locked so two payments cannot both settle the same balance.
+  const [rows]: any = await connection.query(
+    `SELECT id, total - COALESCE(paid_amount, 0) AS balance
+     FROM purchase_orders
+     WHERE supplier_id = ? AND status NOT IN ('Cancelled', 'Paid') AND total > COALESCE(paid_amount, 0)
+     ORDER BY COALESCE(due_date, date), created_at, id
+     FOR UPDATE`,
+    [supplierId],
+  );
+
+  // In centavos, so repeated subtraction leaves no float residue.
+  let remaining = Math.round(amount * 100);
+  const allocations: { purchaseOrderId: string; amount: number }[] = [];
+  for (const row of rows) {
+    if (remaining <= 0) break;
+    const share = Math.min(remaining, Math.round(Number(row.balance) * 100));
+    allocations.push({ purchaseOrderId: row.id, amount: share / 100 });
+    remaining -= share;
+  }
+  return allocations;
+}
+
 export async function addSupplierPayment(data: {
   supplierId: string;
   amount: number;
@@ -192,15 +217,19 @@ export async function addSupplierPayment(data: {
   paymentMethod: string;
   reference?: string;
   notes?: string;
-  allocations?: { purchaseOrderId: string; amount: number }[];
+  /** 'oldest-first' spreads the amount over the supplier's unpaid POs, earliest due first. */
+  allocations?: { purchaseOrderId: string; amount: number }[] | 'oldest-first';
 }) {
   try {
     const paymentId = `sp_${Date.now()}`;
     
     // Everything runs on this one connection. query() takes a new pooled
     // connection per call, so a transaction cannot be built from it.
-    const paymentNumber = await withTransaction(async (connection) => {
+    const { paymentNumber, allocations } = await withTransaction(async (connection) => {
       const number = await allocateSupplierPaymentNumber(connection);
+      const allocations = data.allocations === 'oldest-first'
+        ? await allocateOldestFirst(connection, data.supplierId, data.amount)
+        : data.allocations ?? [];
 
       await connection.query(
         `INSERT INTO supplier_payments (
@@ -218,7 +247,7 @@ export async function addSupplierPayment(data: {
         ],
       );
 
-      for (const allocation of data.allocations ?? []) {
+      for (const allocation of allocations) {
         const allocId = `spa_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
 
         // Link payment to PO
@@ -234,13 +263,15 @@ export async function addSupplierPayment(data: {
           [allocation.amount, allocation.purchaseOrderId],
         );
         const [poRows]: any = await connection.query(
-          'SELECT total, paid_amount FROM purchase_orders WHERE id = ?',
+          'SELECT total, paid_amount, status FROM purchase_orders WHERE id = ?',
           [allocation.purchaseOrderId],
         );
         const po = poRows[0];
         // DECIMAL columns arrive as strings, which would compare as text.
         const paid = Number(po?.paid_amount ?? 0);
-        if (po && paid > 0) {
+        // An order still awaiting approval keeps its status: 'Paid' would let it
+        // be received without ever being approved.
+        if (po && paid > 0 && po.status !== 'Pending') {
           await connection.query('UPDATE purchase_orders SET status = ? WHERE id = ?', [
             paid >= Number(po.total) ? 'Paid' : 'Partially Paid',
             allocation.purchaseOrderId,
@@ -248,7 +279,7 @@ export async function addSupplierPayment(data: {
         }
       }
 
-      return number;
+      return { paymentNumber: number, allocations };
     });
 
     // Sync to external accounting API (non-blocking) - simplified for brevity here
@@ -271,7 +302,7 @@ export async function addSupplierPayment(data: {
           paymentMethod: data.paymentMethod,
           reference: data.reference,
           notes: data.notes,
-          allocations: data.allocations
+          allocations
         };
 
         syncPaymentTransaction(paymentId, paymentData, apiConfig).catch(err => {
@@ -689,12 +720,14 @@ export async function getSupplierAllPOs(supplierId: string) {
 export async function getSupplierAdvanceCredit(supplierId: string): Promise<number> {
   try {
     const rows = await query(
+      // Two separate sums: joining them counted a payment once per PO it paid.
       `SELECT
-         COALESCE(SUM(sp.amount), 0) - COALESCE(SUM(pop.amount), 0) as advance_credit
-       FROM supplier_payments sp
-       LEFT JOIN purchase_order_payments pop ON sp.id = pop.supplier_payment_id
-       WHERE sp.supplier_id = ?`,
-      [supplierId],
+         (SELECT COALESCE(SUM(amount), 0) FROM supplier_payments WHERE supplier_id = ?)
+         - (SELECT COALESCE(SUM(pop.amount), 0)
+            FROM purchase_order_payments pop
+            JOIN supplier_payments sp ON sp.id = pop.supplier_payment_id
+            WHERE sp.supplier_id = ?) as advance_credit`,
+      [supplierId, supplierId],
     );
     return Math.max(0, parseFloat(rows[0]?.advance_credit ?? '0'));
   } catch (error) {

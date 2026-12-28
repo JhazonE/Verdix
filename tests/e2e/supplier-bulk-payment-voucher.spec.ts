@@ -108,3 +108,65 @@ test('the voucher prints the payment number, reference and PO', async ({ page, r
   for (const text of [s.name, 'CHK <77>', 'Net < gross', s.poRef, '₱1,250.50']) await expect(body).toContainText(text);
   await expect.poll(() => voucher.evaluate(() => (window as any).__printed)).toBe(true);
 });
+
+test('bulk payment settles the oldest POs first', async ({ page, request }) => {
+  const id = `sup-old-${Date.now()}`;
+  const name = `Bulk Oldest ${Date.now()}`;
+  await request.post('/api/suppliers', { data: { id, name } });
+
+  // Created newest first, so creation order cannot pass for due-date order.
+  const orders = [
+    { ref: `PO-NEW-${id}`, date: '2026-12-20', status: 'Approved' },
+    { ref: `PO-MID-${id}`, date: '2026-12-10', status: 'Approved' },
+    { ref: `PO-PEND-${id}`, date: '2026-12-05', status: '' },
+    { ref: `PO-OLD-${id}`, date: '2026-12-01', status: 'Received' },
+  ];
+  for (const { ref, date, status } of orders) {
+    const created = await request.post('/api/purchase-orders', {
+      data: {
+        supplierId: id, supplierName: name, date: `${date}T04:00:00.000Z`, reference: ref,
+        purchaseType: status === 'Received' ? 'Receive' : 'Order', status: 'Pending',
+        paymentMethod: TEST_PAYMENT_METHOD.name, receiveToWarehouse: TEST_WAREHOUSE.id,
+        items: [{ productId: PO_PRODUCT.id, productName: PO_PRODUCT.name, quantity: 1, cost: 100.1, discount: 0, discountType: 'amount' }],
+      },
+    });
+    expect(created.ok()).toBeTruthy();
+    if (status === 'Approved') {
+      const poId = (await created.json()).data.id;
+      expect((await request.patch(`/api/purchase-orders/${poId}`, { data: { status } })).ok()).toBeTruthy();
+    }
+  }
+
+  const total = Number((await (await request.get(`/api/purchase-orders?search=${orders[0].ref}&limit=5`)).json()).data[0].total);
+  const dialog = await openBulk(page, [name]);
+  await dialog.getByRole('spinbutton').first().fill((total * 2.5).toFixed(2));
+  await dialog.getByRole('button', { name: 'Pay 1 Supplier' }).click();
+  await expect(dialog).toBeHidden();
+
+  // OLD and PEND in full, half of MID, nothing on NEW.
+  const statusOf = async (ref: string) =>
+    (await (await request.get(`/api/purchase-orders?search=${ref}&limit=5`)).json()).data[0].status;
+  expect(await statusOf(orders[3].ref)).toBe('Paid');
+  expect(await statusOf(orders[2].ref)).toBe('Pending');
+  expect(await statusOf(orders[1].ref)).toBe('Partially Paid');
+  expect(await statusOf(orders[0].ref)).toBe('Approved');
+
+  await page.goto('/suppliers/balance');
+  await historyRow(page, name).getByRole('button', { name: 'Open menu' }).click({ timeout: 60_000 });
+  await page.getByRole('menuitem', { name: 'Make Payment' }).click();
+  await expect(dialog.getByText(orders[0].ref)).toBeVisible();
+  await expect(dialog.getByText(orders[1].ref)).toBeVisible();
+  await expect(dialog.getByText(orders[2].ref)).toHaveCount(0);
+  await expect(dialog.getByText(orders[3].ref)).toHaveCount(0);
+  await expect(page.getByText(/Advance credit available/)).toHaveCount(0);
+
+  // Paid and already received must not be received again; part-paid still can be.
+  const receivable = async (ref: string) => {
+    await page.goto('/purchases');
+    await page.getByRole('row').filter({ hasText: ref }).getByRole('button', { name: 'Open menu' }).click({ timeout: 60_000 });
+    await expect(page.getByRole('menuitem', { name: 'View Details' })).toBeVisible();
+    return page.getByRole('menuitem', { name: 'Receive Items' }).count();
+  };
+  expect(await receivable(orders[3].ref)).toBe(0);
+  expect(await receivable(orders[1].ref)).toBe(1);
+});

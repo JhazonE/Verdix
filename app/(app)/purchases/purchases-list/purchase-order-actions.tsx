@@ -114,7 +114,8 @@ export function PurchaseOrderActions({
             </DropdownMenuItem>
           )}
 
-          {['Approved', 'Paid', 'Shipped'].includes(order.status) && (
+          {/* Paying an order replaces its status, so receivedTotal says whether the goods are already in. */}
+          {['Approved', 'Paid', 'Partially Paid', 'Shipped'].includes(order.status) && !order.receivedTotal && (
             <DropdownMenuItem onClick={() => onReceive(order)}>
               <Truck className="mr-2 h-4 w-4" /> Receive Items
             </DropdownMenuItem>
