@@ -1,5 +1,6 @@
 import { Fragment } from 'react';
 import { format } from 'date-fns';
+import type { DateRange } from 'react-day-picker';
 import { Loader2 } from 'lucide-react';
 import {
   Table,
@@ -11,22 +12,26 @@ import {
 } from '@/components/ui/table';
 import { flexRender, type Table as TanTable } from '@tanstack/react-table';
 import { cn } from '@/lib/utils';
-import type { ProductSalesData, TransactionData } from './by-product-types';
-import { BackofficeBadge } from '@/components/sales-source';
+import { ProductTransactionHistory } from '@/components/reports/ProductTransactionHistory';
+import type { SalesSourceFilter } from '@/lib/sales-source';
+import type { ProductSalesData } from './by-product-types';
 
 type Props = {
   table: TanTable<ProductSalesData>;
   isLoading: boolean;
   expandedRows: Set<string>;
-  transactions: Record<string, TransactionData[]>;
-  loadingTransactions: Record<string, boolean>;
+  dateRange: DateRange | undefined;
+  terminal: string;
+  cashierFilter: string;
+  referenceFilter: string;
+  sourceFilter: SalesSourceFilter;
   toggleRow: (productId: string) => void;
 };
 
 const NUMERIC_COLS = ['unitsSold', 'totalDiscount', 'totalRevenue', 'totalCost', 'totalProfit'];
 
 export function ByProductTable({
-  table, isLoading, expandedRows, transactions, loadingTransactions, toggleRow,
+  table, isLoading, expandedRows, dateRange, terminal, cashierFilter, referenceFilter, sourceFilter, toggleRow,
 }: Props) {
   return (
     <>
@@ -80,106 +85,16 @@ export function ByProductTable({
                   </TableRow>
 
                   {expandedRows.has(row.original.product.id) && (
-                    <TableRow className="bg-muted/30">
-                      <TableCell colSpan={table.getVisibleLeafColumns().length} className="p-0">
-                        <div className="p-4 pl-12">
-                          <h4 className="font-semibold mb-2">Transaction History</h4>
-                          {loadingTransactions[row.original.product.id] ? (
-                            <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
-                              <Loader2 className="h-4 w-4 animate-spin" /> Loading transactions...
-                            </div>
-                          ) : (
-                            <div className="overflow-x-auto border rounded-md bg-background">
-                              <Table className="text-xs">
-                                <TableHeader>
-                                  <TableRow className="bg-muted hover:bg-muted">
-                                    <TableHead className="font-semibold">Date</TableHead>
-                                    <TableHead className="font-semibold">SI No.</TableHead>
-                                    <TableHead className="font-semibold">Customer</TableHead>
-                                    <TableHead className="font-semibold text-right">Qty</TableHead>
-                                    <TableHead className="font-semibold text-right">Price</TableHead>
-                                    <TableHead className="font-semibold text-right">Cost Price</TableHead>
-                                    <TableHead className="font-semibold text-right">Total</TableHead>
-                                    <TableHead className="font-semibold text-right">Total Cost</TableHead>
-                                    <TableHead className="font-semibold text-right">Profit</TableHead>
-                                  </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                  {transactions[row.original.product.id]?.length > 0 ? (
-                                    transactions[row.original.product.id].map((tx) => {
-                                      const productItem = tx.items.find(
-                                        (i) => i.productId === row.original.product.id
-                                      );
-                                      // Cost arrives per selling unit, which is
-                                      // what Cost Price shows beside Price.
-                                      // Scaling it by quantity gives the Cost
-                                      // column, so Cost and Profit down the
-                                      // table sum to the Cost and Profit on the
-                                      // product row above.
-                                      const lineQty = Number(productItem?.quantity) || 0;
-                                      const lineTotal = Number(productItem?.total) || 0;
-                                      const unitCost = Number(productItem?.cost) || 0;
-                                      const lineCost = unitCost * lineQty;
-                                      // Discount is already deducted from
-                                      // `total`; subtracting it again here would
-                                      // double-count it against the Sales
-                                      // Discount column on the product row.
-                                      const lineProfit = lineTotal - lineCost;
-                                      return (
-                                        // Keyed by posTransactionId, not id: a
-                                        // return carries the sale_id of the sale
-                                        // it reverses, so both rows share `id`.
-                                        <TableRow key={tx.posTransactionId ?? tx.id} className="hover:bg-muted/50 border-0">
-                                          <TableCell>
-                                            {format(new Date(tx.date), 'MMM dd, yyyy HH:mm')}
-                                          </TableCell>
-                                          <TableCell>
-                                            {tx.siNumber
-                                              ? (tx.transactionSource === 'Backoffice' ? tx.siNumber : String(tx.siNumber).padStart(6, '0'))
-                                              : (tx.orderNumber || '-')}
-                                            <BackofficeBadge source={tx.transactionSource} className="ml-1.5" />
-                                          </TableCell>
-                                          <TableCell>{tx.customer?.name}</TableCell>
-                                          <TableCell className="text-right">
-                                            {lineQty}
-                                          </TableCell>
-                                          <TableCell className="text-right">
-                                            {(Number(productItem?.price) || 0).toFixed(2)}
-                                          </TableCell>
-                                          <TableCell className="text-right">
-                                            {unitCost.toFixed(2)}
-                                          </TableCell>
-                                          <TableCell className="text-right">
-                                            {lineTotal.toFixed(2)}
-                                          </TableCell>
-                                          <TableCell className="text-right">
-                                            {lineCost.toFixed(2)}
-                                          </TableCell>
-                                          <TableCell
-                                            className={cn(
-                                              'text-right font-medium',
-                                              lineProfit < 0 ? 'text-red-600' : 'text-green-600'
-                                            )}
-                                          >
-                                            {lineProfit.toFixed(2)}
-                                          </TableCell>
-                                        </TableRow>
-                                      );
-                                    })
-                                  ) : (
-                                    <TableRow>
-                                      <TableCell colSpan={9} className="text-center text-muted-foreground py-4">
-                                        No transaction details available.
-                                      </TableCell>
-                                    </TableRow>
-                                  )}
-                                </TableBody>
-                              </Table>
-                            </div>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
+                    <ProductTransactionHistory
+                      productId={row.original.product.id}
+                      startDate={dateRange?.from ? format(dateRange.from, 'yyyy-MM-dd') : undefined}
+                      endDate={dateRange?.to ? format(dateRange.to, 'yyyy-MM-dd') : undefined}
+                      terminalId={terminal}
+                      cashier={cashierFilter}
+                      reference={referenceFilter}
+                      source={sourceFilter}
+                      colSpan={table.getVisibleLeafColumns().length}
+                    />
                   )}
                 </Fragment>
               ))

@@ -33,6 +33,7 @@ export interface FetchDetailParams {
   category?: string;
   brand?: string;
   cashier?: string;
+  reference?: string;
   search?: string;
   /** The report's All / POS / Backoffice toggle. */
   source?: SalesSourceFilter;
@@ -69,6 +70,7 @@ export async function fetchProductTransactionDetail(
   if (params.category && params.category !== 'all') qs.append('category', params.category);
   if (params.brand && params.brand !== 'all') qs.append('brand', params.brand);
   if (params.cashier && params.cashier !== 'all') qs.append('cashier', params.cashier);
+  if (params.reference) qs.append('reference', params.reference);
   if (params.search) qs.append('search', params.search);
   if (params.source && params.source !== 'all') qs.append('source', params.source);
   if (params.taxType && params.taxType !== 'all') qs.append('taxType', params.taxType);

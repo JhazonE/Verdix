@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { 
   Table, 
@@ -26,6 +26,7 @@ import { REPORT_FETCH_TIMEOUT_MS } from '@/lib/fetch-report';
 import { printReportTable, exportReportExcel } from '@/lib/report-print';
 import { ReportSearchInput } from '@/components/reports/ReportSearchInput';
 import { useToast } from '@/hooks/use-toast';
+import { useDebounce } from '@/hooks/use-debounce';
 
 import { DataTablePagination } from '@/components/ui/data-table-pagination';
 
@@ -61,19 +62,23 @@ export default function FastSlowMovingReportPage() {
 
   const tabLabel = (t: string) => (t === 'fast' ? 'Fast Moving' : t === 'slow' ? 'Slow Moving' : 'None Moving');
 
+  // Searched by the API, over every page. Filtering here only looked at the
+  // page on screen, and Print ignored the search altogether.
+  const debouncedSearch = useDebounce(searchTerm, 300);
+  const buildParams = (pageNum: number, limit: number) => {
+    const params = new URLSearchParams({
+      type: activeTab, startDate, endDate, page: String(pageNum), limit: String(limit),
+    });
+    if (searchTerm.trim()) params.append('search', searchTerm.trim());
+    return params.toString();
+  };
+
   const handlePrint = async () => {
     setIsPrinting(true);
     try {
-      const params = new URLSearchParams();
-      params.append('type', activeTab);
-      params.append('startDate', startDate);
-      params.append('endDate', endDate);
-      params.append('page', '1');
-      params.append('limit', '100000');
-
       let rows: VelocityProduct[] = products;
       try {
-        const res = await fetch(getApiUrl(`/reports/velocity?${params.toString()}`), { signal: AbortSignal.timeout(REPORT_FETCH_TIMEOUT_MS) });
+        const res = await fetch(getApiUrl(`/reports/velocity?${buildParams(1, 100000)}`), { signal: AbortSignal.timeout(REPORT_FETCH_TIMEOUT_MS) });
         const data = await res.json();
         if (data.success && Array.isArray(data.data)) rows = data.data;
       } catch {
@@ -101,44 +106,19 @@ export default function FastSlowMovingReportPage() {
     }
   };
 
-  const filteredProducts = products.filter((p) => {
-    if (!searchTerm.trim()) return true;
-    const search = searchTerm.toLowerCase();
-    return (
-      p.name?.toLowerCase().includes(search) ||
-      p.barcode?.toLowerCase().includes(search)
-    );
-  });
-
   const [isExporting, setIsExporting] = useState(false);
 
   const exportToExcel = async () => {
     setIsExporting(true);
     try {
-      const params = new URLSearchParams();
-      params.append('type', activeTab);
-      params.append('startDate', startDate);
-      params.append('endDate', endDate);
-      params.append('page', '1');
-      params.append('limit', '100000');
-
       let rows: VelocityProduct[] = products;
       try {
-        const res = await fetch(getApiUrl(`/reports/velocity?${params.toString()}`), { signal: AbortSignal.timeout(REPORT_FETCH_TIMEOUT_MS) });
+        const res = await fetch(getApiUrl(`/reports/velocity?${buildParams(1, 100000)}`), { signal: AbortSignal.timeout(REPORT_FETCH_TIMEOUT_MS) });
         const data = await res.json();
         if (data.success && Array.isArray(data.data)) rows = data.data;
       } catch {
         // fall back to the currently loaded page
       }
-
-      const search = searchTerm.toLowerCase();
-      const fullFilteredProducts = rows.filter((p) => {
-        if (!searchTerm.trim()) return true;
-        return (
-          p.name?.toLowerCase().includes(search) ||
-          p.barcode?.toLowerCase().includes(search)
-        );
-      });
 
       const fileName = `Product_Velocity_${tabLabel(activeTab).replace(/\s+/g, '_')}_${format(new Date(startDate), 'yyyyMMdd')}.xls`;
       const ok = exportReportExcel<VelocityProduct>({
@@ -153,7 +133,7 @@ export default function FastSlowMovingReportPage() {
           { header: 'Revenue Generated', align: 'right', cell: (p) => p.total_revenue },
           { header: 'Current Stock', align: 'right', cell: (p) => p.stock },
         ],
-        rows: fullFilteredProducts,
+        rows,
         fileName,
       });
       if (!ok) {
@@ -171,22 +151,20 @@ export default function FastSlowMovingReportPage() {
 
   useEffect(() => {
     fetchData();
-  }, [activeTab, page, pageSize]);
+  }, [activeTab, page, pageSize, debouncedSearch]);
+
+  const latestRequest = useRef(0);
 
   const fetchData = async () => {
+    const request = ++latestRequest.current;
     setLoading(true);
     try {
-      const params = new URLSearchParams();
-      params.append('type', activeTab);
-      params.append('startDate', startDate);
-      params.append('endDate', endDate);
-      params.append('page', page.toString());
-      params.append('limit', pageSize.toString());
-
-      const res = await fetch(getApiUrl(`/reports/velocity?${params.toString()}`), { signal: AbortSignal.timeout(REPORT_FETCH_TIMEOUT_MS) });
+      const res = await fetch(getApiUrl(`/reports/velocity?${buildParams(page, pageSize)}`), { signal: AbortSignal.timeout(REPORT_FETCH_TIMEOUT_MS) });
       if (!res.ok) throw new Error(`API error ${res.status}`);
       const data = await res.json();
-      
+      // A slower, older request must not overwrite a newer search.
+      if (request !== latestRequest.current) return;
+
       // A 200 carrying success:false is how this API reports its own errors.
       // Falling through used to leave the page with no rows and no message,
       // which read as "no data for this range" rather than "the report failed".
@@ -204,7 +182,7 @@ export default function FastSlowMovingReportPage() {
     } catch (error) {
       console.error('Failed to fetch velocity data:', error);
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
   };
 
@@ -220,7 +198,7 @@ export default function FastSlowMovingReportPage() {
         <div className="flex items-center gap-2">
           <ReportSearchInput
             value={searchTerm}
-            onChange={setSearchTerm}
+            onChange={(v) => { setSearchTerm(v); setPage(1); }}
             placeholder="Search product, barcode..."
           />
           <Button onClick={() => handlePrint()} variant="outline" className="gap-2" disabled={isPrinting}>
@@ -231,7 +209,7 @@ export default function FastSlowMovingReportPage() {
             onClick={() => exportToExcel()}
             variant="outline"
             className="gap-2 border-emerald-700 text-emerald-700 hover:bg-emerald-50"
-            disabled={isExporting || filteredProducts.length === 0}
+            disabled={isExporting || products.length === 0}
           >
             {isExporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
             Export to Excel
@@ -296,14 +274,14 @@ export default function FastSlowMovingReportPage() {
                             <Loader2 className="h-6 w-6 animate-spin mx-auto" />
                             </TableCell>
                         </TableRow>
-                        ) : filteredProducts.length === 0 ? (
+                        ) : products.length === 0 ? (
                         <TableRow>
                             <TableCell colSpan={7} className="h-24 text-center">
                                 No data available.
                             </TableCell>
                         </TableRow>
                         ) : (
-                        filteredProducts.map((product, index) => (
+                        products.map((product, index) => (
                             <TableRow key={product.id}>
                             <TableCell className="font-medium text-muted-foreground">
                                 {product.barcode || '-'}

@@ -31,6 +31,7 @@ export async function GET(request: NextRequest) {
     const category = sp.get('category');
     const brand = sp.get('brand');
     const cashier = sp.get('cashier');
+    const reference = sp.get('reference');
     const search = sp.get('search') || '';
     // pos | backoffice | all (default); mirrors /api/sales/by-product.
     const source = parseSalesSource(sp.get('source'));
@@ -78,7 +79,9 @@ export async function GET(request: NextRequest) {
           pt.si_number as si_number,
           c.name as customer_name,
           u.display_name as cashier_name,
-          pt.terminal_id as terminal_id
+          pt.terminal_id as terminal_id,
+          -- What by-product's Reference filter matches, per source.
+          pt.id as reference_no
         FROM sale_items si
         JOIN sales_transactions st ON si.sale_id = st.id
         LEFT JOIN products p_cost ON si.product_id = p_cost.id
@@ -116,7 +119,8 @@ export async function GET(request: NextRequest) {
           NULL as si_number,
           c.name as customer_name,
           NULL as cashier_name,
-          NULL as terminal_id
+          NULL as terminal_id,
+          sinv.reference as reference_no
         FROM sales_invoice_items sii
         JOIN sales_invoices sinv ON sii.sales_invoice_id = sinv.id
         LEFT JOIN products p_cost ON sii.product_id = p_cost.id
@@ -141,7 +145,8 @@ export async function GET(request: NextRequest) {
           NULL as si_number,
           c.name as customer_name,
           NULL as cashier_name,
-          NULL as terminal_id
+          NULL as terminal_id,
+          so.reference as reference_no
         FROM sales_order_items soi
         JOIN sales_orders so ON soi.sales_order_id = so.id
         LEFT JOIN products p_cost ON soi.product_id = p_cost.id
@@ -191,6 +196,10 @@ export async function GET(request: NextRequest) {
     if (cashier && cashier !== 'all') {
       where += ` AND al.cashier_name = ?`;
       params.push(cashier);
+    }
+    if (reference) {
+      where += ` AND al.reference_no LIKE ?`;
+      params.push(`%${reference}%`);
     }
     if (search) {
       where += ` AND (p.name LIKE ? OR su.barcode LIKE ? OR p.barcode LIKE ?)`;

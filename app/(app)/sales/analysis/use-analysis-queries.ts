@@ -5,6 +5,7 @@ import { DateRange } from 'react-day-picker';
 import { useQuery } from '@tanstack/react-query';
 import { getApiUrl } from '@/lib/api-config';
 import type { SalesData, HourlyData, CategoryData } from './analysis-types';
+import { salesByHourOfDay } from '@/lib/sales-date-bucket';
 import type { SalesSourceFilter } from '@/lib/sales-source';
 
 type QueryParams = {
@@ -40,15 +41,21 @@ export function useAnalysisQueries({ dateRange, terminal, interval, paymentType,
   });
 
   const { data: hourlyData = [], isLoading: isLoadingHourly } = useQuery<HourlyData[]>({
-    queryKey: ['analysisHourlyData', dateRange?.from?.toISOString(), sourceFilter],
+    queryKey: ['analysisHourlyData', dateRange?.from?.toISOString(), dateRange?.to?.toISOString(), terminal, paymentType, sourceFilter],
+    // Hourly buckets of the same endpoint the cards use, with the same filters,
+    // so the chart adds up to them. It used to cover only the first day of the
+    // range and ignore Terminal and Payment Type.
     queryFn: async () => {
-      const params = new URLSearchParams();
-      if (dateRange?.from) params.append('date', format(dateRange.from, 'yyyy-MM-dd'));
+      const params = new URLSearchParams({ interval: 'hourly', limit: '100000' });
+      if (dateRange?.from) params.append('startDate', format(dateRange.from, 'yyyy-MM-dd'));
+      if (dateRange?.to) params.append('endDate', format(dateRange.to, 'yyyy-MM-dd'));
+      if (terminal && terminal !== 'all') params.append('terminalId', terminal);
+      if (paymentType && paymentType !== 'all') params.append('paymentType', paymentType);
       if (sourceParam) params.append('source', sourceParam);
-      const res = await fetch(getApiUrl(`/sales/hourly?${params.toString()}`));
+      const res = await fetch(getApiUrl(`/sales/by-date?${params.toString()}`));
       if (!res.ok) throw new Error(`API error ${res.status}`);
       const result = await res.json();
-      return result.success ? result.data : [];
+      return result.success ? salesByHourOfDay(result.data) : [];
     },
   });
 

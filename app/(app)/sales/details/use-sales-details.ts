@@ -22,6 +22,7 @@ export function useSalesDetails() {
     terminalId: filters.terminalId,
     paymentTypeFilter: filters.paymentTypeFilter,
     sourceFilter: filters.sourceFilter,
+    searchTerm: filters.searchTerm,
     totals,
   });
   const { table } = useDetailsTable({ filteredSales, totalPages, expandedRows: filters.expandedRows });

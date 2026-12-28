@@ -11,6 +11,7 @@ import { ByDateFiltersDialog } from './ByDateFiltersDialog';
 export default function SalesByDatePage() {
   const {
     dateRange, setDateRange,
+    terminal, paymentType,
     interval, setInterval,
     sourceFilter, setSourceFilter,
     searchTerm, setSearchTerm,
@@ -34,8 +35,6 @@ export default function SalesByDatePage() {
     isLoading,
     table,
     expandedRows,
-    transactionsByDate,
-    loadingTransactions,
     toggleRowExpansion,
   } = useSalesByDate();
 
@@ -75,8 +74,7 @@ export default function SalesByDatePage() {
           table={table}
           isLoading={isLoading}
           expandedRows={expandedRows}
-          transactionsByDate={transactionsByDate}
-          loadingTransactions={loadingTransactions}
+          detailFilters={{ interval, dateRange, terminal, paymentType, sourceFilter }}
           toggleRowExpansion={toggleRowExpansion}
           formatDate={formatDate}
           formatCurrency={formatCurrency}

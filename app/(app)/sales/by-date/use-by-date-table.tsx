@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import {
   useReactTable,
   getCoreRowModel,
@@ -11,7 +11,6 @@ import {
 } from '@tanstack/react-table';
 import { ChevronDown, ChevronUp, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react';
 import type { SalesData } from './by-date-types';
-import type { SalesSourceFilter } from '@/lib/sales-source';
 
 type TableParams = {
   filteredSalesData: SalesData[];
@@ -20,7 +19,6 @@ type TableParams = {
   formatCurrency: (val: number) => string;
   terminal: string;
   interval: string;
-  sourceFilter: SalesSourceFilter;
 };
 
 function SortBtn({ column, children }: { column: any; children: React.ReactNode }) {
@@ -43,37 +41,10 @@ function SortBtn({ column, children }: { column: any; children: React.ReactNode 
 
 export { SortBtn };
 
-export function useByDateTable({ filteredSalesData, totalPages, formatDate, formatCurrency, terminal, interval, sourceFilter }: TableParams) {
+export function useByDateTable({ filteredSalesData, totalPages, formatDate, formatCurrency, terminal, interval }: TableParams) {
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
-  const [transactionsByDate, setTransactionsByDate] = useState<Record<string, any[]>>({});
-  const [loadingTransactions, setLoadingTransactions] = useState<Record<string, boolean>>({});
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
-
-  // The cached drill-down rows were fetched for one source; a different
-  // source must refetch rather than show the old list under the new filter.
-  useEffect(() => {
-    setTransactionsByDate({});
-    setExpandedRows(new Set());
-  }, [sourceFilter]);
-
-  const fetchTransactionsForDate = async (dateStr: string) => {
-    if (transactionsByDate[dateStr]) return;
-    setLoadingTransactions((prev) => ({ ...prev, [dateStr]: true }));
-    try {
-      const { format } = await import('date-fns');
-      const formattedDate = format(new Date(dateStr), 'yyyy-MM-dd');
-      const res = await fetch(`/api/sales/transactions?startDate=${formattedDate}&endDate=${formattedDate}${sourceFilter !== 'all' ? `&source=${sourceFilter}` : ''}`);
-      const result = await res.json();
-      if (result.success) {
-        setTransactionsByDate((prev) => ({ ...prev, [dateStr]: result.data }));
-      }
-    } catch {
-      // noop
-    } finally {
-      setLoadingTransactions((prev) => ({ ...prev, [dateStr]: false }));
-    }
-  };
 
   const toggleRowExpansion = (date: string) => {
     setExpandedRows((prev) => {
@@ -82,7 +53,6 @@ export function useByDateTable({ filteredSalesData, totalPages, formatDate, form
         next.delete(date);
       } else {
         next.add(date);
-        fetchTransactionsForDate(date);
       }
       return next;
     });
@@ -94,8 +64,10 @@ export function useByDateTable({ filteredSalesData, totalPages, formatDate, form
         id: 'expand',
         header: '',
         cell: ({ row }) => (
+          // No handler: the click bubbles to the row, which toggles it. Handling
+          // it here as well toggled twice, so the arrow did nothing.
           <button
-            onClick={() => toggleRowExpansion(row.original.date)}
+            type="button"
             className="text-muted-foreground hover:text-primary"
           >
             {expandedRows.has(row.original.date) ? (
@@ -225,8 +197,6 @@ export function useByDateTable({ filteredSalesData, totalPages, formatDate, form
   return {
     table,
     expandedRows,
-    transactionsByDate,
-    loadingTransactions,
     toggleRowExpansion,
   };
 }

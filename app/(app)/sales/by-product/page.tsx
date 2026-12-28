@@ -41,7 +41,7 @@ export default function SalesByProductPage() {
     isLoading, totalPages,
     categories, brands, cashiers,
     summaryTotals, exportToCSV, exportToPDF,
-    table, expandedRows, transactions, loadingTransactions, toggleRow,
+    table, expandedRows, toggleRow,
   } = useSalesByProduct();
 
   return (
@@ -84,8 +84,11 @@ export default function SalesByProductPage() {
             table={table}
             isLoading={isLoading}
             expandedRows={expandedRows}
-            transactions={transactions}
-            loadingTransactions={loadingTransactions}
+            dateRange={dateRange}
+            terminal={terminal}
+            cashierFilter={cashierFilter}
+            referenceFilter={referenceFilter}
+            sourceFilter={sourceFilter}
             toggleRow={toggleRow}
           />
         </CardContent>

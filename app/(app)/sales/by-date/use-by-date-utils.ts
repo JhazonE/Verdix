@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { format } from 'date-fns';
 import { DateRange } from 'react-day-picker';
 import type { SalesData, ByDateTotals } from './by-date-types';
+import type { SalesSourceFilter } from '@/lib/sales-source';
 
 const EMPTY_TOTALS: ByDateTotals = {
   transactions: 0, revenue: 0, discount: 0, vatable: 0, vatAmount: 0,
@@ -18,9 +19,10 @@ type UtilParams = {
   terminal: string;
   paymentType: string;
   searchTerm: string;
+  sourceFilter: SalesSourceFilter;
 };
 
-export function useByDateUtils({ salesData, totals, interval, dateRange, terminal, paymentType, searchTerm }: UtilParams) {
+export function useByDateUtils({ salesData, totals, interval, dateRange, terminal, paymentType, searchTerm, sourceFilter }: UtilParams) {
   const formatCurrency = (val: number) =>
     new Intl.NumberFormat('en-PH', {
       style: 'currency',
@@ -37,20 +39,20 @@ export function useByDateUtils({ salesData, totals, interval, dateRange, termina
     return format(date, 'PP');
   };
 
-  const filteredSalesData = useMemo(() => {
-    if (!searchTerm) return salesData;
+  const matchesSearch = (row: SalesData) => {
     const term = searchTerm.toLowerCase();
-    return salesData.filter((row) => {
-      const dateStr = formatDate(row.date).toLowerCase();
-      const orStart = (row.startOR || '').toLowerCase();
-      const orEnd = (row.endOR || '').toLowerCase();
-      return (
-        dateStr.includes(term) ||
-        orStart.includes(term) ||
-        orEnd.includes(term)
-      );
-    });
-  }, [salesData, searchTerm, interval]);
+    return (
+      formatDate(row.date).toLowerCase().includes(term) ||
+      (row.startOR || '').toLowerCase().includes(term) ||
+      (row.endOR || '').toLowerCase().includes(term)
+    );
+  };
+
+  const filteredSalesData = useMemo(
+    () => (searchTerm ? salesData.filter(matchesSearch) : salesData),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [salesData, searchTerm, interval]
+  );
 
   // The cards cover the WHOLE date range, from the server's totals. Summing
   // salesData here (as this used to) covered only the current page of days,
@@ -64,12 +66,16 @@ export function useByDateUtils({ salesData, totals, interval, dateRange, termina
     if (terminal && terminal !== 'all') params.append('terminalId', terminal);
     if (interval) params.append('interval', interval);
     if (paymentType && paymentType !== 'all') params.append('paymentType', paymentType);
+    if (sourceFilter !== 'all') params.append('source', sourceFilter);
     params.append('limit', '1000000');
     try {
       const res = await fetch(`/api/sales/by-date?${params.toString()}`);
       if (!res.ok) throw new Error(`API error ${res.status}`);
       const result = await res.json();
-      if (result.success && Array.isArray(result.data)) return result.data as SalesData[];
+      if (result.success && Array.isArray(result.data)) {
+        const rows = result.data as SalesData[];
+        return searchTerm ? rows.filter(matchesSearch) : rows;
+      }
       return [];
     } catch {
       return [];

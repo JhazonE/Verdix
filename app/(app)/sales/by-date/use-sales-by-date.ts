@@ -26,6 +26,7 @@ export function useSalesByDate() {
     terminal: filters.terminal,
     paymentType: filters.paymentType,
     searchTerm: filters.searchTerm,
+    sourceFilter: filters.sourceFilter,
   });
 
   const tableState = useByDateTable({
@@ -35,7 +36,6 @@ export function useSalesByDate() {
     formatCurrency: utils.formatCurrency,
     terminal: filters.terminal,
     interval: filters.interval,
-    sourceFilter: filters.sourceFilter,
   });
 
   return {

@@ -32,6 +32,8 @@ type Props = {
   /** The parent report's Source and Tax Type, so the lines sum to its row. */
   source?: SalesSourceFilter;
   taxType?: string;
+  cashier?: string;
+  reference?: string;
   /** Columns in the parent table, so the detail row spans the full width. */
   colSpan: number;
 };
@@ -43,7 +45,7 @@ type Props = {
  * shown on the product row above, which is the point of showing them.
  */
 export function ProductTransactionHistory({
-  productId, startDate, endDate, terminalId, source, taxType, colSpan,
+  productId, startDate, endDate, terminalId, source, taxType, cashier, reference, colSpan,
 }: Props) {
   const [transactions, setTransactions] = useState<ProductTransactionLine[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -58,7 +60,7 @@ export function ProductTransactionHistory({
       try {
         // The same request the export makes, so the two cannot disagree.
         const { byProduct } = await fetchProductTransactionDetail({
-          productId, startDate, endDate, terminalId, source, taxType,
+          productId, startDate, endDate, terminalId, source, taxType, cashier, reference,
         });
         if (cancelled) return;
         // Arrives oldest first (the export reads as a ledger); newest first here.
@@ -72,7 +74,7 @@ export function ProductTransactionHistory({
 
     load();
     return () => { cancelled = true; };
-  }, [productId, startDate, endDate, terminalId, source, taxType]);
+  }, [productId, startDate, endDate, terminalId, source, taxType, cashier, reference]);
 
   return (
     <TableRow className="bg-muted/30 hover:bg-muted/30">

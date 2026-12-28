@@ -37,9 +37,6 @@ export function useSalesByProduct() {
   const tableState = useByProductTable({
     productSales: query.productSales,
     totalPages: query.totalPages,
-    dateRange: filters.dateRange,
-    terminal: filters.terminal,
-    sourceFilter: filters.sourceFilter,
   });
 
   return {

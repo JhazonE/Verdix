@@ -20,6 +20,9 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const startDate = searchParams.get('startDate'); // yyyy-MM-dd
     const endDate = searchParams.get('endDate');     // yyyy-MM-dd
+    // 0-23: one hour of the day, for an hourly Sales by Date row.
+    const hourParam = searchParams.get('hour');
+    const hour = hourParam !== null && /^\d{1,2}$/.test(hourParam) ? Number(hourParam) : null;
     const terminalId = searchParams.get('terminalId');
     const productId = searchParams.get('productId'); // Filter by product content
     const status = searchParams.get('status');       // 'Paid', 'Voided', 'Returned'
@@ -115,6 +118,10 @@ export async function GET(request: NextRequest) {
     if (endDate) {
       whereClause += ' AND pt.transaction_time < DATE_ADD(DATE(?), INTERVAL 1 DAY)';
       params.push(endDate);
+    }
+    if (hour !== null) {
+      whereClause += ' AND HOUR(pt.transaction_time) = ?';
+      params.push(hour);
     }
     if (terminalId && terminalId !== 'all') {
       whereClause += ' AND pt.terminal_id = ?';
@@ -214,6 +221,11 @@ export async function GET(request: NextRequest) {
       if (endDate) {
         boWhere += ' AND DATE(sinv.invoice_date) <= ?';
         boParams.push(endDate);
+      }
+      if (hour !== null) {
+        // The same hour Sales by Date files an invoice under.
+        boWhere += ' AND HOUR(sinv.created_at) = ?';
+        boParams.push(hour);
       }
       if (status && status !== 'Paid') {
         boWhere += ' AND sinv.status = ?';

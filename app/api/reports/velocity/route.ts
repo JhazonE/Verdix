@@ -15,6 +15,9 @@ export async function GET(request: NextRequest) {
     const page = parseInt(searchParams.get('page') || '1');
     const limit = parseInt(searchParams.get('limit') || '10');
     const offset = (page - 1) * limit;
+    const search = (searchParams.get('search') || '').trim();
+    const searchSql = search ? ' AND (p.name LIKE ? OR p.barcode LIKE ?)' : '';
+    const searchParamsSql = search ? [`%${search}%`, `%${search}%`] : [];
 
     // Every sold line in the window, in BASE units (total_sold is ranked
     // against p.stock, which is in base units), from both places a sale lives:
@@ -83,8 +86,9 @@ export async function GET(request: NextRequest) {
         -- Services carry no stock, so they are never "not moving" stock.
         WHERE p.type = 'standard'
           AND p.id NOT IN (SELECT sold.product_id FROM ( ${soldLines} ) AS sold)
+          ${searchSql}
       `;
-      params.push(...soldParams);
+      params.push(...soldParams, ...searchParamsSql);
       sqlSelect = `
         SELECT
           p.id,
@@ -102,9 +106,9 @@ export async function GET(request: NextRequest) {
       baseSql = `
         FROM products p
         JOIN ( ${soldLines} ) AS sold ON sold.product_id = p.id
-        WHERE p.type = 'standard'
+        WHERE p.type = 'standard'${searchSql}
       `;
-      params.push(...soldParams);
+      params.push(...soldParams, ...searchParamsSql);
       sqlSelect = `
         SELECT
           p.id,

@@ -11,14 +11,13 @@ import {
 import { flexRender, type Table as TanTable } from '@tanstack/react-table';
 import { cn } from '@/lib/utils';
 import type { SalesData } from './by-date-types';
-import { BackofficeBadge } from '@/components/sales-source';
+import { ByDateTransactions, type ByDateDetailFilters } from './ByDateTransactions';
 
 type Props = {
   table: TanTable<SalesData>;
   isLoading: boolean;
   expandedRows: Set<string>;
-  transactionsByDate: Record<string, any[]>;
-  loadingTransactions: Record<string, boolean>;
+  detailFilters: ByDateDetailFilters;
   toggleRowExpansion: (date: string) => void;
   formatDate: (dateString: string) => string;
   formatCurrency: (val: number) => string;
@@ -33,8 +32,7 @@ export function ByDateTable({
   table,
   isLoading,
   expandedRows,
-  transactionsByDate,
-  loadingTransactions,
+  detailFilters,
   toggleRowExpansion,
   formatDate,
   formatCurrency,
@@ -95,49 +93,12 @@ export function ByDateTable({
               {expandedRows.has(row.original.date) && (
                 <TableRow className="bg-muted/30 hover:bg-muted/30">
                   <TableCell colSpan={table.getVisibleLeafColumns().length} className="p-4">
-                    {loadingTransactions[row.original.date] ? (
-                      <div className="flex justify-center items-center h-20">
-                        <Loader2 className="h-6 w-6 animate-spin mr-2" />
-                        Loading transactions...
-                      </div>
-                    ) : transactionsByDate[row.original.date]?.length > 0 ? (
-                      <div className="border rounded-md bg-background">
-                        <Table className="text-xs">
-                          <TableHeader>
-                            <TableRow className="bg-muted hover:bg-muted">
-                              <TableHead className="h-8 py-1">SI No.</TableHead>
-                              <TableHead className="h-8 py-1">Cashier</TableHead>
-                              <TableHead className="h-8 py-1">Method</TableHead>
-                              <TableHead className="h-8 py-1 text-right">Total</TableHead>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {transactionsByDate[row.original.date].map((tx: any) => (
-                              // Keyed by posTransactionId, not id: `id` is the
-                              // sale_id, and a return carries the sale_id of the
-                              // sale it reverses, so both rows share it.
-                              <TableRow key={tx.posTransactionId ?? tx.id} className="hover:bg-muted/50">
-                                <TableCell className="py-1">
-                                  <span className="inline-flex items-center gap-1.5">
-                                    {tx.siNumber ? String(tx.siNumber).padStart(6, '0') : (tx.orderNumber ? String(tx.orderNumber).padStart(6, '0') : '-')}
-                                    <BackofficeBadge source={tx.transactionSource} />
-                                  </span>
-                                </TableCell>
-                                <TableCell className="py-1">{tx.cashier}</TableCell>
-                                <TableCell className="py-1">{tx.paymentMethod}</TableCell>
-                                <TableCell className="py-1 text-right">
-                                  {formatCurrency(tx.total)}
-                                </TableCell>
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                      </div>
-                    ) : (
-                      <div className="flex items-center justify-center h-20 text-muted-foreground bg-background/50 rounded border border-dashed">
-                        <span>No detailed transactions found for {formatDate(row.original.date)}.</span>
-                      </div>
-                    )}
+                    <ByDateTransactions
+                      bucket={row.original.date}
+                      filters={detailFilters}
+                      formatDate={formatDate}
+                      formatCurrency={formatCurrency}
+                    />
                   </TableCell>
                 </TableRow>
               )}

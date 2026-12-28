@@ -1,8 +1,6 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
-import { format } from 'date-fns';
-import { DateRange } from 'react-day-picker';
+import { useState, useMemo } from 'react';
 import {
   useReactTable,
   getCoreRowModel,
@@ -13,16 +11,11 @@ import {
 } from '@tanstack/react-table';
 import { ChevronDown, ChevronRight, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { getApiUrl } from '@/lib/api-config';
-import type { ProductSalesData, TransactionData } from './by-product-types';
-import type { SalesSourceFilter } from '@/lib/sales-source';
+import type { ProductSalesData } from './by-product-types';
 
 type TableParams = {
   productSales: ProductSalesData[];
   totalPages: number;
-  dateRange: DateRange | undefined;
-  terminal: string;
-  sourceFilter: SalesSourceFilter;
 };
 
 function SortBtn({ column, children }: { column: any; children: React.ReactNode }) {
@@ -45,52 +38,18 @@ function SortBtn({ column, children }: { column: any; children: React.ReactNode 
 
 export { SortBtn };
 
-export function useByProductTable({ productSales, totalPages, dateRange, terminal, sourceFilter }: TableParams) {
+export function useByProductTable({ productSales, totalPages }: TableParams) {
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
-  const [transactions, setTransactions] = useState<Record<string, TransactionData[]>>({});
-  const [loadingTransactions, setLoadingTransactions] = useState<Record<string, boolean>>({});
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
 
-  // Cached drill-down rows belong to one source; refetch when it changes.
-  useEffect(() => {
-    setTransactions({});
-    setExpandedRows(new Set());
-  }, [sourceFilter]);
-
-  const fetchTransactionsForProduct = async (productId: string) => {
-    setLoadingTransactions((prev) => ({ ...prev, [productId]: true }));
-    try {
-      const params = new URLSearchParams();
-      params.append('productId', productId);
-      if (dateRange?.from) params.append('startDate', format(dateRange.from, 'yyyy-MM-dd'));
-      if (dateRange?.to) params.append('endDate', format(dateRange.to, 'yyyy-MM-dd'));
-      if (terminal && terminal !== 'all') params.append('terminalId', terminal);
-      if (sourceFilter !== 'all') params.append('source', sourceFilter);
-      const res = await fetch(getApiUrl(`/sales/transactions?${params.toString()}`));
-      if (!res.ok) throw new Error(`API error ${res.status}`);
-      const result = await res.json();
-      if (result.success) {
-        setTransactions((prev) => ({ ...prev, [productId]: result.data }));
-      }
-    } catch {
-      // noop
-    } finally {
-      setLoadingTransactions((prev) => ({ ...prev, [productId]: false }));
-    }
-  };
-
-  const toggleRow = async (productId: string) => {
-    const next = new Set(expandedRows);
-    if (next.has(productId)) {
-      next.delete(productId);
-    } else {
-      next.add(productId);
-      if (!transactions[productId]) {
-        await fetchTransactionsForProduct(productId);
-      }
-    }
-    setExpandedRows(next);
+  const toggleRow = (productId: string) => {
+    setExpandedRows((prev) => {
+      const next = new Set(prev);
+      if (next.has(productId)) next.delete(productId);
+      else next.add(productId);
+      return next;
+    });
   };
 
   const columns = useMemo<ColumnDef<ProductSalesData>[]>(
@@ -99,8 +58,9 @@ export function useByProductTable({ productSales, totalPages, dateRange, termina
         id: 'expand',
         header: '',
         cell: ({ row }) => (
+          // No handler: the click bubbles to the row, which toggles it.
           <button
-            onClick={() => toggleRow(row.original.product.id)}
+            type="button"
             className="text-muted-foreground hover:text-primary"
           >
             {expandedRows.has(row.original.product.id) ? (
@@ -204,5 +164,5 @@ export function useByProductTable({ productSales, totalPages, dateRange, termina
     pageCount: totalPages,
   });
 
-  return { table, expandedRows, transactions, loadingTransactions, toggleRow };
+  return { table, expandedRows, toggleRow };
 }
