@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { query } from '@/lib/mysql';
+import { getNextAdjustmentReference } from '@/lib/next-references';
 
 /**
  * Suggests the next reference number for a bulk stock adjustment or transfer,
@@ -24,45 +24,10 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const isTransfer = searchParams.get('type') === 'transfer';
-    const prefix = isTransfer ? 'TRF' : 'ADJ';
-
-    const now = new Date();
-    const stamp = [
-      now.getFullYear(),
-      String(now.getMonth() + 1).padStart(2, '0'),
-      String(now.getDate()).padStart(2, '0'),
-    ].join('');
-
-    const like = `${prefix}-${stamp}-%`;
-
-    // Look in both tables: a transfer raised from this screen lands in
-    // inventory_transfers, an add/remove in stock_adjustments, and the two
-    // should not hand out the same number on the same day.
-    const [adjRows, trRows]: any = await Promise.all([
-      query(
-        `SELECT reference_no AS ref FROM stock_adjustments
-         WHERE reference_no LIKE ? ORDER BY reference_no DESC LIMIT 1`,
-        [like]
-      ),
-      query(
-        `SELECT reference AS ref FROM inventory_transfers
-         WHERE reference LIKE ? ORDER BY reference DESC LIMIT 1`,
-        [like]
-      ),
-    ]);
-
-    // Take the highest trailing counter seen in either table.
-    const highest = [adjRows?.[0]?.ref, trRows?.[0]?.ref]
-      .filter(Boolean)
-      .map((ref: string) => parseInt(String(ref).split('-').pop() || '0', 10))
-      .filter((n: number) => Number.isFinite(n))
-      .reduce((max: number, n: number) => Math.max(max, n), 0);
-
-    const next = String(highest + 1).padStart(3, '0');
 
     return NextResponse.json({
       success: true,
-      reference: `${prefix}-${stamp}-${next}`,
+      reference: await getNextAdjustmentReference(isTransfer ? 'TRF' : 'ADJ'),
     });
   } catch (error: any) {
     console.error('Failed to build next reference:', error);

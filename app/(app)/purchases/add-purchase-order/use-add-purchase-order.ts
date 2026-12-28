@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 
@@ -34,9 +34,15 @@ export interface UseAddPurchaseOrderProps {
   onOpenChange?: (open: boolean) => void;
 }
 
-function generateReference() {
-  const randomNum = Math.floor(Math.random() * 1000000).toString().padStart(6, '0');
-  return `PO-${randomNum}`;
+async function fetchNextReference(): Promise<string> {
+  try {
+    const res = await fetch(getApiUrl('/purchase-orders/next-reference'));
+    const data = await res.json();
+    return data.success ? data.reference : '';
+  } catch (error) {
+    console.error('Failed to fetch next PO reference:', error);
+    return '';
+  }
 }
 
 export function useAddPurchaseOrder({
@@ -288,7 +294,6 @@ export function useAddPurchaseOrder({
         }),
       });
     } else if (reorderData) {
-      const autoReference = generateReference();
       const updatedItems = reorderData.items.map((item) => {
         const currentProduct = products.find((p) => p.id === item.productId);
         return {
@@ -315,7 +320,7 @@ export function useAddPurchaseOrder({
         purchaseType: 'Order',
         issueDate: new Date().toISOString().split('T')[0],
         deliveryDate: '',
-        reference: autoReference,
+        reference: form.getValues('reference'),
         supplierId: reorderData.supplierId,
         shipping: reorderData.shippingFee || undefined,
         receiveToWarehouse: '',
@@ -325,9 +330,6 @@ export function useAddPurchaseOrder({
         items: updatedItems,
       });
     } else {
-      const autoReference = generateReference();
-      form.setValue('reference', autoReference);
-
       if (prefillSupplierId) {
         if (suppliers.length > 0) {
           const sup = suppliers.find((s) => s.id === prefillSupplierId);
@@ -348,6 +350,20 @@ export function useAddPurchaseOrder({
       }
     }
   }, [isOpen, editOrder, reorderData, prefillProduct, prefillSupplierId, suppliers, products]);
+
+  // Kept apart from the prefill effect above, which re-runs whenever products
+  // or suppliers refresh and would overwrite a reference the user typed.
+  const suggestedReference = useRef('');
+  useEffect(() => {
+    if (!isOpen || editOrder) return;
+    let cancelled = false;
+    fetchNextReference().then((reference) => {
+      if (cancelled) return;
+      suggestedReference.current = reference;
+      form.setValue('reference', reference);
+    });
+    return () => { cancelled = true; };
+  }, [isOpen, editOrder, reorderData]);
 
   // ---- product actions -----------------------------------------------------
 
@@ -405,6 +421,12 @@ export function useAddPurchaseOrder({
     try {
       const supplier = suppliers.find((s) => s.id === values.supplierId);
       if (!supplier) throw new Error('Supplier not found');
+
+      // Another user may have saved a PO while this form was open, so an
+      // untouched suggestion is refreshed instead of reusing their number.
+      if (!editOrder && (!values.reference || values.reference === suggestedReference.current)) {
+        values = { ...values, reference: (await fetchNextReference()) || values.reference };
+      }
 
       const calculations = calculatePurchaseCosts(
         (values.items || []).map((item: any) => ({

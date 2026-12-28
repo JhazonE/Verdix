@@ -18,14 +18,6 @@ const DEFAULTS: TransactionReferenceFormValues = {
   salesHold: '',
 };
 
-function calcNext(lastRef: string | null | undefined): string {
-  if (!lastRef) return '';
-  const match = lastRef.match(/^(.*?)(\d+)$/);
-  if (!match) return '';
-  const [, prefix, numStr] = match;
-  return `${prefix}${(parseInt(numStr) + 1).toString().padStart(numStr.length, '0')}`;
-}
-
 export function useManageTransactionReference(isOpen: boolean, onUpdated?: () => void) {
   const { toast } = useToast();
   const [isSaving, setIsSaving] = useState(false);
@@ -43,36 +35,14 @@ export function useManageTransactionReference(isOpen: boolean, onUpdated?: () =>
   const fetchReferences = async () => {
     setIsLoading(true);
     try {
-      const [nextRes, lastRes] = await Promise.all([
-        fetch(getApiUrl('/transaction-references')),
-        fetch(getApiUrl('/transactions/last-references')),
-      ]);
-      const nextResult = await nextRes.json();
-      const lastResult = await lastRes.json();
+      const res = await fetch(getApiUrl('/transaction-references'));
+      const result = await res.json();
+      if (!result.success) throw new Error(result.error);
 
-      const newValues: TransactionReferenceFormValues = { ...DEFAULTS };
-      let lastRefs: LastReferences | null = null;
-
-      if (lastResult.success && lastResult.data) {
-        setLastReferences(lastResult.data);
-        lastRefs = lastResult.data;
-      }
-
-      if (nextResult.success && nextResult.data) {
-        Object.assign(newValues, nextResult.data);
-      }
-      const loaded = { ...newValues };
-
-      if (lastRefs) {
-        (Object.keys(DEFAULTS) as Array<keyof TransactionReferenceFormValues>).forEach(key => {
-          if (!newValues[key] && lastRefs![key]) {
-            newValues[key] = calcNext(lastRefs![key]);
-          }
-        });
-      }
-
+      const loaded: TransactionReferenceFormValues = { ...DEFAULTS, ...result.data.next };
+      setLastReferences(result.data.last);
       loadedRef.current = loaded;
-      form.reset(newValues);
+      form.reset(loaded);
     } catch (e) {
       console.error('Error fetching references:', e);
     } finally {

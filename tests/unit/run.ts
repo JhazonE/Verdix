@@ -4,6 +4,8 @@ import './sidebar-search.test';
 import './app-name.test';
 import './app-logo.test';
 import './sku.test';
+import './transaction-reference-save.test';
+import './reference-format.test';
 import './import-schemas.test';
 import './import-coerce.test';
 import './import-automap.test';

@@ -1,17 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '../../../lib/mysql';
-
-const REFERENCE_COLUMNS = {
-  salesOrder: 'sales_order',
-  purchaseOrder: 'purchase_order',
-  salesDelivery: 'sales_delivery',
-  paymentToSupplier: 'payment_to_supplier',
-  salesInvoice: 'sales_invoice',
-  customerPayment: 'customer_payment',
-  deliveryReceipt: 'delivery_receipt',
-  stockAdjustment: 'stock_adjustment',
-  salesHold: 'sales_hold',
-};
+import { getHighestIssued, getLatestPurchaseOrderNumber, getReferenceOverview } from '../../../lib/next-references';
+import { COUNTER_FIELDS, formatReference, parseReference, type CounterField } from '../../../lib/reference-format';
 
 // Helper function to ensure transaction_references table exists
 async function ensureTransactionReferencesTable() {
@@ -58,25 +48,9 @@ export async function GET(request: NextRequest) {
   try {
     await ensureTransactionReferencesTable();
 
-    const result = await query(`
-      SELECT
-        sales_order AS salesOrder,
-        purchase_order AS purchaseOrder,
-        sales_delivery AS salesDelivery,
-        payment_to_supplier AS paymentToSupplier,
-        sales_invoice AS salesInvoice,
-        customer_payment AS customerPayment,
-        delivery_receipt AS deliveryReceipt,
-        stock_adjustment AS stockAdjustment,
-        sales_hold AS salesHold
-      FROM transaction_references
-      ORDER BY id DESC
-      LIMIT 1
-    `);
-
     return NextResponse.json({
       success: true,
-      data: result[0] || null,
+      data: await getReferenceOverview(),
       timestamp: new Date().toISOString()
     });
   } catch (error) {
@@ -94,51 +68,41 @@ export async function POST(request: NextRequest) {
     await ensureTransactionReferencesTable();
 
     const body = await request.json();
-    const {
-      salesOrder,
-      purchaseOrder,
-      salesDelivery,
-      paymentToSupplier,
-      salesInvoice,
-      customerPayment,
-      deliveryReceipt,
-      stockAdjustment,
-      salesHold
-    } = body;
 
-    // Check if a record exists
-    const existing = await query('SELECT id FROM transaction_references LIMIT 1');
+    // Write only the fields sent. These are live counters that sales advance
+    // concurrently, so rewriting an unchanged one would rewind it and reissue
+    // used numbers. receipt_number is internal (getNextReceiptNumber) and is
+    // never written here.
+    const updates: { column: string; value: string }[] = [];
+    for (const field of Object.keys(COUNTER_FIELDS) as CounterField[]) {
+      if (body[field] === undefined) continue;
+      const { column, prefix } = COUNTER_FIELDS[field];
 
-    if (existing.length > 0) {
-      // Write only the fields sent. These are live counters that sales advance
-      // concurrently, so rewriting an unchanged one would rewind it and reissue
-      // used numbers. receipt_number is internal (getNextReceiptNumber) and is
-      // never written here.
-      const updates = Object.entries(REFERENCE_COLUMNS).filter(([field]) => body[field] !== undefined);
-      if (updates.length > 0) {
-        await query(
-          `UPDATE transaction_references SET ${updates.map(([, column]) => `${column} = ?`).join(', ')} WHERE id = ?`,
-          [...updates.map(([field]) => body[field] || null), existing[0].id]
+      const next = parseReference(prefix, body[field]);
+      if (!next) {
+        return NextResponse.json(
+          { success: false, error: `Enter a number like ${formatReference(prefix, 1001)}.` },
+          { status: 400 }
         );
       }
-    } else {
-      // Insert new record
-      await query(`
-        INSERT INTO transaction_references (
-          sales_order, purchase_order, sales_delivery, payment_to_supplier,
-          sales_invoice, customer_payment, delivery_receipt, stock_adjustment, sales_hold
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `, [
-        salesOrder || null,
-        purchaseOrder || null,
-        salesDelivery || null,
-        paymentToSupplier || null,
-        salesInvoice || null,
-        customerPayment || null,
-        deliveryReceipt || null,
-        stockAdjustment || null,
-        salesHold || null
-      ]);
+
+      const lastUsed = field === 'purchaseOrder' ? await getLatestPurchaseOrderNumber() : await getHighestIssued(field);
+      if (next <= lastUsed) {
+        return NextResponse.json(
+          { success: false, error: `${formatReference(prefix, next)} must be higher than the last used ${formatReference(prefix, lastUsed)}.` },
+          { status: 400 }
+        );
+      }
+
+      // The counter holds the last number issued, so step back one.
+      updates.push({ column, value: String(next - 1) });
+    }
+
+    if (updates.length > 0) {
+      await query(
+        `UPDATE transaction_references SET ${updates.map(({ column }) => `${column} = ?`).join(', ')} WHERE id = 1`,
+        updates.map(({ value }) => value)
+      );
     }
 
     return NextResponse.json({

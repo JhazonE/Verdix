@@ -46,12 +46,17 @@ export function ManageTransactionReferenceDialog({ onUpdated }: Props) {
             <Form {...form}>
               <form onSubmit={handleSubmit} className="space-y-6">
                 <div className="grid grid-cols-2 gap-x-8 gap-y-5">
-                  {REFERENCE_FIELDS.map(({ name, label }) => (
+                  {REFERENCE_FIELDS.map(({ name, label, readOnlyNote }) => (
                     <FormField key={name} control={form.control} name={name} render={({ field }) => (
                       <FormItem>
                         <FormLabel>{label}</FormLabel>
                         <FormControl>
-                          <Input {...field} className="h-10" placeholder="Next reference number" />
+                          <Input
+                            {...field}
+                            className="h-10 read-only:bg-muted read-only:text-muted-foreground"
+                            placeholder={readOnlyNote ? '—' : 'Next reference number'}
+                            readOnly={!!readOnlyNote}
+                          />
                         </FormControl>
                         {lastReferences?.[name] && (
                           <FormDescription className="text-xs">
@@ -59,6 +64,7 @@ export function ManageTransactionReferenceDialog({ onUpdated }: Props) {
                             <span className="font-mono font-medium">{lastReferences[name]}</span>
                           </FormDescription>
                         )}
+                        {readOnlyNote && <FormDescription className="text-xs">{readOnlyNote}</FormDescription>}
                         <FormMessage />
                       </FormItem>
                     )} />
