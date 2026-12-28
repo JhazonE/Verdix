@@ -30,6 +30,9 @@ export function useBulkPayment({ suppliers, open, onOpenChange, onComplete }: Pr
   const [progress, setProgress] = useState(0);
   const [isDone, setIsDone] = useState(false);
 
+  // Only when the dialog opens. `suppliers` is a new array on every render of
+  // the page, and saving a payment re-renders it: listing it here refilled the
+  // amounts and re-enabled Pay, so a second click paid everyone twice.
   useEffect(() => {
     if (open) {
       setRows(
@@ -49,7 +52,7 @@ export function useBulkPayment({ suppliers, open, onOpenChange, onComplete }: Pr
       setProgress(0);
       setIsDone(false);
     }
-  }, [open, suppliers]);
+  }, [open]);
 
   const total = rows.reduce((sum, r) => sum + (r.amount > 0 ? r.amount : 0), 0);
   const activeRows = rows.filter(r => r.amount > 0);
@@ -84,6 +87,7 @@ export function useBulkPayment({ suppliers, open, onOpenChange, onComplete }: Pr
     setRows(updated);
 
     let done = 0;
+    let errCount = 0;
     const toProcess = updated.filter(r => r.amount > 0);
 
     for (let i = 0; i < toProcess.length; i++) {
@@ -102,6 +106,7 @@ export function useBulkPayment({ suppliers, open, onOpenChange, onComplete }: Pr
         if (!result.success) throw new Error(result.message);
         setRows(prev => prev.map(r => r.supplierId === row.supplierId ? { ...r, status: 'success' } : r));
       } catch {
+        errCount++;
         setRows(prev => prev.map(r => r.supplierId === row.supplierId ? { ...r, status: 'error' } : r));
       }
       done++;
@@ -112,22 +117,20 @@ export function useBulkPayment({ suppliers, open, onOpenChange, onComplete }: Pr
     setIsDone(true);
     dispatchStockUpdate();
 
-    setRows(prev => {
-      const hasError = prev.some(r => r.amount > 0 && r.status === 'error');
-      if (!hasError) {
-        toast({ title: 'Bulk Payment Complete', description: `${toProcess.length} payment(s) recorded successfully.` });
-        onComplete();
-        onOpenChange(false);
-      } else {
-        const errCount = prev.filter(r => r.status === 'error').length;
-        toast({
-          variant: 'destructive',
-          title: 'Some payments failed',
-          description: `${toProcess.length - errCount} succeeded, ${errCount} failed. Review errors below.`,
-        });
-      }
-      return prev;
-    });
+    // Also after a partial failure: the page must show the balances as they
+    // are now, or the suppliers already paid could be selected and paid again.
+    onComplete();
+
+    if (errCount === 0) {
+      toast({ title: 'Bulk Payment Complete', description: `${toProcess.length} payment(s) recorded successfully.` });
+      onOpenChange(false);
+    } else {
+      toast({
+        variant: 'destructive',
+        title: 'Some payments failed',
+        description: `${toProcess.length - errCount} succeeded, ${errCount} failed. Review errors below.`,
+      });
+    }
   };
 
   return {

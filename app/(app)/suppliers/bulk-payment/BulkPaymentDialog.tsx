@@ -37,7 +37,7 @@ export function BulkPaymentDialog({ suppliers, open, onOpenChange, onComplete }:
     <Dialog open={open} onOpenChange={v => { if (!isSubmitting) onOpenChange(v); }}>
       <DialogContent className="sm:max-w-[680px] max-h-[90vh] flex flex-col">
         <DialogHeader>
-          <DialogTitle>Bulk Payment — {suppliers.filter(s => s.balance > 0).length} Suppliers</DialogTitle>
+          <DialogTitle>Bulk Payment — {rows.length} Suppliers</DialogTitle>
           <DialogDescription>
             Review and adjust amounts, then record payments for all selected suppliers at once.
           </DialogDescription>

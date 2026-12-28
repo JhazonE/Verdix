@@ -1,5 +1,6 @@
 import { getAppNameHtml } from '@/lib/app-name';
 import { format } from 'date-fns';
+import { escapeHtml } from '@/lib/print-stock-adjustment';
 
 export interface SupplierVoucherData {
   id: string;
@@ -23,7 +24,7 @@ export const printSupplierVoucher = (data: SupplierVoucherData) => {
 
   const paymentDate = new Date(data.date);
 
-  printWindow.document.write('<html><head><title>Payment Voucher - ' + data.supplierName + '</title>');
+  printWindow.document.write('<html><head><title>Payment Voucher - ' + escapeHtml(data.supplierName) + '</title>');
   printWindow.document.write('<style>');
   printWindow.document.write(`
     body { font-family: sans-serif; padding: 40px; color: #333; }
@@ -67,7 +68,7 @@ export const printSupplierVoucher = (data: SupplierVoucherData) => {
       </div>
       <div class="voucher-title">
         <h2>PAYMENT VOUCHER</h2>
-        <p>No: ${data.paymentNumber || data.reference || data.id}</p>
+        <p>No: ${escapeHtml(data.paymentNumber || data.reference || data.id)}</p>
       </div>
     </div>
 
@@ -75,7 +76,7 @@ export const printSupplierVoucher = (data: SupplierVoucherData) => {
       <div class="info-box">
         <div class="info-item">
           <span class="info-label">Paid To:</span>
-          <span>${data.supplierName}</span>
+          <span>${escapeHtml(data.supplierName)}</span>
         </div>
         <div class="info-item">
           <span class="info-label">Date:</span>
@@ -85,11 +86,11 @@ export const printSupplierVoucher = (data: SupplierVoucherData) => {
       <div class="info-box">
         <div class="info-item">
           <span class="info-label">Payment Method:</span>
-          <span>${data.paymentMethod}</span>
+          <span>${escapeHtml(data.paymentMethod)}</span>
         </div>
         <div class="info-item">
           <span class="info-label">Reference:</span>
-          <span>${data.reference || '-'}</span>
+          <span>${escapeHtml(data.reference || '-')}</span>
         </div>
       </div>
     </div>
@@ -106,7 +107,7 @@ export const printSupplierVoucher = (data: SupplierVoucherData) => {
         <tbody>
           ${data.allocations.map(alloc => `
             <tr>
-              <td>${alloc.referenceNumber || alloc.purchaseOrderId}</td>
+              <td>${escapeHtml(alloc.referenceNumber || alloc.purchaseOrderId)}</td>
               <td class="text-right">₱${alloc.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
             </tr>
           `).join('')}
@@ -128,7 +129,7 @@ export const printSupplierVoucher = (data: SupplierVoucherData) => {
     ${data.notes ? `
       <div style="margin-top: 20px;">
         <span class="info-label" style="font-size: 12px;">Notes:</span>
-        <p style="font-size: 12px; margin-top: 5px;">${data.notes}</p>
+        <p style="font-size: 12px; margin-top: 5px;">${escapeHtml(data.notes)}</p>
       </div>
     ` : ''}
 

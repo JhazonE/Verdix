@@ -5,7 +5,7 @@ import { getApiUrl } from '@/lib/api-config';
 // Same contract as escapeReportHtml in lib/report-print.ts, inlined so this
 // slip does not drag jsPDF into the bulk-adjustment bundle for six lines.
 // Product names and notes are user input and land inside this markup.
-const escapeHtml = (value: unknown): string =>
+export const escapeHtml = (value: unknown): string =>
   String(value ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
