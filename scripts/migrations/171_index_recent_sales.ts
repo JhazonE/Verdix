@@ -6,12 +6,13 @@ import { query } from '../../lib/mysql';
  * Credit), all served by GET /api/pos/recent-sales.
  *
  * The list is newest-first by created_at, which had no index: every open read
- * and sorted the whole sales history to show 20 rows. The other two serve the
+ * and sorted the whole sales history to show 20 rows. status and customer_id
+ * are in it so a search that matches little can walk the index alone. The other two serve the
  * per-sale lookups SALE_DOCUMENT_SELECT makes by reference alone, which the
  * (transaction_source, reference) index from migration 156 cannot answer.
  */
 const INDEXES = [
-  { table: 'sales_transactions', name: 'idx_sales_transactions_created_at', columns: 'created_at, id' },
+  { table: 'sales_transactions', name: 'idx_sales_transactions_recent', columns: 'created_at, id, status, customer_id' },
   { table: 'sales_invoices', name: 'idx_sales_invoices_reference', columns: 'reference' },
   { table: 'point_history', name: 'idx_point_history_transaction_reference', columns: 'transaction_reference' },
 ];

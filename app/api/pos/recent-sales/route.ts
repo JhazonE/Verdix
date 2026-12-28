@@ -29,18 +29,24 @@ export async function GET(request: NextRequest) {
 
     // Only sales rung up on a POS. EXISTS, not a join: a sale with returns has
     // several pos_transactions rows and must still count once towards the page.
+    const posParams: any[] = [];
     let posRow = 'SELECT 1 FROM pos_transactions pt WHERE pt.sale_id = st.id';
     if (terminalId && terminalId !== 'all') {
       posRow += ' AND pt.terminal_id = ?';
-      params.push(terminalId);
+      posParams.push(terminalId);
     }
-    where.push(`EXISTS (${posRow})`);
 
     if (search) {
       const like = `%${search}%`;
-      where.push(`(st.id LIKE ? OR c.name LIKE ? OR EXISTS (
-        SELECT 1 FROM pos_transactions ps
-         WHERE ps.sale_id = st.id AND (ps.order_number LIKE ? OR ps.si_number LIKE ?)))`);
+      // Each table is searched once, up front, and the sales are then checked
+      // against the matches; looking them up per sale took seconds on a long
+      // history whenever the text matched few sales or none.
+      where.push(`(st.id LIKE ?
+        OR st.customer_id IN (
+          SELECT /*+ SUBQUERY(MATERIALIZATION) */ c.id FROM customers c WHERE c.name LIKE ?)
+        OR st.id IN (
+          SELECT /*+ SUBQUERY(MATERIALIZATION) */ ps.sale_id FROM pos_transactions ps
+           WHERE ps.order_number LIKE ? OR ps.si_number LIKE ?))`);
       params.push(like, like, like, like);
     }
     if (customerId) {
@@ -64,10 +70,13 @@ export async function GET(request: NextRequest) {
       params.push(cursor, cursor, cursor);
     }
 
+    // Last, so it is only looked up for sales that pass everything else.
+    where.push(`EXISTS (${posRow})`);
+    params.push(...posParams);
+
     const pageRows = (await query(
       `SELECT /*+ NO_SEMIJOIN() */ st.id
          FROM sales_transactions st
-         ${search ? 'LEFT JOIN customers c ON st.customer_id = c.id' : ''}
         WHERE ${where.join(' AND ')}
         ORDER BY st.created_at DESC, st.id DESC
         LIMIT ${PAGE_SIZE + 1}`,

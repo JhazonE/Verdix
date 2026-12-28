@@ -84,6 +84,22 @@ test('a returned line takes no extra place, a voided sale takes none', async ({ 
 test('search and dates reach sales beyond the first page', async ({ request }) => {
   const get = async (qs: string) => (await (await request.get(`/api/pos/recent-sales?${qs}`)).json()).data.map((s: any) => s.id);
   expect(await get(`query=${si(1)}`)).toEqual([saleId(1)]);
+  expect(await get(`query=${saleId(3)}`)).toEqual([saleId(3)]);
+  expect(await get('query=no-such-sale')).toEqual([]);
+  expect(await get(`query=${si(1)}&terminalId=${TEST_TERMINAL.id}`)).toEqual([saleId(1)]);
+  expect(await get(`query=${si(1)}&terminalId=another-terminal`)).toEqual([]);
+
+  // By customer name, past the first page, and paged like any other list.
+  await testQuery("INSERT INTO customers (id, name) VALUES ('paging-cust', 'Paging Customer')");
+  try {
+    await testQuery("UPDATE sales_transactions SET customer_id = 'paging-cust' WHERE id IN (?)", [[saleId(4), saleId(5)]]);
+    expect(await get('query=paging%20cust')).toEqual([saleId(5), saleId(4)]);
+  } finally {
+    await testQuery("UPDATE sales_transactions SET customer_id = NULL WHERE customer_id = 'paging-cust'");
+    await testQuery("DELETE FROM customers WHERE id = 'paging-cust'");
+  }
+  const first = await (await request.get('/api/pos/recent-sales?query=7000')).json();
+  expect(await get(`query=7000&cursor=${first.nextCursor}`)).toEqual(newestFirst.slice(20, 40));
 
   await testQuery("UPDATE sales_transactions SET created_at = '2026-01-05 23:30:00' WHERE id = ?", [saleId(2)]);
   await testQuery("UPDATE sales_transactions SET created_at = '2026-01-06 00:00:00' WHERE id = ?", [saleId(1)]);
