@@ -42,7 +42,7 @@ export function ManagePosTerminalsDialog() {
                 { name: 'min',                 label: 'MIN' },
                 { name: 'permitNo',            label: 'Permit No.' },
                 { name: 'accreditationNo',     label: 'Accreditation No.' },
-                { name: 'orNextReference',     label: 'OR Next Reference' },
+                { name: 'orNextReference',     label: 'Last Receipt No. Used' },
               ].map(({ name, label }) => (
                 <FormField key={name} control={form.control} name={name as any} render={({ field }) => (
                   <FormItem>

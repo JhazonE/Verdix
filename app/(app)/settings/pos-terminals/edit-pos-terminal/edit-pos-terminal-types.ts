@@ -36,5 +36,5 @@ export const TEXT_FIELDS: { name: keyof TerminalFormValues; label: string }[] = 
   { name: 'min',                 label: 'MIN' },
   { name: 'permitNo',            label: 'PERMIT NO.' },
   { name: 'accreditationNo',     label: 'ACCREDITATION NO.' },
-  { name: 'orNextReference',     label: 'OR Next reference' },
+  { name: 'orNextReference',     label: 'Last Receipt No. Used' },
 ];
