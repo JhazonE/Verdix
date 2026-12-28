@@ -1,12 +1,13 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useToast } from '@/hooks/use-toast';
 import { getApiUrl } from '@/lib/api-config';
 import {
   transactionReferenceSchema,
+  changedReferences,
   type TransactionReferenceFormValues,
   type LastReferences,
 } from './manage-transaction-reference-types';
@@ -14,7 +15,7 @@ import {
 const DEFAULTS: TransactionReferenceFormValues = {
   salesOrder: '', purchaseOrder: '', salesDelivery: '', paymentToSupplier: '',
   salesInvoice: '', customerPayment: '', deliveryReceipt: '', stockAdjustment: '',
-  salesHold: '', receiptNumber: '',
+  salesHold: '',
 };
 
 function calcNext(lastRef: string | null | undefined): string {
@@ -30,6 +31,9 @@ export function useManageTransactionReference(isOpen: boolean, onUpdated?: () =>
   const [isSaving, setIsSaving] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [lastReferences, setLastReferences] = useState<LastReferences | null>(null);
+
+  // What the server held when the dialog opened; see changedReferences.
+  const loadedRef = useRef<TransactionReferenceFormValues>(DEFAULTS);
 
   const form = useForm<TransactionReferenceFormValues>({
     resolver: zodResolver(transactionReferenceSchema),
@@ -57,6 +61,7 @@ export function useManageTransactionReference(isOpen: boolean, onUpdated?: () =>
       if (nextResult.success && nextResult.data) {
         Object.assign(newValues, nextResult.data);
       }
+      const loaded = { ...newValues };
 
       if (lastRefs) {
         (Object.keys(DEFAULTS) as Array<keyof TransactionReferenceFormValues>).forEach(key => {
@@ -66,6 +71,7 @@ export function useManageTransactionReference(isOpen: boolean, onUpdated?: () =>
         });
       }
 
+      loadedRef.current = loaded;
       form.reset(newValues);
     } catch (e) {
       console.error('Error fetching references:', e);
@@ -82,7 +88,7 @@ export function useManageTransactionReference(isOpen: boolean, onUpdated?: () =>
       const res = await fetch(getApiUrl('/transaction-references'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(values),
+        body: JSON.stringify(changedReferences(values, loadedRef.current)),
       });
       const result = await res.json();
       if (result.success) {

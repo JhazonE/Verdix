@@ -46,16 +46,16 @@ export function ManageTransactionReferenceDialog({ onUpdated }: Props) {
             <Form {...form}>
               <form onSubmit={handleSubmit} className="space-y-6">
                 <div className="grid grid-cols-2 gap-x-8 gap-y-5">
-                  {REFERENCE_FIELDS.map(({ name, label, placeholder, lastLabel }) => (
+                  {REFERENCE_FIELDS.map(({ name, label }) => (
                     <FormField key={name} control={form.control} name={name} render={({ field }) => (
                       <FormItem>
                         <FormLabel>{label}</FormLabel>
                         <FormControl>
-                          <Input {...field} className="h-10" placeholder={placeholder ?? 'Next reference number'} />
+                          <Input {...field} className="h-10" placeholder="Next reference number" />
                         </FormControl>
                         {lastReferences?.[name] && (
                           <FormDescription className="text-xs">
-                            {lastLabel ?? 'Last used:'}{' '}
+                            Last used:{' '}
                             <span className="font-mono font-medium">{lastReferences[name]}</span>
                           </FormDescription>
                         )}

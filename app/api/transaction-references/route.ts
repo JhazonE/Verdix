@@ -1,6 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '../../../lib/mysql';
 
+const REFERENCE_COLUMNS = {
+  salesOrder: 'sales_order',
+  purchaseOrder: 'purchase_order',
+  salesDelivery: 'sales_delivery',
+  paymentToSupplier: 'payment_to_supplier',
+  salesInvoice: 'sales_invoice',
+  customerPayment: 'customer_payment',
+  deliveryReceipt: 'delivery_receipt',
+  stockAdjustment: 'stock_adjustment',
+  salesHold: 'sales_hold',
+};
+
 // Helper function to ensure transaction_references table exists
 async function ensureTransactionReferencesTable() {
   try {
@@ -56,8 +68,7 @@ export async function GET(request: NextRequest) {
         customer_payment AS customerPayment,
         delivery_receipt AS deliveryReceipt,
         stock_adjustment AS stockAdjustment,
-        sales_hold AS salesHold,
-        receipt_number AS receiptNumber
+        sales_hold AS salesHold
       FROM transaction_references
       ORDER BY id DESC
       LIMIT 1
@@ -92,50 +103,31 @@ export async function POST(request: NextRequest) {
       customerPayment,
       deliveryReceipt,
       stockAdjustment,
-      salesHold,
-      receiptNumber
+      salesHold
     } = body;
 
     // Check if a record exists
     const existing = await query('SELECT id FROM transaction_references LIMIT 1');
 
     if (existing.length > 0) {
-      // Update existing record
-      await query(`
-        UPDATE transaction_references
-        SET
-          sales_order = ?,
-          purchase_order = ?,
-          sales_delivery = ?,
-          payment_to_supplier = ?,
-          sales_invoice = ?,
-          customer_payment = ?,
-          delivery_receipt = ?,
-          stock_adjustment = ?,
-          sales_hold = ?,
-          receipt_number = ?
-        WHERE id = ?
-      `, [
-        salesOrder || null,
-        purchaseOrder || null,
-        salesDelivery || null,
-        paymentToSupplier || null,
-        salesInvoice || null,
-        customerPayment || null,
-        deliveryReceipt || null,
-        stockAdjustment || null,
-        salesHold || null,
-        receiptNumber || null,
-        existing[0].id
-      ]);
+      // Write only the fields sent. These are live counters that sales advance
+      // concurrently, so rewriting an unchanged one would rewind it and reissue
+      // used numbers. receipt_number is internal (getNextReceiptNumber) and is
+      // never written here.
+      const updates = Object.entries(REFERENCE_COLUMNS).filter(([field]) => body[field] !== undefined);
+      if (updates.length > 0) {
+        await query(
+          `UPDATE transaction_references SET ${updates.map(([, column]) => `${column} = ?`).join(', ')} WHERE id = ?`,
+          [...updates.map(([field]) => body[field] || null), existing[0].id]
+        );
+      }
     } else {
       // Insert new record
       await query(`
         INSERT INTO transaction_references (
           sales_order, purchase_order, sales_delivery, payment_to_supplier,
-          sales_invoice, customer_payment, delivery_receipt, stock_adjustment, sales_hold,
-          receipt_number
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          sales_invoice, customer_payment, delivery_receipt, stock_adjustment, sales_hold
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `, [
         salesOrder || null,
         purchaseOrder || null,
@@ -145,8 +137,7 @@ export async function POST(request: NextRequest) {
         customerPayment || null,
         deliveryReceipt || null,
         stockAdjustment || null,
-        salesHold || null,
-        receiptNumber || null
+        salesHold || null
       ]);
     }
 
