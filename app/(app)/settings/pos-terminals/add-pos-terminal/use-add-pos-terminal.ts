@@ -26,19 +26,9 @@ export function useAddPosTerminal(isOpen: boolean, onTerminalAdded: () => void) 
     } catch (e) { console.error('Error fetching warehouses:', e); }
   };
 
-  const fetchNextOR = async () => {
-    try {
-      const res = await fetch(getApiUrl('/pos-terminals?getNextOR=true'));
-      if (!res.ok) throw new Error();
-      const result = await res.json();
-      if (result.success && result.data) form.setValue('orNextReference', result.data);
-    } catch (e) { console.error('Error fetching next OR reference:', e); }
-  };
-
   useEffect(() => {
     if (isOpen) {
       fetchWarehouses();
-      fetchNextOR();
     }
   }, [isOpen]);
 

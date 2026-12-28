@@ -78,30 +78,6 @@ export async function GET(request: NextRequest) {
     const offset = parseInt(searchParams.get('offset') || '0');
     const search = searchParams.get('search');
     const activeOnly = searchParams.get('activeOnly') === 'true';
-    const getNextOR = searchParams.get('getNextOR') === 'true';
-
-    if (getNextOR) {
-      const sql = `
-        SELECT or_next_reference 
-        FROM pos_terminals 
-        WHERE or_next_reference REGEXP '^[0-9]+$'
-        ORDER BY CAST(or_next_reference AS UNSIGNED) DESC 
-        LIMIT 1
-      `;
-      const result = await query(sql);
-      
-      let nextRef = '00000001';
-      if (result && result.length > 0) {
-        const currentMax = parseInt(result[0].or_next_reference);
-        nextRef = (currentMax + 1).toString().padStart(8, '0');
-      }
-
-      return NextResponse.json({
-        success: true,
-        data: nextRef,
-        timestamp: new Date().toISOString()
-      });
-    }
 
     let sql = `
       SELECT

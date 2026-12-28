@@ -24,7 +24,9 @@ export const TERMINAL_DEFAULTS: TerminalFormValues = {
   accreditationNo: '',
   permitDateIssued: '',
   printOfficialReceipt: 'No',
-  orNextReference: '',
+  // Last number used, not the next one: checkout increments before reading,
+  // so a new terminal's first receipt is 000001.
+  orNextReference: '000000',
   inventoryLocation: 'Store',
 };
 
