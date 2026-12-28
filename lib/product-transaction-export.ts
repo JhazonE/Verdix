@@ -1,5 +1,6 @@
 import { format } from 'date-fns';
 import { getApiUrl } from '@/lib/api-config';
+import type { SalesSourceFilter } from '@/lib/sales-source';
 
 /** One sold line, as `/api/sales/product-transactions` returns it. */
 export interface ProductTransactionLine {
@@ -31,6 +32,8 @@ export interface FetchDetailParams {
   brand?: string;
   cashier?: string;
   search?: string;
+  /** The report's All / POS / Backoffice toggle. */
+  source?: SalesSourceFilter;
 }
 
 export interface ProductTransactionDetail {
@@ -61,6 +64,7 @@ export async function fetchProductTransactionDetail(
   if (params.brand && params.brand !== 'all') qs.append('brand', params.brand);
   if (params.cashier && params.cashier !== 'all') qs.append('cashier', params.cashier);
   if (params.search) qs.append('search', params.search);
+  if (params.source && params.source !== 'all') qs.append('source', params.source);
 
   const res = await fetch(getApiUrl(`/sales/product-transactions?${qs.toString()}`));
   if (!res.ok) throw new Error(`API error ${res.status}`);

@@ -264,6 +264,7 @@ export default function SalesByProductPage() {
         startDate: fromDate ? format(fromDate, 'yyyy-MM-dd') : undefined,
         endDate: toDate ? format(toDate, 'yyyy-MM-dd') : undefined,
         search: searchTerm || undefined,
+        source: sourceFilter,
       });
       if (truncated) {
         toast({
