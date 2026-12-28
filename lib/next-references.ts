@@ -96,7 +96,7 @@ async function getLastText(sql: string): Promise<string | null> {
 /** What each transaction will actually be numbered next, and what it used last. */
 export async function getReferenceOverview() {
   const { salesOrder: so, salesInvoice: inv } = COUNTER_FIELDS;
-  const [soCounter, invCounter, nextPo, nextAdj, lastSo, lastInv, lastPo, lastPayment, lastAdj, lastSupplier] =
+  const [soCounter, invCounter, nextPo, nextAdj, lastSo, lastInv, lastPo, lastPayment, lastAdj] =
     await Promise.all([
       getCounter(so.column),
       getCounter(inv.column),
@@ -109,10 +109,6 @@ export async function getReferenceOverview() {
       getLastText(
         `SELECT reference_no AS ref FROM stock_adjustments
          WHERE reference_no IS NOT NULL AND reference_no <> '' ORDER BY created_at DESC LIMIT 1`
-      ),
-      getLastText(
-        `SELECT reference AS ref FROM supplier_payments
-         WHERE reference IS NOT NULL AND reference <> '' ORDER BY created_at DESC LIMIT 1`
       ),
     ]);
 
@@ -132,7 +128,6 @@ export async function getReferenceOverview() {
       purchaseOrder: last(PO, lastPo),
       customerPayment: last('', lastPayment),
       stockAdjustment: lastAdj,
-      paymentToSupplier: lastSupplier,
     },
   };
 }

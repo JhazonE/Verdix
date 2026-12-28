@@ -3,13 +3,9 @@ import { z } from 'zod';
 export const transactionReferenceSchema = z.object({
   salesOrder: z.string().optional(),
   purchaseOrder: z.string().optional(),
-  salesDelivery: z.string().optional(),
-  paymentToSupplier: z.string().optional(),
   salesInvoice: z.string().optional(),
   customerPayment: z.string().optional(),
-  deliveryReceipt: z.string().optional(),
   stockAdjustment: z.string().optional(),
-  salesHold: z.string().optional(),
 });
 
 export type TransactionReferenceFormValues = z.infer<typeof transactionReferenceSchema>;
@@ -40,11 +36,7 @@ export const REFERENCE_FIELDS: {
 }[] = [
   { name: 'salesOrder',        label: 'Sales Order' },
   { name: 'purchaseOrder',     label: 'Purchase Order' },
-  { name: 'salesDelivery',     label: 'Sales Delivery', readOnlyNote: 'Not numbered by the system.' },
-  { name: 'paymentToSupplier', label: 'Payment To Supplier', readOnlyNote: 'Typed on each payment.' },
   { name: 'salesInvoice',      label: 'Sales Invoice' },
   { name: 'customerPayment',   label: 'Customer Payment', readOnlyNote: 'Automatic: follows the last payment.' },
-  { name: 'deliveryReceipt',   label: 'Delivery Receipt', readOnlyNote: 'Not numbered by the system.' },
   { name: 'stockAdjustment',   label: 'Stock Adjustment', readOnlyNote: 'Automatic: restarts each day.' },
-  { name: 'salesHold',         label: 'Sales Hold', readOnlyNote: 'Not numbered by the system.' },
 ];

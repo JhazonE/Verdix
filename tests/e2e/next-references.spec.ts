@@ -16,7 +16,7 @@ test.describe('Next reference numbers', () => {
     await expect(dialog.getByLabel('Sales Invoice')).toHaveValue(/^INV-\d{6,}$/);
     await expect(dialog.getByLabel('Customer Payment')).toHaveValue(/^\d{6,}$/);
     await expect(dialog.getByLabel('Customer Payment')).not.toBeEditable();
-    await expect(dialog.getByLabel('Sales Hold')).toHaveValue('');
+    await expect(dialog.getByLabel('Sales Hold')).toHaveCount(0);
 
     const po = dialog.getByLabel('Purchase Order');
     const current = Number((await po.inputValue()).replace('PO-', ''));
