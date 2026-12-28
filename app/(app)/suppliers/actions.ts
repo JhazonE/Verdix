@@ -2,7 +2,7 @@
 
 import type { PoolConnection } from 'mysql2/promise';
 import { query, withTransaction } from '@/lib/mysql';
-import { allocateSupplierPaymentNumber } from '@/lib/next-references';
+import { allocateSupplierPaymentNumber, getNextSupplierPaymentNumber } from '@/lib/next-references';
 import { revalidatePath } from 'next/cache';
 
 export type AgingBucket = 'current' | '1-30' | '31-60' | '61-90' | '90+';
@@ -185,6 +185,15 @@ export async function getSuppliersWithBalance(search?: string, filters?: Supplie
   }
 }
 
+
+export async function previewSupplierPaymentNumber(): Promise<string> {
+  try {
+    return await getNextSupplierPaymentNumber();
+  } catch (error) {
+    console.error('Error fetching next supplier payment number:', error);
+    return '';
+  }
+}
 
 /** Same order as the Make Payment dialog's Auto-Allocate. Any excess stays as advance credit. */
 async function allocateOldestFirst(connection: PoolConnection, supplierId: string, amount: number) {

@@ -35,7 +35,7 @@ export function MakePaymentDialog({ supplier, onPaymentComplete, trigger, open: 
     loadingPOs, filteredPOs, selectedPOs,
     poSearchTerm, setPoSearchTerm,
     handleAutoAllocate, handlePOToggle, handlePOAmountChange,
-    totalAllocated, advanceCredit,
+    totalAllocated, advanceCredit, nextPaymentNumber, lastPayment,
     showPrintResult, setShowPrintResult, handlePrintVoucher,
   } = useMakePayment({ supplier, onPaymentComplete, open: controlledOpen, onOpenChange });
 
@@ -63,6 +63,11 @@ export function MakePaymentDialog({ supplier, onPaymentComplete, trigger, open: 
         )}
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+            <div className="flex items-center justify-between rounded-md border bg-muted/40 px-3 py-2 text-sm">
+              <span className="text-muted-foreground">Payment No.</span>
+              {/* A preview: the number is assigned on save, so another payment saved first takes it. */}
+              <span className="font-mono font-semibold" data-testid="next-payment-number">{nextPaymentNumber || '—'}</span>
+            </div>
             <FormField
               control={form.control}
               name="amount"
@@ -156,7 +161,9 @@ export function MakePaymentDialog({ supplier, onPaymentComplete, trigger, open: 
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Payment Recorded Successfully</AlertDialogTitle>
-            <AlertDialogDescription>Would you like to print the payment voucher for this transaction?</AlertDialogDescription>
+            <AlertDialogDescription>
+              Payment No. <span className="font-mono font-semibold text-foreground">{lastPayment?.paymentNumber}</span>. Would you like to print the payment voucher for this transaction?
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Done</AlertDialogCancel>

@@ -6,11 +6,12 @@ import { TEST_PAYMENT_METHOD, TEST_WAREHOUSE, PO_PRODUCT } from './fixtures/test
 // Its own supplier: Auto-Allocate pays the oldest PO, and other specs leave POs on the shared one.
 const SUPPLIER = { id: `sup-num-${Date.now()}`, name: `Numbered ${Date.now()}` };
 
-async function pay(page: Page, amount: string, reference?: string, allocatePo?: string) {
+async function pay(page: Page, number: string, amount: string, reference?: string, allocatePo?: string) {
   const row = page.getByRole('row').filter({ hasText: SUPPLIER.name });
   await row.getByRole('button', { name: 'Open menu' }).click({ timeout: 90_000 });
   await page.getByRole('menuitem', { name: 'Make Payment' }).click();
   const dialog = page.getByRole('dialog');
+  await expect(dialog.getByTestId('next-payment-number')).toHaveText(number);
   await dialog.getByLabel('Amount', { exact: true }).fill(amount);
   await dialog.getByLabel('Payment Method').click();
   await page.getByRole('option', { name: TEST_PAYMENT_METHOD.name, exact: true }).click();
@@ -20,6 +21,7 @@ async function pay(page: Page, amount: string, reference?: string, allocatePo?: 
     await dialog.getByRole('button', { name: 'Auto-Allocate' }).click();
   }
   await dialog.getByRole('button', { name: 'Record Payment' }).click();
+  await expect(page.getByRole('alertdialog')).toContainText(number);
   await page.getByRole('button', { name: 'Done' }).click({ timeout: 20_000 });
 }
 
@@ -48,10 +50,10 @@ test('each supplier payment gets the next SP number and pays its PO', async ({ p
 
   await page.goto('/suppliers/balance');
   // 90.00 of 1000.00: compared as text, "90.00" >= "1000.00" marked the PO Paid.
-  await pay(page, '90', 'CHK-555', poRef);
+  await pay(page, first, '90', 'CHK-555', poRef);
   const second = await nextNumber();
   expect(Number(second.slice(3))).toBe(Number(first.slice(3)) + 1);
-  await pay(page, '50');
+  await pay(page, second, '50');
 
   const list = await (await request.get(`/api/purchase-orders?search=${poRef}&limit=5`)).json();
   expect(list.data[0].status).toBe('Partially Paid');

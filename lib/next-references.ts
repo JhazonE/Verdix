@@ -66,6 +66,13 @@ export async function allocateSupplierPaymentNumber(connection: PoolConnection):
   return formatReference(prefix, next);
 }
 
+/** What allocateSupplierPaymentNumber would give now; a preview, not a reservation. */
+export async function getNextSupplierPaymentNumber(): Promise<string> {
+  const { column, prefix } = COUNTER_FIELDS.paymentToSupplier;
+  const [counter, highest] = await Promise.all([getCounter(column), getHighestIssued('paymentToSupplier')]);
+  return formatReference(prefix, Math.max(counter ?? 0, highest) + 1);
+}
+
 export async function getLatestPurchaseOrderNumber(): Promise<number> {
   return (await getPurchaseOrderNumbers()).latest;
 }
@@ -124,7 +131,7 @@ async function getLastText(sql: string): Promise<string | null> {
 /** What each transaction will actually be numbered next, and what it used last. */
 export async function getReferenceOverview() {
   const { salesOrder: so, salesInvoice: inv, paymentToSupplier: sp } = COUNTER_FIELDS;
-  const [soCounter, invCounter, nextPo, nextAdj, lastSo, lastInv, lastPo, lastPayment, lastAdj, spCounter, lastSp] =
+  const [soCounter, invCounter, nextPo, nextAdj, lastSo, lastInv, lastPo, lastPayment, lastAdj, nextSp, lastSp] =
     await Promise.all([
       getCounter(so.column),
       getCounter(inv.column),
@@ -138,7 +145,7 @@ export async function getReferenceOverview() {
         `SELECT reference_no AS ref FROM stock_adjustments
          WHERE reference_no IS NOT NULL AND reference_no <> '' ORDER BY created_at DESC LIMIT 1`
       ),
-      getCounter(sp.column),
+      getNextSupplierPaymentNumber(),
       getHighestIssued('paymentToSupplier'),
     ]);
 
@@ -151,7 +158,7 @@ export async function getReferenceOverview() {
       purchaseOrder: nextPo,
       customerPayment: formatReference('', lastPayment + 1),
       stockAdjustment: nextAdj,
-      paymentToSupplier: formatReference(sp.prefix, Math.max(spCounter ?? 0, lastSp) + 1),
+      paymentToSupplier: nextSp,
     },
     last: {
       salesOrder: last(so.prefix, lastSo),

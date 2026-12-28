@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useToast } from '@/hooks/use-toast';
-import { addSupplierPayment, SupplierWithBalance, getUnpaidPurchaseOrders, getSupplierAdvanceCredit } from '../actions';
+import { addSupplierPayment, SupplierWithBalance, getUnpaidPurchaseOrders, getSupplierAdvanceCredit, previewSupplierPaymentNumber } from '../actions';
 import { printSupplierVoucher } from '@/lib/print-supplier-voucher';
 import { dispatchStockUpdate } from '@/hooks/use-live-refresh';
 import { paymentSchema, PaymentFormValues } from './payment-dialog-types';
@@ -28,6 +28,7 @@ export function useMakePayment({ supplier, onPaymentComplete, open: controlledOp
   const [selectedPOs, setSelectedPOs] = useState<Record<string, number>>({});
   const [loadingPOs, setLoadingPOs] = useState(false);
   const [advanceCredit, setAdvanceCredit] = useState(0);
+  const [nextPaymentNumber, setNextPaymentNumber] = useState('');
   const [showPrintResult, setShowPrintResult] = useState(false);
   const [lastPayment, setLastPayment] = useState<any>(null);
   const [poSearchTerm, setPoSearchTerm] = useState('');
@@ -46,6 +47,8 @@ export function useMakePayment({ supplier, onPaymentComplete, open: controlledOp
   useEffect(() => {
     if (open) {
       fetchPOs();
+      setNextPaymentNumber('');
+      previewSupplierPaymentNumber().then(setNextPaymentNumber).catch(() => {});
       getSupplierAdvanceCredit(supplier.id).then(setAdvanceCredit).catch(() => setAdvanceCredit(0));
     }
   }, [open, supplier.id]);
@@ -156,7 +159,7 @@ export function useMakePayment({ supplier, onPaymentComplete, open: controlledOp
     loadingPOs, filteredPOs, selectedPOs,
     poSearchTerm, setPoSearchTerm,
     handleAutoAllocate, handlePOToggle, handlePOAmountChange,
-    totalAllocated, advanceCredit,
+    totalAllocated, advanceCredit, nextPaymentNumber, lastPayment,
     showPrintResult, setShowPrintResult, handlePrintVoucher,
   };
 }
