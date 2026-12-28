@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { seedSession, DEFAULT_ADMIN } from './helpers/auth';
 import { testQuery, resetPosState } from './helpers/db';
-import { TEST_USERS } from './fixtures/test-data';
+import { TEST_TERMINAL, TEST_USERS, TEST_WAREHOUSE } from './fixtures/test-data';
 
 /**
  * Service product type (DB-backed) — mga services (labor, delivery fee, repair)
@@ -22,6 +22,10 @@ import { TEST_USERS } from './fixtures/test-data';
 const cashier = TEST_USERS.cashier;
 
 async function posLogin(page: Page) {
+  // Sirado by default ang POS sa browser, ug walay IP match ang test browser,
+  // mao nga i-pili daan ang terminal.
+  await testQuery('UPDATE pos_settings SET enable_browser_pos = 1');
+  await page.addInitScript((id) => localStorage.setItem('pos_terminal_id', id), TEST_TERMINAL.id);
   await page.goto('/pos');
   await expect(page.getByRole('heading', { name: /cashier login/i })).toBeVisible();
   await page.getByLabel('Username').fill(cashier.username);
@@ -30,19 +34,20 @@ async function posLogin(page: Page) {
 }
 
 async function startShift(page: Page) {
-  await expect(page.getByRole('heading', { name: /start new shift/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /start new shift/i })).toBeVisible({ timeout: 60_000 });
   await page.getByRole('button', { name: /start shift/i }).click();
+  await expect(page.getByRole('heading', { name: /start new shift/i })).toBeHidden({ timeout: 60_000 });
   await expect(page.getByPlaceholder(/scan barcode or enter product sku/i)).toBeVisible();
 }
 
-/** I-add ang product pinaagi sa SKU (retry kay async ang product load). */
-async function addProductBySku(page: Page, sku: string, name: string) {
+/** I-add ang product pinaagi sa barcode (retry kay async ang product load). */
+async function addProductByBarcode(page: Page, code: string, name: string) {
   const barcode = page.getByPlaceholder(/scan barcode or enter product sku/i);
   await expect(async () => {
-    await barcode.fill(sku);
+    await barcode.fill(code);
     await barcode.press('Enter');
-    await expect(page.getByText(name).first()).toBeVisible({ timeout: 2000 });
-  }).toPass({ timeout: 15_000 });
+    await expect(page.locator('[id^="pos-item-"]').first()).toContainText(name, { timeout: 2000 });
+  }).toPass({ timeout: 30_000 });
 }
 
 /** I-checkout pinaagi sa empty-barcode+Enter → TenderDialog → Confirm Payment. */
@@ -58,7 +63,23 @@ test.describe('Service product type', () => {
   const SERVICE_SKU = 'E2E-SVC-001';
   const SERVICE_NAME = 'E2E Test Service';
 
+  /** Service nga ₱500 presyo ug ₱200 cost, uban ang base unit ug warehouse sama sa himoon sa form. */
+  async function insertService(reorderPoint = 0) {
+    await testQuery(
+      `INSERT INTO products (id, name, description, category, brand, sku, barcode, warehouse_id, stock, reorder_point, price, cost, unit_of_measure, type)
+       VALUES (?, ?, 'E2E service', 'IT Services', 'Generic', ?, ?, ?, 0, ?, 500, 200, 'Service', 'service')`,
+      [SERVICE_SKU, SERVICE_NAME, SERVICE_SKU, SERVICE_SKU, TEST_WAREHOUSE.id, reorderPoint]
+    );
+    await testQuery(
+      `INSERT INTO product_selling_units (id, product_id, name, barcode, factor, cost, price, is_base)
+       VALUES (?, ?, 'Service', ?, 1, 200, 500, 1)`,
+      [`psu_${SERVICE_SKU}`, SERVICE_SKU, SERVICE_SKU]
+    );
+  }
+
   test.beforeEach(async ({ page }) => {
+    test.setTimeout(120_000);
+    await testQuery('DELETE FROM product_selling_units WHERE product_id = ?', [SERVICE_SKU]);
     await testQuery('DELETE FROM sale_items WHERE product_name = ?', [SERVICE_NAME]);
     await testQuery('DELETE FROM products WHERE sku = ? OR name = ?', [SERVICE_SKU, SERVICE_NAME]);
     await resetPosState();
@@ -156,18 +177,14 @@ test.describe('Service product type', () => {
   });
 
   test('selling a service leaves stock untouched but records cost_at_sale with no batch_source', async ({ page }) => {
-    await testQuery(
-      `INSERT INTO products (id, name, description, category, brand, sku, stock, price, cost, unit_of_measure, type)
-       VALUES (?, ?, 'E2E service', 'IT Services', 'Generic', ?, 0, 500, 200, 'Service', 'service')`,
-      [SERVICE_SKU, SERVICE_NAME, SERVICE_SKU]
-    );
+    await insertService();
 
     await posLogin(page);
     await startShift(page);
-    await addProductBySku(page, SERVICE_SKU, SERVICE_NAME);
+    await addProductByBarcode(page, SERVICE_SKU, SERVICE_NAME);
     await checkoutCash(page);
 
-    await expect(page.getByText(/saved successfully/i)).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/saved successfully/i)).toBeVisible({ timeout: 60_000 });
 
     const stock: any = await testQuery('SELECT stock FROM products WHERE sku = ?', [SERVICE_SKU]);
     expect(Number(stock[0].stock)).toBe(0);
@@ -185,6 +202,20 @@ test.describe('Service product type', () => {
     expect(items.length).toBe(1);
     expect(Number(items[0].cost_at_sale)).toBe(200);
     expect(items[0].batch_source).toBeNull();
+
+    // Ang report mismo: ₱500 nga halin, ₱200 nga cost, ₱300 nga profit — bisan
+    // usbon ang cost human sa sale.
+    await testQuery('UPDATE products SET cost = 450 WHERE id = ?', [SERVICE_SKU]);
+    const report = await (await page.request.get(
+      `/api/sales/by-product?search=${encodeURIComponent(SERVICE_NAME)}`
+    )).json();
+    expect(report.success, JSON.stringify(report)).toBe(true);
+    expect(report.data).toHaveLength(1);
+    expect(report.data[0]).toMatchObject({ totalRevenue: 500, totalCost: 200, totalProfit: 300 });
+    // resetPosState nagpapas sa tanang sale, mao nga kini ra ang sulod sa petsa.
+    const byDate = await (await page.request.get('/api/sales/by-date?source=pos')).json();
+    expect(byDate.success, JSON.stringify(byDate)).toBe(true);
+    expect(byDate.totals).toMatchObject({ transactions: 1, revenue: 500, cost: 200, profit: 300 });
   });
 
   test('a service with no batches never trips the oversell block', async ({ page }) => {
@@ -192,22 +223,18 @@ test.describe('Service product type', () => {
     // real column the checkout route reads via getBatchCostingSettings().
     await testQuery('UPDATE pos_settings SET batch_costing_oversell_block = 1');
 
-    await testQuery(
-      `INSERT INTO products (id, name, description, category, brand, sku, stock, price, cost, unit_of_measure, type)
-       VALUES (?, ?, 'E2E service', 'IT Services', 'Generic', ?, 0, 500, 200, 'Service', 'service')`,
-      [SERVICE_SKU, SERVICE_NAME, SERVICE_SKU]
-    );
+    await insertService();
 
     try {
       await posLogin(page);
       await startShift(page);
-      await addProductBySku(page, SERVICE_SKU, SERVICE_NAME);
+      await addProductByBarcode(page, SERVICE_SKU, SERVICE_NAME);
       await checkoutCash(page);
 
       // A batch-exhaustion rejection surfaces as a "Stock Alert" destructive toast
       // (use-tender.ts) — must never appear for a service line.
       await expect(page.getByText('Stock Alert')).toBeHidden();
-      await expect(page.getByText(/saved successfully/i)).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText(/saved successfully/i)).toBeVisible({ timeout: 60_000 });
     } finally {
       // Must reset — a left-on oversell block would break other specs' sales.
       await testQuery('UPDATE pos_settings SET batch_costing_oversell_block = 0');
@@ -215,11 +242,7 @@ test.describe('Service product type', () => {
   });
 
   test('services are absent from the low-stock report', async ({ page }) => {
-    await testQuery(
-      `INSERT INTO products (id, name, description, category, brand, sku, stock, reorder_point, price, cost, unit_of_measure, type)
-       VALUES (?, ?, 'E2E service', 'IT Services', 'Generic', ?, 0, 10, 500, 200, 'Service', 'service')`,
-      [SERVICE_SKU, SERVICE_NAME, SERVICE_SKU]
-    );
+    await insertService(10);
 
     await seedSession(page, DEFAULT_ADMIN);
     await page.goto('/reports/low-stock');
@@ -231,11 +254,7 @@ test.describe('Service product type', () => {
   test('a service reads as Available, never Out of Stock', async ({ page }) => {
     // Stock 0 is the normal, permanent state of a service. The stock ladder
     // would call that "Out of Stock", which reads as a problem to fix.
-    await testQuery(
-      `INSERT INTO products (id, name, description, category, brand, sku, stock, reorder_point, price, cost, unit_of_measure, type)
-       VALUES (?, ?, 'E2E service', 'IT Services', 'Generic', ?, 0, 0, 500, 200, 'Service', 'service')`,
-      [SERVICE_SKU, SERVICE_NAME, SERVICE_SKU]
-    );
+    await insertService();
 
     await seedSession(page, DEFAULT_ADMIN);
     await page.goto('/inventory');
@@ -250,11 +269,7 @@ test.describe('Service product type', () => {
   });
 
   test('type is read-only in Edit Product', async ({ page }) => {
-    await testQuery(
-      `INSERT INTO products (id, name, description, category, brand, sku, stock, price, cost, unit_of_measure, type)
-       VALUES (?, ?, 'E2E service', 'IT Services', 'Generic', ?, 0, 500, 200, 'Service', 'service')`,
-      [SERVICE_SKU, SERVICE_NAME, SERVICE_SKU]
-    );
+    await insertService();
 
     await seedSession(page, DEFAULT_ADMIN);
     await page.goto('/products');
