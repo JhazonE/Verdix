@@ -10,6 +10,7 @@ import {
   ensureShippingProduct,
   shippingAmount,
 } from '@/lib/shipping-line';
+import { recordInvoiceServiceCosts } from '@/lib/invoice-service-cost';
 
 export async function POST(request: NextRequest) {
   try {
@@ -138,6 +139,8 @@ export async function POST(request: NextRequest) {
           ]
         );
       }
+
+      await recordInvoiceServiceCosts(conn, invoiceId);
 
       // Advance the order to Invoiced (also enforces the once-only rule via status)
       await conn.execute("UPDATE sales_orders SET status = 'Invoiced', updated_at = NOW() WHERE id = ?", [orderId]);

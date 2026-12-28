@@ -12,6 +12,7 @@ import { PoolConnection } from 'mysql2/promise';
 import { deductFromBatches, getBatchCostingSettings } from '../../../../lib/batch-deduction';
 import { baseQuantity } from '../../../../lib/selling-units';
 import { resolveCostAtSale } from '../../../../lib/selling-unit-cost';
+import { recordInvoiceServiceCosts } from '../../../../lib/invoice-service-cost';
 import { resolveInitialSettlement } from '../../../../lib/invoice-payment';
 import { ensurePaymentAllocationsTable } from '../../../../lib/invoice-payment-db';
 import { nextPaymentReference } from '../../../../lib/payment-reference';
@@ -182,6 +183,8 @@ export class CreateSaleUseCase {
         [ids]
       );
       const serviceIds = new Set<string>((serviceRows || []).map((r: any) => String(r.id)));
+      // No batches to cost them from, so their own cost is recorded here.
+      if (serviceIds.size > 0) await recordInvoiceServiceCosts(connection, saleId);
 
       // 1. Check and deduct inventory for each item
       for (let i = 0; i < request.items.length; i++) {
