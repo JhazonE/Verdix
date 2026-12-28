@@ -5,6 +5,7 @@ import { profitOf, lineDateExpr } from '@/lib/profit';
 import { backofficeInvoiceSql } from '@/lib/backoffice-sales';
 import { posSaleSql } from '@/lib/pos-sales';
 import { parseSalesSource } from '@/lib/sales-source';
+import { parseTaxType, taxTypeFilterSql } from '@/lib/tax-utils';
 import { saleItemRevenueSql } from '@/lib/sale-item-revenue';
 
 /**
@@ -34,13 +35,24 @@ export async function GET(request: NextRequest) {
     // pos | backoffice | all (default); mirrors /api/sales/by-product.
     const source = parseSalesSource(sp.get('source'));
     const noPos = source === 'backoffice' ? ' AND 1=0' : '';
-    const noBackoffice = source === 'pos' ? ' AND 1=0' : '';
+    // Only POS lines record a tax bucket, so a tax filter drops the invoice and
+    // order legs, exactly as /api/sales/by-product does.
+    const taxType = parseTaxType(sp.get('taxType'));
+    const noBackoffice = source === 'pos' || taxType ? ' AND 1=0' : '';
+    // One product, for the on-screen Transaction History. Filtered inside each
+    // leg so opening a row does not build every product's lines first.
+    const productId = sp.get('productId');
+    const onlyProduct = (item: string) => (productId ? ` AND ${item}.product_id = ?` : '');
     // A safety valve, not a pagination scheme: the client wants every line, but
     // an unbounded query against a huge range should fail loudly rather than
     // stream a million rows into a browser. The response says when it trips.
     const maxRows = Math.min(parseInt(sp.get('maxRows') || '50000'), 200000);
 
+    // Bound positionally, in the order the legs below use them.
     const params: any[] = [];
+    if (productId) params.push(productId);
+    if (taxType) params.push(taxType);
+    if (productId) params.push(productId, productId);
 
     // Mirrors the UNION in /api/sales/by-product. Only the POS leg carries a
     // terminal, cashier or customer; the other two legs fill those with NULL,
@@ -49,6 +61,7 @@ export async function GET(request: NextRequest) {
       WITH all_lines AS (
         -- POS sales
         SELECT
+          'POS' as line_source,
           si.product_id,
           si.quantity,
           si.price,
@@ -83,12 +96,13 @@ export async function GET(request: NextRequest) {
         LEFT JOIN customers c ON st.customer_id = c.id
         LEFT JOIN pos_transaction_items pti ON pti.sale_item_id = si.id
         -- Not status = 'Paid', which dropped Charge sales. See lib/pos-sales.ts.
-        WHERE ${posSaleSql('st')}${noPos}
+        WHERE ${posSaleSql('st')}${noPos}${onlyProduct('si')}${taxType ? ` AND ${taxTypeFilterSql('pti')}` : ''}
 
         UNION ALL
 
         -- Sales invoices (excluding POS sales, which the leg above already has)
         SELECT
+          'Backoffice' as line_source,
           sii.product_id,
           sii.quantity,
           sii.price,
@@ -107,13 +121,14 @@ export async function GET(request: NextRequest) {
         JOIN sales_invoices sinv ON sii.sales_invoice_id = sinv.id
         LEFT JOIN products p_cost ON sii.product_id = p_cost.id
         LEFT JOIN customers c ON sinv.customer_id = c.id
-        WHERE ${backofficeInvoiceSql('sinv')}${noBackoffice}
+        WHERE ${backofficeInvoiceSql('sinv')}${noBackoffice}${onlyProduct('sii')}
 
         UNION ALL
 
         -- Sales orders. sales_order_items has no cost_at_sale column, so this
         -- leg can only use the scaled products.cost fallback.
         SELECT
+          'Backoffice' as line_source,
           soi.product_id,
           soi.quantity,
           soi.price,
@@ -131,9 +146,10 @@ export async function GET(request: NextRequest) {
         JOIN sales_orders so ON soi.sales_order_id = so.id
         LEFT JOIN products p_cost ON soi.product_id = p_cost.id
         LEFT JOIN customers c ON so.customer_id = c.id
-        WHERE so.status = 'Paid'${noBackoffice}
+        WHERE so.status = 'Paid'${noBackoffice}${onlyProduct('soi')}
       )
       SELECT
+        al.line_source,
         al.product_id,
         p.name as product_name,
         COALESCE(al.occurred_at, al.transaction_date) as occurred_at,
@@ -201,6 +217,7 @@ export async function GET(request: NextRequest) {
       return {
         productId: r.product_id,
         productName: r.product_name,
+        source: r.line_source,
         date: r.occurred_at,
         orderNumber: r.order_number != null ? String(r.order_number) : '',
         siNumber: r.si_number != null ? String(r.si_number) : null,

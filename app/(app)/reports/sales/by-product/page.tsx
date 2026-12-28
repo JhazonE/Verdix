@@ -123,6 +123,9 @@ export default function SalesByProductPage() {
   // from the totals — the API reports that back in taxTypeScopedToPos and the
   // notice below the filters explains it.
   const [taxType, setTaxType] = useState<string>('all');
+  // The bucket the rows on screen were fetched with. Changing the dropdown does
+  // nothing until Show Report, so the detail must follow this, not `taxType`.
+  const [appliedTaxType, setAppliedTaxType] = useState<string>('all');
   const [taxScopedToPos, setTaxScopedToPos] = useState(false);
   const [sortBy, setSortBy] = useState<ProductSalesSort>('revenue');
   const { toast } = useToast();
@@ -207,6 +210,7 @@ export default function SalesByProductPage() {
         setRecords(result.data || []);
         setTotalItems(result.pagination?.totalItems || result.data?.length || 0);
         setTaxScopedToPos(result.taxTypeScopedToPos === true);
+        setAppliedTaxType(result.appliedTaxType || 'all');
       }
     } catch (error) {
       console.error("Error fetching sales by product:", error);
@@ -265,6 +269,7 @@ export default function SalesByProductPage() {
         endDate: toDate ? format(toDate, 'yyyy-MM-dd') : undefined,
         search: searchTerm || undefined,
         source: sourceFilter,
+        taxType: appliedTaxType,
       });
       if (truncated) {
         toast({
@@ -699,6 +704,8 @@ export default function SalesByProductPage() {
                         productId={record.product.id}
                         startDate={fromDate ? format(fromDate, 'yyyy-MM-dd') : undefined}
                         endDate={toDate ? format(toDate, 'yyyy-MM-dd') : undefined}
+                        source={sourceFilter}
+                        taxType={appliedTaxType}
                         colSpan={14}
                       />
                     )}

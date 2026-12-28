@@ -6,6 +6,8 @@ import type { SalesSourceFilter } from '@/lib/sales-source';
 export interface ProductTransactionLine {
   productId: string;
   productName: string;
+  /** 'POS' or 'Backoffice'. */
+  source?: string;
   date: string;
   orderNumber: string;
   siNumber: string | null;
@@ -34,6 +36,10 @@ export interface FetchDetailParams {
   search?: string;
   /** The report's All / POS / Backoffice toggle. */
   source?: SalesSourceFilter;
+  /** BIR tax bucket; 'all' means no filter. */
+  taxType?: string;
+  /** Restrict to one product (the on-screen Transaction History). */
+  productId?: string;
 }
 
 export interface ProductTransactionDetail {
@@ -65,6 +71,8 @@ export async function fetchProductTransactionDetail(
   if (params.cashier && params.cashier !== 'all') qs.append('cashier', params.cashier);
   if (params.search) qs.append('search', params.search);
   if (params.source && params.source !== 'all') qs.append('source', params.source);
+  if (params.taxType && params.taxType !== 'all') qs.append('taxType', params.taxType);
+  if (params.productId) qs.append('productId', params.productId);
 
   const res = await fetch(getApiUrl(`/sales/product-transactions?${qs.toString()}`));
   if (!res.ok) throw new Error(`API error ${res.status}`);
