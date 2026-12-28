@@ -192,7 +192,9 @@ async function main() {
 }
 
 if (require.main === module) {
-  main().catch(error => {
+  // lib/mysql starts the backup and sync schedulers, which keep the process
+  // alive. Railway waits for this command to exit before it deploys.
+  main().then(() => process.exit(0)).catch(error => {
     console.error(error);
     process.exit(1);
   });
