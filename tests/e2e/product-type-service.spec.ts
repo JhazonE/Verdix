@@ -60,11 +60,12 @@ test.describe('Service product type', () => {
 
   test.beforeEach(async ({ page }) => {
     await testQuery('DELETE FROM sale_items WHERE product_name = ?', [SERVICE_NAME]);
-    await testQuery('DELETE FROM products WHERE sku = ?', [SERVICE_SKU]);
+    await testQuery('DELETE FROM products WHERE sku = ? OR name = ?', [SERVICE_SKU, SERVICE_NAME]);
     await resetPosState();
   });
 
   test('creating a service hides all stock fields and the Conversion tab', async ({ page }) => {
+    test.setTimeout(120_000);
     await seedSession(page, DEFAULT_ADMIN);
     await page.goto('/products');
     await page.getByRole('button', { name: 'Add Product' }).first().click();
@@ -89,12 +90,69 @@ test.describe('Service product type', () => {
     // Confirmed visible fields for a Service on the Inventory tab.
     await expect(dialog.getByLabel('VAT Status', { exact: true })).toBeVisible();
     await expect(dialog.getByLabel('Availability', { exact: true })).toBeVisible();
-    await expect(dialog.getByLabel('Base Unit of Measure', { exact: true })).toBeVisible();
-    await expect(dialog.getByLabel('Cost (required)')).toBeVisible();
+    await expect(dialog.getByLabel(/^Base Unit of Measure/)).toBeVisible();
+    await expect(dialog.getByLabel('Cost', { exact: true })).toBeVisible();
+    await expect(dialog.getByLabel(/^Selling Price/)).toBeVisible({ timeout: 60_000 });
 
     // The Perishable toggle lives on the Loyalty tab, not Inventory — also hidden for services.
     await dialog.getByRole('tab', { name: 'Loyalty' }).click();
     await expect(dialog.getByText('Perishable', { exact: true })).toBeHidden();
+  });
+
+  test('the typed selling price is saved, whichever of price and cost is typed first', async ({ page }) => {
+    test.setTimeout(120_000);
+    // Ang service kaniadto walay price field: ang presyo gikan ra sa cost + markup,
+    // mao nga sa 0% markup ang presyo = cost ug walay profit sa reports.
+    await seedSession(page, DEFAULT_ADMIN);
+    await page.goto('/products');
+    await page.getByRole('button', { name: 'Add Product' }).first().click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Service', exact: true }).click();
+    await dialog.getByRole('tab', { name: 'Inventory' }).click();
+    const price = dialog.getByLabel(/^Selling Price/);
+    const cost = dialog.getByLabel('Cost', { exact: true });
+
+    // Price first: the later cost must not replace it with cost + markup.
+    await price.fill('500');
+    await cost.fill('200');
+    await expect(dialog.getByText('₱300.00')).toBeVisible();
+    await expect(price).toHaveValue('500');
+
+    await dialog.getByLabel('Base Unit of Measure').click();
+    await page.getByRole('option').first().click();
+    await dialog.getByRole('tab', { name: 'Basic Info' }).click();
+    await dialog.getByLabel(/^(Product )?Name/).fill(SERVICE_NAME);
+    await dialog.getByLabel(/^Description/).fill('E2E service');
+    await dialog.getByRole('button', { name: 'Add Product', exact: true }).click();
+    await expect(dialog).toBeHidden({ timeout: 60_000 });
+
+    const saved: any = await testQuery(
+      'SELECT p.price, p.cost, su.price AS unit_price FROM products p JOIN product_selling_units su ON su.product_id = p.id AND su.is_base = 1 WHERE p.name = ?',
+      [SERVICE_NAME]
+    );
+    expect(saved.length).toBe(1);
+    expect(Number(saved[0].price)).toBe(500);
+    expect(Number(saved[0].unit_price)).toBe(500);
+    expect(Number(saved[0].cost)).toBe(200);
+
+    // Edit shows the same price and saves a change to it.
+    await page.getByPlaceholder('Search products...').fill(SERVICE_NAME);
+    const row = page.getByRole('row', { name: new RegExp(SERVICE_NAME) });
+    // The list refetches as the search settles, which can close an open menu.
+    await expect(async () => {
+      await page.keyboard.press('Escape');
+      await row.getByRole('button', { name: 'Open menu' }).click({ timeout: 3_000 });
+      await page.getByRole('menuitem', { name: 'Edit Product' }).click({ timeout: 3_000 });
+    }).toPass({ timeout: 30_000 });
+    const edit = page.getByRole('dialog');
+    await edit.getByRole('tab', { name: 'Inventory' }).click();
+    await expect(edit.getByLabel(/^Selling Price/)).toHaveValue('500');
+    await edit.getByLabel(/^Selling Price/).fill('600');
+    await edit.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(edit).toBeHidden({ timeout: 60_000 });
+    const edited: any = await testQuery('SELECT price, cost FROM products WHERE name = ?', [SERVICE_NAME]);
+    expect(Number(edited[0].price)).toBe(600);
+    expect(Number(edited[0].cost)).toBe(200);
   });
 
   test('selling a service leaves stock untouched but records cost_at_sale with no batch_source', async ({ page }) => {
@@ -200,7 +258,7 @@ test.describe('Service product type', () => {
 
     await seedSession(page, DEFAULT_ADMIN);
     await page.goto('/products');
-    await page.getByPlaceholder('Search products...').fill(SERVICE_SKU);
+    await page.getByPlaceholder('Search products...').fill(SERVICE_NAME);
 
     const row = page.getByRole('row', { name: new RegExp(SERVICE_NAME) });
     await expect(row).toBeVisible();

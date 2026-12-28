@@ -233,14 +233,14 @@ export function useEditProductForm({
     // Brand and category are optional now, so they can't error — name and
     // description are the only required fields this tab holds.
     basic: !!(formErrors.name || formErrors.description),
-    inventory: product.type === 'service' && unitOrCostError,
+    inventory: product.type === 'service' && (unitOrCostError || !!(formErrors.price || formErrors.priceLevels)),
     // The base selling unit's price-level overrides bind to the top-level
     // `priceLevels` field (see product-schema.ts), but they render inside
     // the Selling Units tab, not a standalone one — fold their errors into
     // the same `conversion` flag extra units' sellingUnits[].priceLevels
     // errors already use, so the tab that actually shows the problem is the
     // one that lights up.
-    conversion: product.type !== 'package' && (!!(formErrors.conversionFactors || formErrors.sellingUnits || formErrors.priceLevels) || (product.type !== 'service' && unitOrCostError)),
+    conversion: product.type !== 'package' && product.type !== 'service' && (!!(formErrors.conversionFactors || formErrors.sellingUnits || formErrors.priceLevels) || unitOrCostError),
     // A package's warehouse, unit, barcode, prices and recipe all render on
     // Package Contents (it has no Inventory or Selling Units tab).
     package: product.type === 'package' && !!(

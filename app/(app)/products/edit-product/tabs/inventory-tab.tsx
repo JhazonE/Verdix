@@ -10,6 +10,7 @@ import type { Supplier } from '@/lib/types';
 
 import { useEditProductFormContext } from '../edit-product-form-context';
 import { InlineEditableSelect } from '../../components/inline-editable-select';
+import { ServicePriceFields } from '../../components/service-price-fields';
 import { InlineEditableMultiSelect } from '../../components/inline-editable-multi-select';
 import {
   addDepartment, updateDepartment,
@@ -33,6 +34,7 @@ export function InventoryTab() {
     refreshSuppliers,
     refreshShelfLocations,
     refreshUnits,
+    priceLevels, replacePriceLevels, notifyPriceCleared,
   } = useEditProductFormContext();
 
   // Derived from the saved product, not from state: type is immutable after
@@ -42,6 +44,7 @@ export function InventoryTab() {
 
   if (isServiceProduct) {
     return (
+      <div className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <FormField
           control={form.control}
@@ -140,6 +143,19 @@ export function InventoryTab() {
             </FormItem>
           )}
         />
+      </div>
+      <ServicePriceFields
+        form={form as any}
+        priceLevels={priceLevels}
+        // price stays undefined when blank, so the required default level fails
+        // validation rather than saving ₱0.
+        setBasePriceLevels={(rows) => replacePriceLevels(rows.map((r) => ({
+          levelId: r.levelId,
+          price: r.price as number,
+          minQuantity: r.minQuantity ?? 0,
+        })))}
+        notifyPriceCleared={notifyPriceCleared}
+      />
       </div>
     );
   }

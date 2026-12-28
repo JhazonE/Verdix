@@ -228,14 +228,14 @@ export function useAddProductForm({
     // Brand and category are optional now, so they can't error — name and
     // description are the only required fields this tab holds.
     basic: !!(formErrors.name || formErrors.description),
-    inventory: !!(formErrors.stock) || (itemType === 'service' && unitOrCostError),
+    inventory: !!(formErrors.stock) || (itemType === 'service' && (unitOrCostError || !!(formErrors.price || formErrors.priceLevels))),
     // The base selling unit's price-level overrides bind to the top-level
     // `priceLevels` field (see product-schema.ts), but they render inside
     // the Selling Units tab, not a standalone one — fold their errors into
     // the same `conversion` flag extra units' sellingUnits[].priceLevels
     // errors already use, so the tab that actually shows the problem is the
     // one that lights up.
-    conversion: itemType !== 'package' && (!!(formErrors.conversionFactors || formErrors.sellingUnits || formErrors.priceLevels) || (itemType === 'standard' && unitOrCostError)),
+    conversion: itemType === 'standard' && (!!(formErrors.conversionFactors || formErrors.sellingUnits || formErrors.priceLevels) || (itemType === 'standard' && unitOrCostError)),
     // A package has no Inventory or Selling Units tab: its warehouse, unit,
     // barcode, prices and recipe all render on Package Contents.
     package: itemType === 'package' && !!(
@@ -542,7 +542,9 @@ export function useAddProductForm({
     if (itemType === 'service') {
       form.setValue('stock', 0);
       form.setValue('reorderPoint', 0);
-      form.setValue('cost', 0);
+      // Blank, not 0: a 0 would be saved as a real cost and freeze every sale
+      // at 100% margin, while NULL can still be corrected later.
+      form.setValue('cost', undefined);
       form.setValue('department', undefined);
       form.setValue('warehouse', undefined);
       // Must be cleared too, or rows entered before the switch would fail
@@ -634,7 +636,12 @@ export function useAddProductForm({
               const currentValue = form.getValues(`priceLevels.${idx}.price`);
               // A mismatch against what this effect itself wrote last means
               // the user changed it in between — respect that and stop.
-              if (lastAutoRetailPrice.current !== null && currentValue !== lastAutoRetailPrice.current) {
+              // So does a price that was there before this effect ever wrote
+              // one: typing the price first and the cost second must not
+              // replace the price with cost + markup.
+              if (lastAutoRetailPrice.current === null
+                ? Number(currentValue) > 0
+                : currentValue !== lastAutoRetailPrice.current) {
                 retailPriceEditedByUser.current = true;
                 return;
               }

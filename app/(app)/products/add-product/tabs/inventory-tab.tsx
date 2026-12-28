@@ -10,6 +10,7 @@ import type { Supplier } from '@/lib/types';
 
 import { useAddProductFormContext } from '../add-product-form-context';
 import { InlineEditableSelect } from '../../components/inline-editable-select';
+import { ServicePriceFields } from '../../components/service-price-fields';
 import { InlineEditableMultiSelect } from '../../components/inline-editable-multi-select';
 import {
   addDepartment, updateDepartment,
@@ -36,6 +37,7 @@ export function InventoryTab() {
     refreshWarehouses,
     refreshShelfLocations,
     refreshUnits,
+    priceLevels, replacePriceLevels, notifyPriceCleared,
     hideInitialStock,
   } = useAddProductFormContext();
 
@@ -103,6 +105,7 @@ export function InventoryTab() {
 
   if (itemType === 'service') {
     return (
+      <div className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <FormField
           control={form.control}
@@ -199,12 +202,37 @@ export function InventoryTab() {
                   "Cost (required)", which the schema never enforced. */}
               <FormLabel className="flex h-4 items-center">Cost</FormLabel>
               <FormControl>
-                <Input type="number" step="0.01" placeholder="e.g., 50.00" value={field.value || ''} onChange={(e) => field.onChange(parseFloat(e.target.value) || 0)} />
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="e.g., 50.00"
+                  value={field.value ?? ''}
+                  onChange={(e) => {
+                    // Blank stays blank (stored NULL = unknown), never 0: a 0
+                    // is snapshotted onto each sale as a real cost.
+                    const parsed = parseFloat(e.target.value);
+                    field.onChange(Number.isNaN(parsed) ? undefined : parsed);
+                  }}
+                />
               </FormControl>
               <FormMessage />
             </FormItem>
           )}
         />
+      </div>
+      <ServicePriceFields
+        form={form as any}
+        priceLevels={priceLevels}
+        // price stays undefined when blank, so the required default level fails
+        // validation rather than saving ₱0.
+        setBasePriceLevels={(rows) => replacePriceLevels(rows.map((r) => ({
+          levelId: r.levelId,
+          price: r.price as number,
+          minQuantity: r.minQuantity ?? 0,
+        })))}
+        notifyPriceCleared={notifyPriceCleared}
+      />
       </div>
     );
   }
