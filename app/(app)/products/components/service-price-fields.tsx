@@ -4,8 +4,6 @@ import type { UseFormReturn } from 'react-hook-form';
 
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { formatCurrency } from '@/lib/utils';
-import { servicePriceSummary } from '@/lib/service-price-summary';
 
 type PriceLevelRow = { levelId: string; price?: number; minQuantity?: number };
 
@@ -34,7 +32,6 @@ export function ServicePriceFields({
   notifyPriceCleared?: (unitKey: string | null, levelId: string) => void;
 }) {
   const rows: PriceLevelRow[] = (form.watch('priceLevels') || []).filter((r: any) => !!r?.levelId);
-  const cost = form.watch('cost');
   const defaultLevel = priceLevels.find((l: any) => l.isDefault) || priceLevels[0];
 
   if (!defaultLevel) {
@@ -66,7 +63,6 @@ export function ServicePriceFields({
   const price = rows.find((r) => r.levelId === defaultLevel.id)?.price;
   const errors: any = form.formState.errors;
   const showPriceError = !!(errors.price || errors.priceLevels) && !(Number(price) > 0);
-  const summary = servicePriceSummary(price, cost);
   const others = priceLevels.filter((l: any) => l.id !== defaultLevel.id);
 
   const priceInput = (level: any, required: boolean) => {
@@ -97,15 +93,6 @@ export function ServicePriceFields({
     <div className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {priceInput(defaultLevel, true)}
-        {summary && (
-          <div className="space-y-2">
-            <p className="text-sm font-medium leading-none">Profit per sale</p>
-            <p className={summary.warning ? 'text-sm text-destructive' : 'text-sm'}>
-              {formatCurrency(summary.profit)}
-              {summary.warning && <span className="block text-xs">{summary.warning}</span>}
-            </p>
-          </div>
-        )}
       </div>
       {others.length > 0 && (
         <div className="border-t pt-4 space-y-3">

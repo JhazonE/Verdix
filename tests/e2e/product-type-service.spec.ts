@@ -136,7 +136,7 @@ test.describe('Service product type', () => {
     // Price first: the later cost must not replace it with cost + markup.
     await price.fill('500');
     await cost.fill('200');
-    await expect(dialog.getByText('₱300.00')).toBeVisible();
+    await expect(dialog.getByText('Profit per sale')).toHaveCount(0);
     await expect(price).toHaveValue('500');
 
     await dialog.getByLabel('Base Unit of Measure').click();
