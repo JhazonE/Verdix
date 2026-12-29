@@ -7,7 +7,6 @@ import {
 } from '@/components/ui/dialog';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Loader2 } from 'lucide-react';
 import { AddUserTypeDialog } from '../add-user-type/AddUserTypeDialog';
 import { UserTypeSelectField } from '../UserTypeSelectField';
@@ -42,8 +41,8 @@ export function EditUserDialog({ user, onUserUpdated, open, onOpenChange }: Prop
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col flex-1 overflow-hidden">
-            <ScrollArea className="flex-1">
+          <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+            <div className="flex-1 min-h-0 overflow-y-auto">
               <div className="p-8 grid grid-cols-1 md:grid-cols-2 gap-10">
                 {/* Left: User Details */}
                 <div className="space-y-6">
@@ -88,11 +87,12 @@ export function EditUserDialog({ user, onUserUpdated, open, onOpenChange }: Prop
                       </FormItem>
                     )}
                   />
-                  <RfidField form={form} registeredLast4={user.rfidLast4} />
                 </div>
 
-                {/* Right: Permissions */}
+                {/* Right: RFID card and permissions */}
                 <div className="space-y-6">
+                  <h3 className="text-lg font-semibold border-b pb-2">RFID Card</h3>
+                  <RfidField form={form} registeredLast4={user.rfidLast4} />
                   <div className="space-y-2">
                     <h3 className="text-lg font-semibold border-b pb-2">Permissions & Access</h3>
                     <p className="text-sm text-muted-foreground">Access is determined by the selected user type.</p>
@@ -100,7 +100,7 @@ export function EditUserDialog({ user, onUserUpdated, open, onOpenChange }: Prop
                   <UserPermissionsGrid form={form} />
                 </div>
               </div>
-            </ScrollArea>
+            </div>
             <DialogFooter className="p-8 pt-4 bg-muted/30 border-t">
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
               <Button type="submit" disabled={isSubmitting}>

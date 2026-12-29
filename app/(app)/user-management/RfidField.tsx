@@ -27,7 +27,7 @@ export function RfidField({ form, registeredLast4 }: Props) {
       name="rfidCode"
       render={({ field }) => (
         <FormItem>
-          <FormLabel>RFID Card (optional)</FormLabel>
+          <FormLabel>RFID Number (optional)</FormLabel>
           <div className="flex gap-2">
             <FormControl>
               <Input

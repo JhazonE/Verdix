@@ -136,8 +136,16 @@ test.describe('RFID authentication', () => {
       return row;
     };
 
+    // Makita dayon bisan mubo ang screen: ang click sa Playwright mo-scroll, mao nga kini ang gi-check.
+    await page.setViewportSize({ width: 850, height: 700 });
+    await page.goto('/user-management');
+    await page.getByRole('button', { name: /add user$/i }).click();
+    await expect(page.getByLabel(/rfid number/i)).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: 'test-results/add-user-rfid.png' });
+
     let row = await openEdit();
-    await page.getByLabel(/rfid card/i).click();
+    await expect(page.getByLabel(/rfid number/i)).toBeInViewport({ ratio: 1 });
+    await page.getByLabel(/rfid number/i).click();
     await tapCard(page, ADMIN_CARD);
     // Ang Enter sa reader dili mo-save sa form.
     await expect(page.getByRole('heading', { name: 'Edit User' })).toBeVisible();
