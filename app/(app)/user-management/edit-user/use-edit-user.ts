@@ -27,6 +27,8 @@ export function useEditUser({ user, onUserUpdated, open, onOpenChange }: Props) 
       displayName: user.displayName || '',
       password: '',
       userType: user.userType || '',
+      rfidCode: '',
+      removeRfid: false,
       permissions: user.permissions || [],
     },
   });
@@ -57,6 +59,8 @@ export function useEditUser({ user, onUserUpdated, open, onOpenChange }: Props) 
         displayName: user.displayName || '',
         password: '',
         userType: user.userType || '',
+        rfidCode: '',
+        removeRfid: false,
         permissions: user.permissions || [],
       });
     }
@@ -90,6 +94,8 @@ export function useEditUser({ user, onUserUpdated, open, onOpenChange }: Props) 
           displayName: values.displayName,
           password: values.password,
           userType: values.userType,
+          // Omitted = keep the registered card; null = remove it.
+          rfidCode: values.removeRfid ? null : values.rfidCode.trim() || undefined,
         }),
       });
       const result = await response.json();

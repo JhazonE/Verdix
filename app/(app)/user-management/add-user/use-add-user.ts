@@ -21,6 +21,7 @@ export function useAddUser({ onUserAdded }: { onUserAdded: () => void }) {
       username: '',
       password: '',
       userType: '',
+      rfidCode: '',
       permissions: ['view_dashboard'],
     },
   });
@@ -59,6 +60,7 @@ export function useAddUser({ onUserAdded }: { onUserAdded: () => void }) {
           email: values.username,
           password: values.password,
           userType: values.userType,
+          rfidCode: values.rfidCode,
         }),
       });
       const result = await response.json();

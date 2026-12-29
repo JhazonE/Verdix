@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { getApiUrl } from '@/lib/api-config';
+import { canApprove } from '@/lib/approver-permission';
 import type { AuthApprover } from './admin-auth-types';
 
 type Options = {
@@ -9,15 +10,20 @@ type Options = {
   onSuccess: (approver: AuthApprover) => void;
   onOpenChange: (open: boolean) => void;
   requiredCredentials?: { username?: string | null; password?: string | null } | null;
+  /** What is being authorized, for the audit trail of a card tap. */
+  purpose?: string;
 };
 
-export function useAdminAuth({ isOpen, onSuccess, onOpenChange, requiredCredentials }: Options) {
+export function useAdminAuth({ isOpen, onSuccess, onOpenChange, requiredCredentials, purpose }: Options) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const isOpenRef = useRef(isOpen);
+
   useEffect(() => {
+    isOpenRef.current = isOpen;
     if (isOpen) {
       setUsername('');
       setPassword('');
@@ -62,14 +68,7 @@ export function useAdminAuth({ isOpen, onSuccess, onOpenChange, requiredCredenti
       const result = await response.json();
 
       if (response.ok) {
-        const userType = (result.userType || '').toUpperCase();
-        const permissions: string[] = result.permissions || [];
-        const hasPermission =
-          userType === 'ADMIN' || userType === 'SUPER_ADMIN' || userType === 'MANAGER' ||
-          permissions.includes('manage_settings') || permissions.includes('manage_users') ||
-          permissions.includes('edit_price') || permissions.includes('super_admin');
-
-        if (hasPermission) {
+        if (canApprove(result.userType, result.permissions || [])) {
           onSuccess({
             userId: result.uid ?? null,
             name: result.displayName || username || null,
@@ -90,5 +89,38 @@ export function useAdminAuth({ isOpen, onSuccess, onOpenChange, requiredCredenti
     }
   };
 
-  return { username, setUsername, password, setPassword, isProcessing, error, handleAuthenticate };
+  /**
+   * An RFID reader types the card number into the focused Username box and
+   * presses Enter. A username alone never authorizes anything, so Enter with
+   * no password means a card was tapped. A registered approver's card works
+   * whether or not fixed credentials are configured for the action.
+   */
+  const handleCardTap = async () => {
+    const rfidCode = username.trim();
+    if (!rfidCode || password || isProcessing) return;
+    setUsername(''); // do not leave the card number on screen
+    setIsProcessing(true);
+    setError(null);
+    try {
+      const response = await fetch(getApiUrl('/auth/rfid'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rfidCode, purpose }),
+      });
+      const result = await response.json();
+      if (!isOpenRef.current) return; // cancelled while the card was checked
+      if (response.ok) {
+        onSuccess({ userId: result.uid, name: result.displayName });
+        onOpenChange(false);
+      } else {
+        setError(result.error || 'RFID card not recognized');
+      }
+    } catch {
+      setError('An error occurred. Please try again.');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  return { username, setUsername, password, setPassword, isProcessing, error, handleAuthenticate, handleCardTap };
 }

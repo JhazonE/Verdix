@@ -99,6 +99,9 @@ export function UserRow({ user, onUserUpdated, onEdit }: Props) {
         </TableCell>
         <TableCell>
           <div className="text-sm font-medium text-muted-foreground">{user.username}</div>
+          {user.rfidLast4 && (
+            <div className="text-xs text-muted-foreground">RFID •••• {user.rfidLast4}</div>
+          )}
         </TableCell>
         <TableCell className="hidden md:table-cell">
           <PermissionsCell permissions={user.permissions} />

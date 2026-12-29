@@ -12,6 +12,7 @@ import { Loader2 } from 'lucide-react';
 import { AddUserTypeDialog } from '../add-user-type/AddUserTypeDialog';
 import { UserTypeSelectField } from '../UserTypeSelectField';
 import { UserPermissionsGrid } from '../UserPermissionsGrid';
+import { RfidField } from '../RfidField';
 import { useEditUser } from './use-edit-user';
 import { User } from './edit-user-types';
 
@@ -87,6 +88,7 @@ export function EditUserDialog({ user, onUserUpdated, open, onOpenChange }: Prop
                       </FormItem>
                     )}
                   />
+                  <RfidField form={form} registeredLast4={user.rfidLast4} />
                 </div>
 
                 {/* Right: Permissions */}

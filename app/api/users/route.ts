@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query, withTransaction } from '@/lib/mysql';
 import { v4 as uuidv4 } from 'uuid';
 import { hash } from 'bcryptjs';
+import { ensureUserRfidColumn } from '@/lib/ensure-user-rfid-column';
+import { DUPLICATE_RFID_MESSAGE, isDuplicateRfid, normalizeRfid, rfidError } from '@/lib/user-rfid';
 
 export type UserWithPermissions = {
   uid: string;
@@ -16,8 +18,10 @@ export type UserWithPermissions = {
 // GET /api/users - List all users with their permissions
 export async function GET() {
   try {
-    // Fetch users from MySQL
-    const users = await query('SELECT uid, username, username as email, user_type as userType, display_name as displayName, photo_url as photoURL, disabled, creation_time as creationTime FROM users ORDER BY creation_time DESC');
+    await ensureUserRfidColumn();
+    // Fetch users from MySQL. The full card number is a credential, so only its
+    // last digits leave the server.
+    const users = await query('SELECT uid, username, username as email, user_type as userType, display_name as displayName, photo_url as photoURL, disabled, RIGHT(rfid_code, 4) as rfidLast4, creation_time as creationTime FROM users ORDER BY creation_time DESC');
 
     // Permissions are derived from each user's TYPE now (Manage User
     // Types), not stored per-user — see
@@ -65,6 +69,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const rfidCode = normalizeRfid(body.rfidCode);
+    const rfidProblem = rfidCode && rfidError(rfidCode);
+    if (rfidProblem) return NextResponse.json({ error: rfidProblem }, { status: 400 });
+    await ensureUserRfidColumn();
+
     const uid = uuidv4();
     const creationTime = new Date().toISOString();
 
@@ -77,8 +86,8 @@ export async function POST(request: NextRequest) {
     await withTransaction(async (connection) => {
       // Insert user
       await connection.execute(
-        'INSERT INTO users (uid, username, password, user_type, display_name, photo_url, disabled, creation_time) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)',
-        [uid, username, hashedPassword, userType || 'User', displayName || username.split('@')[0], '', false]
+        'INSERT INTO users (uid, username, password, user_type, display_name, photo_url, disabled, rfid_code, creation_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)',
+        [uid, username, hashedPassword, userType || 'User', displayName || username.split('@')[0], '', false, rfidCode]
       );
     });
 
@@ -93,6 +102,9 @@ export async function POST(request: NextRequest) {
       creationTime,
     });
   } catch (error: any) {
+    if (isDuplicateRfid(error)) {
+      return NextResponse.json({ error: DUPLICATE_RFID_MESSAGE }, { status: 409 });
+    }
     console.error('Error creating user:', error);
     return NextResponse.json(
       { error: error.message || 'Failed to create user' },

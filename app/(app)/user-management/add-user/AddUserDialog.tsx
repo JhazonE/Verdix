@@ -12,6 +12,7 @@ import { PlusCircle, Loader2 } from 'lucide-react';
 import { AddUserTypeDialog } from '../add-user-type/AddUserTypeDialog';
 import { UserTypeSelectField } from '../UserTypeSelectField';
 import { UserPermissionsGrid } from '../UserPermissionsGrid';
+import { RfidField } from '../RfidField';
 import { useAddUser } from './use-add-user';
 
 export function AddUserDialog({ onUserAdded }: { onUserAdded: () => void }) {
@@ -84,6 +85,7 @@ export function AddUserDialog({ onUserAdded }: { onUserAdded: () => void }) {
                       </FormItem>
                     )}
                   />
+                  <RfidField form={form} />
                 </div>
 
                 {/* Right: Permissions */}

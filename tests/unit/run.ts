@@ -75,6 +75,7 @@ import './x-reading-void-source.test';
 import './x-reading-cash-transfers.test';
 import './z-reading-cash-transfers.test';
 import './rate-limit.test';
+import './user-rfid.test';
 import './reading-cash-deposit-display.test';
 import './x-reading-cash-transfer-details.test';
 import './x-reading-returns-shift.test';

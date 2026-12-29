@@ -1,7 +1,7 @@
 /**
  * Who the authorization dialog verified. `userId` is set only when a real user
- * logged in; the fixed credentials configured in Security Settings belong to
- * no account. `name` is null when nothing identifies the approver — fixed
+ * logged in or tapped their RFID card; the fixed credentials configured in
+ * Security Settings belong to no account. `name` is null when nothing identifies the approver — fixed
  * credentials with no username configured accept any username, so the one
  * typed proves nothing.
  */

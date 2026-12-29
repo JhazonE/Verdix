@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, XCircle } from 'lucide-react';
+import { CreditCard, Loader2, XCircle } from 'lucide-react';
 import { useAdminAuth } from './use-admin-auth';
 import type { AdminAuthDialogProps } from './admin-auth-types';
 
@@ -13,8 +13,8 @@ export function AdminAuthDialog({
   isOpen, onOpenChange, onSuccess, requiredCredentials,
   title, description, preventCloseAutoFocus,
 }: AdminAuthDialogProps) {
-  const { username, setUsername, password, setPassword, isProcessing, error, handleAuthenticate } =
-    useAdminAuth({ isOpen, onSuccess, onOpenChange, requiredCredentials });
+  const { username, setUsername, password, setPassword, isProcessing, error, handleAuthenticate, handleCardTap } =
+    useAdminAuth({ isOpen, onSuccess, onOpenChange, requiredCredentials, purpose: title });
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
@@ -41,6 +41,10 @@ export function AdminAuthDialog({
           {error && (
             <div className="p-2 text-sm text-destructive bg-destructive/10 rounded-md">{error}</div>
           )}
+          <div className="flex items-center gap-2 rounded-md border border-dashed p-3 text-sm text-muted-foreground">
+            <CreditCard className="h-4 w-4 shrink-0" />
+            Tap an RFID card, or sign in below.
+          </div>
           <div className="space-y-2">
             <Label htmlFor="admin-username">Username</Label>
             <Input
@@ -48,6 +52,12 @@ export function AdminAuthDialog({
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                handleCardTap();
+              }}
+              autoComplete="off"
               placeholder="Admin username"
               autoFocus
             />
