@@ -175,7 +175,7 @@ export function PosDialogs(pos: Props) {
         title="Authorization Required"
         description="Please provide credentials to Void Line Items"
         requiredCredentials={pos.lineVoidAuthCredentials}
-        onSuccess={() => { pos.setIsLineVoidAuthOpen(false); pos.performVoidLine(pos.pendingVoidItemId); }}
+        onSuccess={pos.handleLineVoidAuthSuccess}
       />
 
       <AdminAuthDialog

@@ -182,7 +182,7 @@ These 8 buttons are always visible at the top of the POS screen. Each button sho
 | Button | Shortcut | Color | Description | Auth Required? |
 |--------|----------|-------|-------------|----------------|
 | **Edit Item** | `F1` | Blue | Opens the Edit Item dialog for the currently selected cart line. Allows changing the **item display name** (transaction-level rename — does not affect the product catalog). | No |
-| **Line Void** | `F2` | Red | Opens the Cancel Sale dialog to remove the selected line item (partial or full void) or clear all items from the cart. | Optional — if "Line Void Auth" is enabled, prompts for admin credentials first. |
+| **Line Void** | `F2` | Red | Opens the Void Line dialog to remove the selected line item or clear all items from the cart. | Optional — if "Line Void Auth" is enabled, prompts for admin credentials before the dialog opens. |
 | **Discount** | `F3` | Green | Opens the Discount dialog for the selected cart item. Allows entering a **percentage or fixed discount** for that line, or applying a **global discount to all items** in the cart. | No |
 | **Suspend** | `F4` | Orange | **Holds** (parks) the current cart. All items are saved to a hold slot and the cart is cleared, allowing the cashier to start a new transaction immediately. | No |
 | **Suspended** | `F5` | Orange | Opens the Held Transactions dialog to **view all parked carts**. The cashier can restore a held cart or delete it. A badge shows the number of currently held transactions. | No |

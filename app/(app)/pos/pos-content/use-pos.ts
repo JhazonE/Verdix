@@ -249,7 +249,6 @@ export function usePOS() {
   // price level's resulting price, which a table cell does not.
   const [isPriceEditOpen, setIsPriceEditOpen] = useState(false);
   const [pendingVoidItemId, setPendingVoidItemId] = useState<string | null>(null);
-  const [pendingVoidScope, setPendingVoidScope] = useState<'selected' | 'all'>('selected');
   const [isVoidLineChoiceOpen, setIsVoidLineChoiceOpen] = useState(false);
   const [qtyDraft, setQtyDraft] = useState('');
   const [isProductSearchOpen, setIsProductSearchOpen] = useState(false);
@@ -1187,17 +1186,22 @@ export function usePOS() {
     if (items.length === 0) { toast({ title: 'Empty Cart', description: 'There are no items to void.', variant: 'destructive' }); return; }
     if (!itemId) { toast({ title: 'No Item Selected', description: 'Please select an item to void.', variant: 'destructive' }); return; }
     setPendingVoidItemId(itemId);
+    // Authorize first: the void options are only shown to an approved user.
+    if (enableLineVoidAuth) setIsLineVoidAuthOpen(true);
+    else setIsVoidLineChoiceOpen(true);
+  };
+
+  const handleLineVoidAuthSuccess = () => {
+    setIsLineVoidAuthOpen(false);
     setIsVoidLineChoiceOpen(true);
   };
 
   const handleVoidLineChoice = (scope: 'selected' | 'all') => {
     setIsVoidLineChoiceOpen(false);
-    setPendingVoidScope(scope);
-    if (enableLineVoidAuth) setIsLineVoidAuthOpen(true);
-    else performVoidLine(pendingVoidItemId, scope);
+    performVoidLine(pendingVoidItemId, scope);
   };
 
-  const performVoidLine = (itemId: string | null, scope: 'selected' | 'all' = pendingVoidScope) => {
+  const performVoidLine = (itemId: string | null, scope: 'selected' | 'all') => {
     if (scope === 'all') {
       const count = items.length;
       setItems([]);
@@ -2099,7 +2103,7 @@ export function usePOS() {
     totalDue, subTotal, vatSales, vatAmount, taxDetails, numberOfItems,
     // handlers
     handleAddItem, handleAddItemBySKU, getSearchSuggestions, findExactCodeMatch, updateQuantity, handleUpdateItem,
-    handleVoidLine, performVoidLine, focusInlineQuantity,
+    handleVoidLine, handleLineVoidAuthSuccess, focusInlineQuantity,
     removeItem, handleSuccessfulSale,
     handleOpenTender, handleDefaultTender,
     handleOpenEditDialog, handleOpenDiscountDialog, handleApplyDiscount,
